@@ -90,6 +90,7 @@ export class Replay {
     const post = (st, i) => (plan.post[i] ?? []).map((x) => ({ ...x, post: true }));
     this.tl = timeline(this.sb, this.shots, { before: pre, after: post, dur, hold });
     this.duration = this.tl.duration;
+    this._cam = null;
   }
 
   /** Change how fast the ghost acts (1: as planned, 0.5: twice as fast, 0: not at all) while
@@ -139,7 +140,7 @@ export class Replay {
       ({ state, marks, arrow, fx } = this.ghostFrame(seg, p, st, before, after, marks));
     } else if (overlay) {
       state = before;
-      fx = () => overlay({ layer: this.fxLayer, box: this.cameraBox(seg, p).map((v) => v * TILE), p, seg, st, before, after, replay: this });
+      fx = () => overlay({ layer: this.fxLayer, box: this.smoothBox(seg, p).map((v) => v * TILE), p, seg, st, before, after, replay: this });
     } else if (seg.phase === 'move') {
       state = JSON.parse(JSON.stringify(before));
       const u = state.units[st.unit_id];
@@ -290,7 +291,7 @@ export class Replay {
     const w = Math.round(PAD * 2 + 16 + (icon ? 24 : 0) + longest * 7.4 + (cost ? 50 : 0));
     const more = [from > 0, from + MAX < items.length];
     const h = PAD * 2 + shown.length * RH + (more[0] ? 8 : 0) + (more[1] ? 8 : 0);
-    const [bx, by, bw, bh] = this.cameraBox(seg, p).map((v) => v * TILE);
+    const [bx, by, bw, bh] = this.smoothBox(seg, p).map((v) => v * TILE);
     let x = (tx + 1) * TILE + 4;
     if (x + w > bx + bw - 2) x = tx * TILE - 4 - w;
     x = Math.max(bx + 2, Math.min(x, bx + bw - w - 2));
@@ -334,7 +335,7 @@ export class Replay {
   damageBox(seg, p) {
     const d = this.ghost.damage[seg.step];
     if (!d || !seg.to || p < (seg.glide ?? 0) / Math.max(1e-6, seg.dur)) return;
-    const [tx, ty] = seg.to, [bx, by, bw, bh] = this.cameraBox(seg, p).map((v) => v * TILE);
+    const [tx, ty] = seg.to, [bx, by, bw, bh] = this.smoothBox(seg, p).map((v) => v * TILE);
     const range = ([a, b]) => (a === b ? `${a}%` : `${a}–${b}%`);
     const counter = d.counter && d.counter[1] > 0;
     const w = 104, h = counter ? 50 : 34;
@@ -462,8 +463,82 @@ export class Replay {
     return this.boxFor(sh, [at, ...sh.tiles.filter((t) => !on.has(t.join()))]);
   }
 
+  /** A shot's framings: its box, or with follow, its boxes along the moving unit's path. */
+  shotBoxes(sh) {
+    const mv = this.follow && sh?.focus ? this.sb.steps[sh.from] : null;
+    if (mv?.type !== 'move' || mv.path.length < 2) return [this.boxFor(sh)];
+    const on = new Set(mv.path.map((t) => t.join())), rest = sh.tiles.filter((t) => !on.has(t.join()));
+    return [0, 0.5, 1].map((f) => this.boxFor(sh, [alongPath(mv.path, f), ...rest]));
+  }
+
+  /** The box b resized to w x h about its middle, inside the board (or as far past it as b was). */
+  static sized(b, w, h, W, H) {
+    const [x, y, bw, bh] = b;
+    const nx = Math.min(Math.max(Math.min(0, x), x + (bw - w) / 2), Math.max(W - w, x + bw - w));
+    const ny = Math.min(Math.max(Math.min(0, y), y + (bh - h) / 2), Math.max(H - h, y + bh - h));
+    return [nx, ny, w, h];
+  }
+
+  /** The camera plan, per shot in timeline order (2026-11-28, Collin on a recap's opening: "it
+   *  starts out kind of frenetically changing the zoom and that looks broken"): a shot keeps one
+   *  zoom throughout (the widest its follow boxes need); a shot whose tiles already fit the last
+   *  framing holds it; a zoom within 30% of the last one is kept and the camera only pans; a zoom
+   *  held under CAM_HOLD seconds isn't tightened again; and the camera eases from the last framing
+   *  over CAM_EASE seconds, unless it jumps far, which cuts. {shot: {t0, w, h, fixed, from}}. */
+  camPlan() {
+    if (this._cam) return this._cam;
+    const W = this.sb.start.width, H = this.sb.start.height, HOLD = 1.5;
+    const spans = new Map();
+    for (const g of this.tl.segs) {
+      const s = spans.get(g.shot);
+      if (s) s.t1 = g.t1; else spans.set(g.shot, { t0: g.t0, t1: g.t1 });
+    }
+    const plan = new Map();
+    let prev = null, since = 0;
+    for (const [sh, span] of spans) {
+      const boxes = this.shotBoxes(sh);
+      let w = Math.max(...boxes.map((b) => b[2])), h = Math.max(...boxes.map((b) => b[3]));
+      let fixed = null;
+      if (prev) {
+        const [px, py, pw, ph] = prev.end, e = 0.25;
+        // Only the shot's own tiles have to fit (its box's padding needn't).
+        const need = this.boxFor(sh, null);
+        const tiles = (sh?.tiles?.length ? sh.tiles : sh?.focus ? [sh.focus] : []);
+        const fits = tiles.length && tiles.every(([tx, ty]) => tx >= px + 1 - e && tx + 1 <= px + pw - 1 + e && ty >= py + 1 - e && ty + 1 <= py + ph - 1 + e)
+          && need[2] <= pw * 1.6 && boxes.length === 1;
+        if (fits) fixed = prev.end;
+        else if (Math.abs(w - prev.w) / prev.w < 0.3 || (w < prev.w && span.t0 - since < HOLD)) {
+          w = Math.max(w, prev.w); h = Math.max(h, prev.h);
+        }
+      }
+      const at = (b) => fixed ?? Replay.sized(b, w, h, W, H);
+      const start = at(boxes[0]), end = at(boxes[boxes.length - 1]);
+      const from = prev ? prev.end : null;
+      // A far jump cuts (an ease across the map is a blur); a near one eases.
+      const far = from && Math.hypot(from[0] + from[2] / 2 - (start[0] + start[2] / 2), from[1] + from[3] / 2 - (start[1] + start[3] / 2)) > 1.2 * Math.max(w, from[2]);
+      if (!prev || Math.abs(w - prev.w) > 1e-6) since = span.t0;
+      plan.set(sh, { t0: span.t0, ease: Math.min(0.5, 0.4 * (span.t1 - span.t0)), w, h, fixed, from: far ? null : from });
+      prev = { w, h, end };
+    }
+    this._cam = plan;
+    return plan;
+  }
+
+  /** The camera box at time t into a segment: cameraBox held to the shot's plan, eased in. */
+  smoothBox(seg, p) {
+    const raw = this.cameraBox(seg, p);
+    if (!this.camera || !seg.shot?.focus) return raw;
+    const c = this.camPlan().get(seg.shot);
+    if (!c) return raw;
+    const box = c.fixed ?? Replay.sized(raw, c.w, c.h, this.sb.start.width, this.sb.start.height);
+    const t = seg.t0 + p * (seg.t1 - seg.t0), k = c.ease > 0 ? (t - c.t0) / c.ease : 1;
+    if (!c.from || k >= 1) return box;
+    const f = ease(Math.max(0, k));
+    return box.map((v, i) => c.from[i] + (v - c.from[i]) * f);
+  }
+
   setCamera(seg, p) {
-    const [x, y, w, h] = this.cameraBox(seg, p);
+    const [x, y, w, h] = this.smoothBox(seg, p);
     // A blast shakes the picture (fireFx sets this.shake, in tiles); deterministic in t.
     const s = this.shake || 0, dx = s * Math.sin(seg.t0 * 97 + (this.shakeT ?? 0) * 71), dy = s * Math.cos(seg.t0 * 53 + (this.shakeT ?? 0) * 89);
     const up = y <= 0 ? (this.board.headroom ?? 0) : 0;   // the top row's tall sprites, as in Board.draw
