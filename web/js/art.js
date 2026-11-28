@@ -49,6 +49,10 @@ export function awbwTileName(id, d, ownerCode) {
   if (AWBW_NAMES[id]) return AWBW_NAMES[id];
   if (d?.building) {
     const country = ownerCode ? AWBW_COUNTRIES[ownerCode] : 'neutral';
+    // AWBW has no neutral HQ: an HQ left with no owner (its player resigned, or was routed with 3+
+    // players) becomes a neutral City (engine: awbw::owned_tile), so there's no "neutralhq.gif" to
+    // ask AWBW for (the reel warms every building in every colour, neutral included).
+    if (!ownerCode && d.building === 'hq') return 'neutralcity';
     return country ? `${country}${d.building.replace(/-/g, '')}` : null;
   }
   return d?.name ? d.name.toLowerCase().replace(/\s+/g, '') : null;
