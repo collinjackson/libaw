@@ -29,6 +29,16 @@ Where libaw's rules and data come from, under what terms, and what each is used 
     and rarely used CO powers (from 2026-11-11). The full list, fixed and open, is in the
     [rule findings](awbw-rule-findings.md).
 
+- **[awbw-sim-greedy](https://github.com/hevol-awbw/awbw-sim-greedy)** and its engine
+  **[awbw_sim](https://github.com/hevol-awbw/awbw-engine)** (hevol-awbw).
+  - Terms: MIT (both).
+  - Used for: an opponent bot in libaw-arena and in bot exhibitions, run only as a sandboxed
+    module; no code copied.
+- **[openskill.py](https://github.com/vivekjoshy/openskill.py)** (PyPI `openskill`, 6.2.0, checked
+  2026-11-28).
+  - Terms: MIT (the repo's LICENSE; PyPI's licence field says MIT; no runtime dependencies).
+  - Used for: the bot exhibition's team-aware ratings (Plackett-Luce), as a library.
+
 Not used, by rule: `carsonhu/awbw-ai` (clean room, see
 [CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)) and `DefendPeace` (no
 license).
