@@ -49,7 +49,10 @@ fn main() {
     let units = units.as_object().unwrap();
     let terrain = terrain.as_object().unwrap();
 
-    let unit_names: Vec<String> = units.keys().cloned().collect();
+    // Byte-sorted by name, explicitly: the numbers are a public ABI (libaw-arena's bot records,
+    // recorded games), so they must not follow whatever order serde_json's map happens to use.
+    let mut unit_names: Vec<String> = units.keys().cloned().collect();
+    unit_names.sort();
     let mut out = String::new();
     names_enum(&mut out, "A unit type.", "UnitType", &unit_names);
     let mt: Vec<String> = MOVE_TYPES.iter().map(|s| s.to_string()).collect();
@@ -127,7 +130,8 @@ fn main() {
     writeln!(out, "static TERRAIN_INDEX: [u16; {}] = [{}];", max + 1, idx.join(", ")).unwrap();
 
     // COs: one CoInfo per CO, in Co order; each phase's boosts in a static slice.
-    let co_names: Vec<String> = cos.keys().cloned().collect();
+    let mut co_names: Vec<String> = cos.keys().cloned().collect();
+    co_names.sort(); // byte-sorted, like unit types (a public ABI)
     names_enum(&mut out, "A commanding officer.", "Co", &co_names);
     let hundredths = |v: &Value| -> i64 { (v.as_f64().unwrap() * 100.0).round() as i64 };
     let mut infos = vec![];
