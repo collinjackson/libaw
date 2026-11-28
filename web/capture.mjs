@@ -52,8 +52,11 @@ async function open() {
   page.on('console', (m) => { if (m.type() === 'error') console.error('page console:', m.text()); });
   page.on('requestfailed', (r) => console.error('request failed:', r.url(), r.failure()?.errorText));
   page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) console.error('page got', r.status(), r.url()); });
-  await page.goto(u.toString(), { waitUntil: 'networkidle0' });
-  await page.waitForFunction(() => window.__replay?.ready, { timeout: 20000 });
+  // CAPTURE_LOAD_MS: how long the page may take to load and get ready (a 12-army game warms
+  // hundreds of sprites; 30 s timed out on a cold cache, 2026-11-28).
+  const load = Number(process.env.CAPTURE_LOAD_MS) || 30000;
+  await page.goto(u.toString(), { waitUntil: 'networkidle0', timeout: load });
+  await page.waitForFunction(() => window.__replay?.ready, { timeout: Math.max(20000, load) });
   return page;
 }
 const first = await open();
