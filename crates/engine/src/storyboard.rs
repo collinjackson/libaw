@@ -7,6 +7,7 @@
 use crate::prelude::*;
 use crate::awbw::{hp_display, hp_of, items, num, state_from, unit_from};
 use serde_json::{json, Value};
+use crate::{State, Unit, UnitId};
 
 pub const FORMAT: &str = "libaw-storyboard";
 pub const VERSION: u32 = 1;
@@ -125,6 +126,109 @@ pub fn from_awbw_turn(turn: &Value) -> Value {
         .collect();
     json!({"format": FORMAT, "version": VERSION, "day": start.day, "player": start.current,
            "names": names, "countries": countries, "start": start, "steps": steps})
+}
+
+/// The steps of one engine action, from the state before it and after it: a game the engine
+/// itself referees (bot exhibitions, self-play) gets the same storyboards as an AWBW record.
+/// Results (damage, captures) are read from `after`, so they are what happened, luck included.
+pub fn steps_of_action(before: &State, a: &crate::actions::Action, after: &State) -> Vec<Value> {
+    use crate::actions::{Action, Then};
+    let mut out = Vec::new();
+    let unit_json = |u: &Unit| serde_json::to_value(u).unwrap_or(Value::Null);
+    let side = |id: UnitId, at: (u16, u16)| match after.units.get(&id) {
+        Some(u) => json!({"unit_id": id, "at": [at.0, at.1], "hp": serde_json::to_value(u.hp).unwrap_or(Value::Null),
+                          "display_hp": u.hp.display_hi()}),
+        None => json!({"unit_id": id, "at": [at.0, at.1], "hp": {"lo": 0, "hi": 0}, "display_hp": 0}),
+    };
+    match a {
+        Action::EndTurn => out.push(json!({"type": "end", "next": after.current})),
+        Action::Power { kind } => {
+            let co = before.player(before.current).map(|p| p.co.name()).unwrap_or("");
+            let sup = *kind == crate::data::Power::Scop;
+            out.push(json!({"type": "power", "player": before.current, "co": co,
+                            "name": if sup { "Super CO Power" } else { "CO Power" }, "super": sup}));
+        }
+        Action::Build { at, .. } => {
+            if let Some(u) = after.units.values().find(|u| (u.x, u.y) == *at && !before.units.contains_key(&u.id)) {
+                out.push(json!({"type": "build", "unit": unit_json(u)}));
+            }
+        }
+        Action::Move { unit, path, then } => {
+            let Some(u) = before.units.get(unit) else { return out };
+            let mut p: Vec<(u16, u16)> = path.clone();
+            if p.first() != Some(&(u.x, u.y)) {
+                p.insert(0, (u.x, u.y));
+            }
+            let end = *p.last().unwrap();
+            // Fog can stop a move short (a trap): the unit is where `after` has it.
+            let landed = after.units.get(unit).map(|v| (v.x, v.y));
+            let trapped = landed.is_some_and(|l| l != end) && !matches!(then, Then::Load | Then::Join | Then::Delete);
+            if trapped {
+                if let Some(k) = p.iter().position(|&q| Some(q) == landed) {
+                    p.truncate(k + 1);
+                }
+            }
+            if p.len() > 1 {
+                out.push(json!({"type": "move", "unit_id": unit, "path": p.iter().map(|q| json!([q.0, q.1])).collect::<Vec<_>>(),
+                                "trapped": trapped}));
+            }
+            if trapped {
+                return out;
+            }
+            match then {
+                Then::Wait => {}
+                Then::Attack { target } => {
+                    if let Some(d) = before.unit_at(target.0, target.1) {
+                        out.push(json!({"type": "fire", "attacker": side(*unit, end), "defender": side(d.id, *target)}));
+                    }
+                }
+                Then::Capture => {
+                    let b = after.buildings.get(&end);
+                    let was = before.buildings.get(&end).and_then(|b| b.owner);
+                    let done = b.is_some_and(|b| b.owner == Some(u.owner) && was != Some(u.owner));
+                    out.push(json!({"type": "capture", "at": [end.0, end.1],
+                                    "capture": if done { 0 } else { b.map_or(0, |b| b.capture) },
+                                    "done": done, "new_owner": if done { json!(u.owner.to_string()) } else { Value::Null }}));
+                }
+                Then::Load => {
+                    if let Some(t) = after.units.get(unit).and_then(|v| v.carried_by) {
+                        out.push(json!({"type": "load", "unit_id": unit, "transport_id": t}));
+                    }
+                }
+                Then::Join => {
+                    if let Some(into) = after.units.values().find(|v| (v.x, v.y) == end && v.id != *unit && v.carried_by.is_none()) {
+                        out.push(json!({"type": "join", "from": unit, "into": into.id, "unit": unit_json(into)}));
+                    }
+                }
+                Then::Supply => {
+                    let ids: Vec<UnitId> = after.units.values()
+                        .filter(|v| v.id != *unit && v.carried_by.is_none() && (v.x as i32 - end.0 as i32).abs() + (v.y as i32 - end.1 as i32).abs() == 1
+                                && before.units.get(&v.id).is_some_and(|b| b.fuel != v.fuel || b.ammo != v.ammo))
+                        .map(|v| v.id).collect();
+                    out.push(json!({"type": "supply", "supplied": ids}));
+                }
+                Then::Repair { target } => {
+                    if let Some(t) = after.unit_at(target.0, target.1) {
+                        out.push(json!({"type": "repair", "unit_id": unit, "target_id": t.id, "display_hp": t.hp.display_hi()}));
+                    }
+                }
+                Then::Unload { cargo, to } => out.push(json!({"type": "unload", "transport_id": unit, "unit_id": cargo, "to": [to.0, to.1]})),
+                Then::Hide => out.push(json!({"type": "hide", "unit_id": unit})),
+                Then::Unhide => out.push(json!({"type": "unhide", "unit_id": unit})),
+                Then::Delete => out.push(json!({"type": "delete", "unit_id": unit})),
+                Then::Launch { target } => out.push(json!({"type": "launch", "silo": [end.0, end.1], "target": [target.0, target.1], "damage": 3})),
+                Then::AttackSeam { .. } => out.push(json!({"type": "other", "action": "AttackSeam"})),
+            }
+        }
+    }
+    out
+}
+
+/// A storyboard of a turn the engine referees: its start, names and countries (player id ->
+/// display name, AWBW country code); steps are added with `steps_of_action` as the turn plays.
+pub fn engine_turn(start: &State, names: &serde_json::Map<String, Value>, countries: &serde_json::Map<String, Value>) -> Value {
+    json!({"format": FORMAT, "version": VERSION, "day": start.day, "player": start.current,
+           "names": names, "countries": countries, "start": start, "steps": []})
 }
 
 #[cfg(test)]

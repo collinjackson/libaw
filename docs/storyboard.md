@@ -9,6 +9,11 @@ steps, with the results the game recorded (damage, captures). `web/replay.html` 
     open 'http://127.0.0.1:8000/web/replay.html?sb=PATH&art=libaw&camera=1'
     node web/capture.mjs 'http://127.0.0.1:8000/web/replay.html?sb=PATH' out/reel --gif --mp4
 
+A game the engine referees itself (bot exhibitions, self-play) gets the same storyboards: start
+one with `storyboard::engine_turn(state, names, countries)` and add each action's steps with
+`storyboard::steps_of_action(before, action, after)`, which reads the results (damage, captures)
+from the state after the action.
+
 ## Format (version 1)
 
     {"format": "libaw-storyboard", "version": 1, "day": 11, "player": 101,
