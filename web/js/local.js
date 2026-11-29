@@ -67,8 +67,17 @@ export class LocalConn {
         if (msg.powers != null) r.state.powers = !!msg.powers;
         if (Array.isArray(msg.banned)) r.state.banned = msg.banned;
         const id = msg.name || 'plan';
+        const seed = (msg.seed >>> 0) || ((Math.random() * 2 ** 32) >>> 0);
+        // The weather setting (the engine's rules::set_weather_setting): a fixed one is today's
+        // weather too; Random draws each new day's from the seed, from the next day on.
+        const ws = { clear: 'C', rain: 'R', snow: 'S', random: null }, w = String(msg.weather ?? '').toLowerCase();
+        if (w in ws) {
+          r.state.weather_setting = w;
+          r.state.weather_seed = seed;
+          if (ws[w]) r.state.weather = ws[w];
+        }
         this.game = { id, start: r.state, state: r.state, history: [], seq: 0, luck: msg.luck || 'random',
-          seed: (msg.seed >>> 0) || ((Math.random() * 2 ** 32) >>> 0), template: msg.turn ?? null, bot: null, busy: false };
+          seed, template: msg.turn ?? null, bot: null, busy: false };
         return { type: 'created', game: id, seed: this.game.seed, players: r.state.players.map((p) => p.id), awbw_format: false };
       }
       case 'join':

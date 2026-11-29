@@ -8,15 +8,20 @@
 // shoals: 'custom' (AWBW's default: seas and shoals joined to their neighbours) or 'classic'.
 //   Custom needs `water`, a table of where those tiles sit on AWBW's terrain sprite sheet:
 //   {sheet: URL, width, height, tiles: {clear|rain|snow: {name: [x, y, w, h]}}}. libaw doesn't
-//   ship it; a page that wants custom shoals provides one.
+//   ship it; a page that wants custom shoals provides one. With every tile's region in it (not
+//   only the seas and shoals), rain and snow draw AWBW's weather terrain, under either shoals
+//   setting: AWBW's tilesets.js lists them all (its "terrain/aw2/" set).
 // Images load straight from AWBW. One that won't load is swapped for libaw's art (art.js).
 import { AWBW_BASE, AWBW_STILL_BASE, awbwArt, awbwWaterName } from './art.js';
 
 export function awbwLook(sb, { animate = true, shoals = 'custom', water = null, sides = false } = {}) {
   const base = animate ? AWBW_BASE : AWBW_STILL_BASE;
-  if (shoals !== 'custom' || !water) return awbwArt(sb.countries, { base, sides });
-  const weather = { R: 'rain', S: 'snow' }[sb.start.weather] ?? 'clear';
-  const tiles = water.tiles?.[weather] ?? {};
+  const weather = sb.start.weather ?? 'C';
+  if (!water) return awbwArt(sb.countries, { base, sides, weather });
+  // The table's regions in every weather: rain and snow terrain comes from the sheet (art.js).
+  const sheet = { url: water.sheet, width: water.width, height: water.height, weathers: water.tiles ?? {} };
+  if (shoals !== 'custom') return awbwArt(sb.countries, { base, sides, weather, sheet });
+  const tiles = water.tiles?.clear ?? {};
   const w = sb.start.width, h = sb.start.height, ids = sb.start.terrain;
   const bld = new Map(sb.start.buildings.map(([x, y, b]) => [`${x},${y}`, b.terrain]));
   const idAt = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? undefined : bld.get(`${x},${y}`) ?? ids[y * w + x]);
@@ -25,8 +30,5 @@ export function awbwLook(sb, { animate = true, shoals = 'custom', water = null, 
     const n = awbwWaterName(idAt, x, y);
     if (n && tiles[n]) at.set(`${x},${y}`, n);
   }
-  return awbwArt(sb.countries, {
-    base, sides, nameAt: (id, x, y) => at.get(`${x},${y}`) ?? null,
-    sheet: { url: water.sheet, width: water.width, height: water.height, tiles },
-  });
+  return awbwArt(sb.countries, { base, sides, weather, sheet, nameAt: (id, x, y) => at.get(`${x},${y}`) ?? null });
 }

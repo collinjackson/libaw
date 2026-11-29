@@ -116,7 +116,7 @@ async function createGame() {
   const turn = await fetch(st.path).then((r) => r.json());
   try {
     const c = await ui.conn.request({ type: 'create', turn, max_days: Number($('newdays').value) || 0,
-      fog: $('newfog').checked, powers: $('newpowers').checked });
+      fog: $('newfog').checked, powers: $('newpowers').checked, weather: $('newweather')?.value || 'clear' });
     safeSet(spectateKey(c.game), c.spectator_key);   // only the creator can watch a running game
     log(`created ${c.game}`);
     await refreshGames();
@@ -269,8 +269,10 @@ function renderPlayers() {
       ${s.powers && scop ? `<span class="meter"><i style="width:${Math.min(100, (100 * meter) / scop)}%"></i>${cop ? `<b style="left:${(100 * cop) / scop}%"></b>` : ''}</span>` : ''}`;
     box.append(d);
   });
-  const wx = { C: 'Clear', R: 'Rain', S: 'Snow' }[s.weather] ?? s.weather;
-  $('weather').textContent = `Weather: ${wx}${s.fog ? ' · Fog of war' : ''}${s.powers ? ' · CO powers on' : ''}`;
+  // The weather, and whose power set it (it lasts until their next turn).
+  const wx = L.weatherNow(s), by = wx.by != null ? s.players.find((p) => p.id === wx.by) : null;
+  const why = by ? ` (${by.co}'s power, until ${playerName(by.id)}'s next turn)` : s.weather_setting === 'random' ? ' (random weather)' : '';
+  $('weather').textContent = `Weather: ${wx.name}${why}${s.fog ? ' · Fog of war' : ''}${s.powers ? ' · CO powers on' : ''}`;
 }
 
 function showInfo(t) {

@@ -1,7 +1,7 @@
 // Draws a libaw state as one SVG, using the symbols in assets/sprites.svg (inlined into the
 // page once). Team colours come from CSS classes .p0 .. .p7 on each unit/building group, by
 // the player's place in turn order; neutral buildings get .pn.
-import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt } from './logic.js';
+import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './logic.js';
 
 export const TILE = 40;
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -50,6 +50,9 @@ export function place(layer, map, ids, prev) {
   return ids;
 }
 
+/** A page recorded frame by frame (web/capture.mjs adds ?capture=1): nothing may move by the clock. */
+const isCapture = () => /[?&]capture=1/.test(globalThis.location?.search ?? '') || !!globalThis.document?.body?.classList?.contains('capture');
+
 /** The headroom each board SVG has had for its map (see Board.draw). */
 const HEADROOM = new WeakMap();
 
@@ -61,8 +64,15 @@ export class Board {
    *  nobody can hover; easier to read than the corner number) instead of the number. */
   /** even: the same margin below the bottom row as the headroom above the top one, so the board
    *  sits centred in a frame instead of low. */
-  constructor(svg, terrainMap, { art = null, hpBars = false, capCounts = true, even = false } = {}) {
+  /** weatherBadge: the weather, when not clear, in the board's top-right corner ("Snow · Olaf"
+   *  for a power's). Default: on, except on a capture (?capture=1: a reel has its own captions)
+   *  unless the svg has a data-weather-badge attribute. weatherMotion: libaw's own art animates its
+   *  rain and snow (true, false, or null: unless the viewer prefers reduced motion or the page is
+   *  a capture, whose frames follow renderAt(t), not the clock). */
+  constructor(svg, terrainMap, { art = null, hpBars = false, capCounts = true, even = false, weatherBadge = null, weatherMotion = null } = {}) {
     this.svg = svg;
+    this.weatherBadge = weatherBadge ?? (!isCapture() || !!svg.hasAttribute?.('data-weather-badge'));
+    this.weatherMotion = weatherMotion;
     this.headroom = HEADROOM.get(svg)?.h ?? 0;   // until the first draw: the size this element already has
     this.even = even;
     this.hpBars = hpBars;
@@ -120,10 +130,17 @@ export class Board {
     // Anything that changes every tile's drawing starts the board afresh.
     const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(',')];
     let L = this.layers;
+    // Weather: the art learns it first. A change redraws the terrain (AWBW's rain and snow tiles,
+    // libaw's snow), never the units.
+    const wx = state.weather || 'C';
+    let wxRedraw = false;
+    if (wx !== this._wx) { wxRedraw = this._wx !== undefined; this._wx = wx; if (this.art?.setWeather) this.art.setWeather(wx); }
     if (!L || L.defs.parentNode !== s || look.some((v, i) => v !== this._look[i])) {
       this._look = look;
       L = this.build(state, cls);
-    } else if (state.terrain !== this._tref || state.buildings !== this._bref) this.updateTerrain(state, cls);
+    } else if (wxRedraw && (!this.art || this.art.drawsWeather)) this.drawTerrain(state, cls);
+    else if (state.terrain !== this._tref || state.buildings !== this._bref) this.updateTerrain(state, cls);
+    this.drawWeather(state);
     // Fog: shade what this player can't see.
     if (visible !== this._vis || visible?.size !== this._visN) {
       this._vis = visible; this._visN = visible?.size;
@@ -164,6 +181,7 @@ export class Board {
     const L = { defs };
     L.terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
     L.under = el('g', { class: 'terrain-fx' }, s);
+    L.weather = el('g', { class: 'weather', 'pointer-events': 'none' }, s);   // libaw's rain and snow over the terrain
     L.fog = el('g', { class: 'fog' }, s);
     L.marks = el('g', { class: 'marks' }, s);
     L.markTiles = el('g', {}, L.marks);
@@ -173,7 +191,9 @@ export class Board {
     L.cursor = el('g', { class: 'cursor' }, s);
     L.fx = el('g', { class: 'fx' }, s);
     L.pops = el('g', { class: 'fx-pops' }, s);
+    L.badge = el('g', { class: 'weather-badge' }, s);
     this.layers = L;
+    this._wxSig = null; this._wxDefs = new Map();
     this.cursorLayer = L.cursor;
     this._units = new Map(); this._bars = new Map(); this._ids = [];
     this._marks = null; this._vis = undefined; this._visN = undefined;
@@ -254,6 +274,8 @@ export class Board {
       return false;
     };
     use(`t-${d.base ?? 'plain'}`, x, y, parent);
+    // Snow lies on land (roads, rivers and buildings are drawn over it).
+    if (this._wx === 'S' && ['plain', 'wood', 'mountain'].includes(d.base ?? 'plain')) use('o-snow', x, y, parent);
     if (d.base === 'shoal') {
       for (const [side, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]])
         if (isWaterish(x + dx, y + dy)) use(`t-shoal-${side}`, x, y, parent);
@@ -272,6 +294,56 @@ export class Board {
         el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
         el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
       }
+    }
+  }
+
+  /** The weather's look, redrawn only when it changes: for libaw's own art, a tint over the terrain
+   *  (cooler and darker in rain, paler in snow) and falling rain or snow; the badge if asked for. */
+  drawWeather(state) {
+    const L = this.layers, w = weatherNow(state), own = !this.art;
+    const motion = this.weatherMotion ?? !(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || isCapture());
+    const head = this.headroom * TILE, W = state.width * TILE, H = state.height * TILE;
+    const sig = [w.code, w.by, own, motion, this.weatherBadge, state.width, state.height, head].join('|');
+    if (sig === this._wxSig) return;
+    this._wxSig = sig;
+    L.weather.replaceChildren();
+    L.badge.replaceChildren();
+    if (L.terrain.getAttribute('filter')) L.terrain.removeAttribute('filter');
+    if (w.code !== 'R' && w.code !== 'S') return;
+    if (own) {
+      const id = `libaw-wx-${w.code}`;
+      let pat = this._wxDefs.get(id);
+      if (!pat) {
+        // Colour matrices: rain darkens and cools; snow lifts every colour toward a blue-white.
+        const values = w.code === 'R'
+          ? '.74 .03 .03 0 0  .02 .78 .05 0 0  .03 .06 .86 0 .05  0 0 0 1 0'
+          : '.62 .16 .06 0 .17  .06 .72 .06 0 .17  .06 .10 .68 0 .21  0 0 0 1 0';
+        el('feColorMatrix', { type: 'matrix', values }, el('filter', { id, 'color-interpolation-filters': 'sRGB' }, L.defs));
+        // Falling rain or snow: one tile of streaks or flakes, repeated.
+        pat = el('pattern', { id: `${id}-fall`, width: 80, height: 80, patternUnits: 'userSpaceOnUse' }, L.defs);
+        if (w.code === 'R')
+          for (const [x, y] of [[8, 4], [30, 22], [52, 8], [70, 34], [18, 46], [44, 58], [64, 66], [4, 70]])
+            el('line', { x1: x, y1: y, x2: x - 3, y2: y + 12, stroke: '#dbe8f7', 'stroke-width': 1.3, 'stroke-linecap': 'round', opacity: 0.55 }, pat);
+        else
+          for (const [x, y, r] of [[10, 8, 1.8], [34, 20, 1.3], [58, 6, 2], [72, 30, 1.4], [20, 42, 1.6], [46, 52, 2.1], [66, 64, 1.3], [6, 68, 1.5], [40, 76, 1.2]])
+            el('circle', { cx: x, cy: y, r, fill: '#ffffff', opacity: 0.8 }, pat);
+        this._wxDefs.set(id, pat);
+      }
+      L.terrain.setAttribute('filter', `url(#${id})`);
+      for (const a of [...pat.childNodes]) if (a.tagName === 'animateTransform') a.remove();
+      if (motion) el('animateTransform', { attributeName: 'patternTransform', type: 'translate', from: '0 0',
+        to: w.code === 'R' ? '-20 80' : '10 80', dur: w.code === 'R' ? '0.7s' : '7s', repeatCount: 'indefinite' }, pat);
+      el('rect', { x: 0, y: -head, width: W, height: H + head, fill: `url(#${id}-fall)` }, L.weather);
+    }
+    if (this.weatherBadge) {
+      const co = w.by != null ? state.players?.find((p) => p.id === w.by)?.co : null;
+      const label = co ? `${w.name} · ${co}` : w.name;
+      const g = el('g', { class: `wx-badge wx-${w.code}` }, L.badge);
+      const bw = 16 + label.length * 7.4, bx = W - bw - 6, by = -head + 6;
+      el('rect', { x: bx, y: by, width: bw, height: 22, rx: 11, fill: 'rgba(16, 20, 28, .78)', stroke: 'rgba(255, 255, 255, .35)' }, g);
+      el('text', { x: bx + bw / 2, y: by + 15.5, fill: '#f4f7fb', 'font-size': 13, 'font-weight': 700, 'font-family': 'system-ui, sans-serif',
+        'text-anchor': 'middle' }, g).textContent = label;
+      el('title', {}, g).textContent = co ? `${w.name}: ${co}'s power, until their next turn` : `${w.name}: the game's weather`;
     }
   }
 

@@ -69,3 +69,12 @@ Without an art set the viewer draws libaw's own sprites (`web/assets`). `art=awb
 draws units with Advance Wars By Web's sprites, loaded from AWBW's site when the page runs: libaw
 carries no AWBW art, only the address pattern (`web/js/art.js`). A sprite that fails to load falls
 back to libaw's.
+
+Weather follows each state's `weather` (a power step's `weather` changes it mid-turn). libaw's own
+art tints the terrain (cooler and darker in rain, paler with snow lying on the land in snow) with
+falling rain or snow, still on a capture (`?capture=1`) and for viewers who prefer reduced motion.
+AWBW's art draws its rain and snow terrain from AWBW's terrain sprite sheet, given a table of
+where each tile sits on it in each weather (`water=`, `web/js/look.js`); without one it keeps the
+clear tiles. A change of weather redraws the terrain only, never the units. The board names the
+weather in its top-right corner when it isn't clear ("Snow · Olaf" while a power holds it), except
+on a capture.

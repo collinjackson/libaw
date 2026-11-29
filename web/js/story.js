@@ -2,6 +2,8 @@
 // into shots, and lay out a timeline a viewer can render at any time t (so a headless capture
 // gets the same frames as the page). No DOM. Choosing which shots to show is the caller's.
 
+import { powerWeather } from './logic.js';
+
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const bkey = (x, y) => `${x},${y}`;
 
@@ -40,10 +42,17 @@ export function applyStep(state, step) {
     }
     case 'build': units[step.unit.id] = clone(step.unit); break;
     // Eagle's super power (Lightning Strike) lets his units that aren't foot soldiers act again.
-    case 'power':
+    case 'power': {
+      // The power is on for the rest of the turn, and a weather power (Olaf, Drake) sets the
+      // weather: the step's own (newer storyboards), or the CO's.
+      const p = s.players?.find((q) => q.id === step.player);
+      if (p) p.power = step.super ? 'S' : 'Y';
+      const w = step.weather ?? powerWeather(step.co, step.super ? 'S' : 'Y');
+      if (w) s.weather = w;
       if (step.super && step.co === 'Eagle')
         for (const u of Object.values(units)) if (u.owner === step.player && !['Infantry', 'Mech'].includes(u.kind)) u.moved = false;
       break;
+    }
     case 'join': drop(step.from); units[step.into] = clone(step.unit); break;
     case 'load': {
       const u = units[step.unit_id], t = units[step.transport_id];

@@ -69,6 +69,9 @@ const RIVER_TO = {   // the river ids whose water runs off the tile on that side
   n: [5, 6, 9, 10, 12, 13, 14], s: [5, 6, 7, 8, 11, 12, 14], e: [4, 6, 7, 10, 11, 13, 14], w: [4, 6, 8, 9, 11, 12, 13],
 };
 const isRiver = (id) => id >= 4 && id <= 14;
+const WEATHER_KEY = { C: 'clear', R: 'rain', S: 'snow' };
+const JOINED = /^(sea|shoal)\d+$/;   // awbwWaterName's names: drawn from the sheet in every weather
+const sameCell = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
 
 /** AWBW's joined name for the sea (28) or shoal (29-32) at x, y, or null for any other tile.
  *  idAt(x, y): the terrain id there (a building's own id), undefined off the map. */
@@ -122,8 +125,42 @@ export function awbwWaterName(idAt, x, y) {
  *  clipping, so the sheet needs no CORS headers. */
 // sides: draw every unit facing right before the board's mirror (so the first seat faces right and
 // the second left, as in the console games) instead of the way each country's sprites face on AWBW.
-export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = null, nameAt = () => null, sheet = null, sides = false } = {}) {
+// weather: the weather to draw first ('C', 'R', 'S'); Board.draw calls setWeather with each
+// state's. sheet.weathers: {clear|rain|snow: {name: [x, y, w, h]}}, every tile's place on the
+// sheet in each weather (AWBW's terrain/tilesets.js, its "terrain/aw2/" set): in rain or snow a
+// tile whose region differs from its clear one (plains, roads, rivers, and in snow nearly
+// everything) is drawn from the sheet, the rest keep their GIFs.
+export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = null, nameAt = () => null, sheet = null, sides = false, weather: weather0 = 'C' } = {}) {
   const href = (name) => src?.(name) ?? `${base}${name}.gif`;
+  let weather = weather0 || 'C';
+  /** Where on the sheet to draw name from now, or null for its GIF. */
+  const cellOf = (name) => {
+    if (!name || src?.(name)) return null;
+    const set = sheet?.weathers;
+    if (set) {
+      const c = set[WEATHER_KEY[weather] ?? 'clear']?.[name];
+      if (c && (JOINED.test(name) || !sameCell(c, set.clear?.[name]))) return c;
+    }
+    return sheet?.tiles?.[name] ?? null;
+  };
+  /** A region of the sheet as one tile: an inner <svg> whose viewBox is the region, standing on
+   *  the tile's bottom edge (a city or HQ is taller than wide). Drawn by clipping, so the sheet
+   *  needs no CORS headers. fallback: libaw's tile to draw if the sheet won't load. */
+  const sheetTile = (cell, { x, y, size }, fallback) => {
+    const h = size * cell[3] / cell[2];
+    const box = document.createElementNS(SVGNS, 'svg');
+    for (const [k, v] of Object.entries({ x: x - BLEED, y: y + size - h - BLEED, width: size + 2 * BLEED, height: h + 2 * BLEED, viewBox: cell.join(' '), preserveAspectRatio: 'none' })) box.setAttribute(k, v);
+    const img = document.createElementNS(SVGNS, 'image');
+    for (const [k, v] of Object.entries({ x: 0, y: 0, width: sheet.width, height: sheet.height, href: sheet.url })) img.setAttribute(k, v);
+    img.style.imageRendering = 'pixelated';
+    img.addEventListener('error', () => {
+      const use = document.createElementNS(SVGNS, 'use');
+      for (const [k, v] of Object.entries({ href: `#t-${fallback}`, x, y, width: size, height: size })) use.setAttribute(k, v);
+      box.replaceWith(use);
+    }, { once: true });
+    box.appendChild(img);
+    return box;
+  };
   const tall = new Map();   // sprite name -> height / width, once loaded
   // With src (a recording's clock picks each GIF's frame), the images drawn, so retime() can point
   // them at this moment's frame: the board keeps its images from one frame to the next.
@@ -131,6 +168,17 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
   const track = (img, name) => { if (live) { live.set(img, name); img._href = img.getAttribute('href'); } };
   return {
     name: 'awbw',
+    get weather() { return weather; },
+    /** Draw w's weather ('C', 'R', 'S') from now on. True when that changes how terrain looks
+     *  (this art has the sheet's weather regions), so the board redraws its terrain. */
+    setWeather(w) {
+      w = w || 'C';
+      if (w === weather) return false;
+      weather = w;
+      return !!sheet?.weathers;
+    },
+    /** Whether this art draws rain and snow itself (else the board may tint it). */
+    get drawsWeather() { return !!sheet?.weathers; },
     /** Point every image drawn at what src gives for it now (Board.draw calls it each frame). */
     retime() {
       if (!live) return;
@@ -186,8 +234,9 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
      *  mountains are taller than they are wide. 0 until measure() has loaded the sprite. */
     overhang(id, d, owner, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });
-      if (!name || (!src?.(name) && sheet?.tiles?.[name])) return 0;
-      return Math.max(0, (tall.get(name) ?? 1) - 1);
+      if (!name) return 0;
+      const cell = cellOf(name);
+      return Math.max(0, (cell ? cell[3] / cell[2] : tall.get(name) ?? 1) - 1);
     },
     nameFor(id, d, owner, { x, y, size }) {
       return nameAt(id, Math.round(x / size), Math.round(y / size)) ?? awbwTileName(id, d, owner == null ? null : countries?.[owner]);
@@ -203,7 +252,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       const names = new Set(tiles.map(([id, d, owner, box]) => this.nameFor(id, d, owner, box)));
       for (const u of units) { const code = countries?.[u.owner]; if (code) names.add(`${code}${awbwUnitName(u.kind)}`); }
       return Promise.race([wait, Promise.all([...names].map((name) => {
-        if (!name || tall.has(name) || missing.has(name) || (!src?.(name) && sheet?.tiles?.[name])) return null;
+        if (!name || tall.has(name) || missing.has(name) || cellOf(name)) return null;
         return new Promise((done) => {
           const im = new Image();
           im.onload = () => { if (im.naturalWidth) tall.set(name, im.naturalHeight / im.naturalWidth); done(); };
@@ -214,31 +263,24 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     },
     tile(id, d, owner, parent, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });
-      if (!name || missing.has(name)) return false;
-      const cell = !src?.(name) && sheet?.tiles?.[name];
-      if (cell) {
-        // A region of the sheet: an inner <svg> whose viewBox is the tile's rectangle.
-        const box = document.createElementNS(SVGNS, 'svg');
-        for (const [k, v] of Object.entries({ x: x - BLEED, y: y - BLEED, width: size + 2 * BLEED, height: size + 2 * BLEED, viewBox: cell.join(' '), preserveAspectRatio: 'none' })) box.setAttribute(k, v);
-        const img = document.createElementNS(SVGNS, 'image');
-        for (const [k, v] of Object.entries({ x: 0, y: 0, width: sheet.width, height: sheet.height, href: sheet.url })) img.setAttribute(k, v);
-        img.style.imageRendering = 'pixelated';
-        img.addEventListener('error', () => {
-          const use = document.createElementNS(SVGNS, 'use');
-          for (const [k, v] of Object.entries({ href: `#t-${d?.base ?? 'sea'}`, x, y, width: size, height: size })) use.setAttribute(k, v);
-          box.replaceWith(use);
-        }, { once: true });
-        box.appendChild(img);
-        parent.appendChild(box);
-        return true;
-      }
-      // AWBW's woods, mountains and buildings are drawn over a plain: their GIFs are transparent.
+      if (!name) return false;
+      const cell = cellOf(name);
+      if (!cell && missing.has(name)) return false;
+      // AWBW's woods, mountains and buildings are drawn over a plain: their images are transparent.
       if (name !== 'plain' && !/sea|shoal|reef|river|bridge/.test(name)) {
-        const under = document.createElementNS(SVGNS, 'image');
-        for (const [k, v] of Object.entries({ x: x - BLEED, y: y - BLEED, width: size + 2 * BLEED, height: size + 2 * BLEED, href: href('plain'), preserveAspectRatio: 'none' })) under.setAttribute(k, v);
-        under.style.imageRendering = 'pixelated';
-        track(under, 'plain');
-        parent.appendChild(under);
+        const pc = cellOf('plain');
+        if (pc) parent.appendChild(sheetTile(pc, { x, y, size }, 'plain'));
+        else {
+          const under = document.createElementNS(SVGNS, 'image');
+          for (const [k, v] of Object.entries({ x: x - BLEED, y: y - BLEED, width: size + 2 * BLEED, height: size + 2 * BLEED, href: href('plain'), preserveAspectRatio: 'none' })) under.setAttribute(k, v);
+          under.style.imageRendering = 'pixelated';
+          track(under, 'plain');
+          parent.appendChild(under);
+        }
+      }
+      if (cell) {
+        parent.appendChild(sheetTile(cell, { x, y, size }, d?.base ?? (JOINED.test(name) ? 'sea' : 'plain')));
+        return true;
       }
       const img = document.createElementNS(SVGNS, 'image');
       // A whole tile is drawn BLEED wider on each side (and below), so at sizes where tiles end

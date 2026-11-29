@@ -167,3 +167,20 @@ export function armyValue(state, playerId, units) {
   }
   return Math.round(v);
 }
+
+/** Weather codes by name, as the engine's state gives them ('C', 'R', 'S'). */
+export const WEATHER_NAMES = { C: 'Clear', R: 'Rain', S: 'Snow' };
+/** The weather a CO power sets (engine co::instant): Olaf's powers snow, Drake's super rains. */
+export function powerWeather(co, power) {
+  if (co === 'Olaf' && (power === 'Y' || power === 'S')) return 'S';
+  if (co === 'Drake' && power === 'S') return 'R';
+  return null;
+}
+/** The weather now: {code, name, by}, by being the player whose power set it (null for the
+ *  game's own weather). The latest such power in turn order wins, as in the engine. */
+export function weatherNow(state) {
+  const code = state.weather ?? 'C';
+  const by = (state.players ?? []).filter((p) => powerWeather(String(p.co), p.power) === code).map((p) => p.id);
+  const cur = by.includes(state.current) ? state.current : by[by.length - 1] ?? null;
+  return { code, name: WEATHER_NAMES[code] ?? code, by: cur };
+}
