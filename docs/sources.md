@@ -102,7 +102,36 @@ license).
   - Verdict: **not permissive all the way down.** The STARK prover and executor link LGPL-3.0
     malachite. Groth16 depends on GPL-3.0 tools and on ceremony outputs with no stated terms. The
     verify-only build (succinct receipts) is clean.
-  - Used for: nothing yet. Proving is stopped pending the owner's call.
+  - Used for: local prototyping only (owner's call, 2026-11-29). The LGPL malachite is accepted
+    for local proving. Nothing built with it is distributed, and Groth16 is skipped in favour of
+    succinct receipts. A distributed prover would need malachite replaced (it is used only for
+    the bigint precompile, about 790 lines) or another zkVM.
+- **[SP1](https://github.com/succinctlabs/sp1) 6.10.0** (Succinct's zkVM, the fallback; checked
+  2026-11-29). The `cargo metadata` walk covers `sp1-sdk`, `sp1-prover`, `sp1-verifier` and
+  `sp1-recursion-gnark-ffi`, 508 crates; the rest comes from the repo and docs.
+  - Terms: the repo, the `sp1-*`, `slop-*` and `p3-*` (Plonky3) crates, and the gnark circuits
+    are MIT OR Apache-2.0. The other crates are MIT, Apache, BSD, ISC, Zlib, Unicode or CC0. Not
+    permissive:
+    - `dynasm`/`dynasmrt` 3.2.1: **MPL-2.0** (file-level weak copyleft). Linked through
+      `sp1-jit`, the executor's JIT.
+    - `option-ext` 0.2.0: MPL-2.0.
+    - `webpki-roots`: CDLA-Permissive-2.0.
+  - No LGPL or GPL crate is linked.
+  - Wraps: gnark and gnark-crypto (Consensys) are Apache-2.0, and so is
+    `gnark-ignition-verifier`. But `go.mod` replaces gnark with a third-party fork
+    (`github.com/p4u/gnark`), and that fork's license, ICICLE (`icicle-gnark`, the GPU Groth16
+    path) and the other Go modules are not yet checked.
+  - Setup: Plonk uses the Aztec Ignition SRS. Groth16 uses a circuit-specific ceremony run with
+    Semaphore's tooling. No terms are stated for the circuit artifact tarballs.
+  - GPU: `sp1-gpu` is CUDA source in the repo, with no license of its own stated (an optional
+    NVIDIA cuPQC SDK is NVIDIA-licensed). There is no Metal or Apple GPU prover.
+  - Isolation: an experimental "untrusted programs" mode, with page protection (`mprotect`
+    syscall, page-protection image, untrusted memory region, trap handler). The SP1 docs call it
+    experimental and assume a non-malicious program. Whether it stops ecalls from untrusted code
+    is not confirmed.
+  - Verdict: closer to permissive than RISC Zero (MPL-2.0 is the only copyleft, and it is weak),
+    but the Go fork and the ceremony artifacts are open questions.
+  - Used for: nothing yet. libaw-zkbench measured its executor.
 - **[awbw.mooo.com](https://awbw.mooo.com/)**, a third-party search index of AWBW games
   (ratings, map, days, date), recommended by onetrickwolf. Each game's replay is at
   `https://awbw.mooo.com/replay/<games_id>.zip`: the same two-file zip as AWBW's own download above
