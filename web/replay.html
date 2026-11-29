@@ -115,7 +115,7 @@
 import { Replay, GHOST } from './js/replay.js';
 import { awbwLook } from './js/look.js';
 import { TILE } from './js/board.js';
-import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt } from './js/logic.js';
+import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './js/logic.js';
 import { spriteId, AWBW_COUNTRIES } from './js/art.js';
 import { segmentAt } from './js/story.js';
 import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOURS, TEAM_COLOURS } from './js/game.js';
@@ -546,6 +546,9 @@ if (G) {
     span_(`turn ${turn + 1} of ${N} · action ${k} of ${n}${G.viewer.pid != null ? ` · as ${G.viewer.label}` : ''}`, 'dim');
     // Funds and income, each player in turn order.
     const i = game.stepIndex(turn, k), state = rp.states[i];
+    // Rain or snow: the game's own, or a power's (whose CO, until that player's next turn).
+    const wx = weatherNow(state);
+    if (wx.code !== 'C') span_(`${wx.name}${wx.by != null ? ` (${state.players.find((p) => p.id === wx.by)?.co ?? name(wx.by)})` : ''}`, 'dim').title = 'Weather';
     const eco = economy(sb, sb.steps.slice(0, i), state, { units, cos: G.cos, tmap });
     const fogged = (p) => G.view && (sb.start.fog || G.fog) && !sb.start.players.some((x) => x.id === G.viewer.pid && x.team === p.team);
     $('econ').replaceChildren(...eco.map((p) => {
