@@ -82,7 +82,11 @@ export class Board {
     const s = this.svg;
     s.replaceChildren();
     // Headroom above the top row, for sprites that stand taller than their tile and HP bars.
-    this.headroom = this.headroomFor(state);
+    // Kept for the map: never smaller than any state of it has needed, so a damaged unit stepping
+    // on or off the top row (or a capture changing a building's height) can't resize the board.
+    const mapKey = `${state.width}x${state.height}`;
+    if (this.headroomMap !== mapKey) { this.headroomMap = mapKey; this.headroom = 0; }
+    this.headroom = Math.max(this.headroom ?? 0, this.headroomFor(state));
     const head = this.headroom;
     const foot = this.even ? head : 0;
     s.setAttribute('viewBox', `0 ${-head * TILE} ${state.width * TILE} ${(state.height + head + foot) * TILE}`);
@@ -239,7 +243,8 @@ export class Board {
       const b = blds.get(key(x, 0));
       up = Math.max(up, this.art?.overhang?.(terrainAt(state, x, 0), d, d.building ? (b?.owner ?? null) : null, { x: x * TILE, y: 0, size: TILE }) ?? 0);
     }
-    if (this.hpBars) for (const u of unitsByTile(state).values()) if (u.y === 0 && (displayHp(u) < 10 || hpUnknown(u))) up = Math.max(up, 4 / TILE);
+    // HP bars: always room for one on the top row, whether or not a damaged unit is there now.
+    if (this.hpBars) up = Math.max(up, 4 / TILE);
     return Math.ceil(up);
   }
 
