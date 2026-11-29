@@ -61,6 +61,11 @@ Where libaw's rules and data come from, under what terms, and what each is used 
   - Not used. It needs an account login, which the service doesn't have, and a PHP-serialization
     parser. A finished game's refetch stays per turn through `load_replay.php`. That is one
     request per turn, once per game (`reel_api.unfog`).
+  - Read again 2026-11-29 (shallow clone at `3ccbc60`, not built or run) for feature ideas only:
+    `README.md`, `API/Replay/AWBWJsonReplayParser.cs`, `ReplayPostProcessor.cs`,
+    `API/Replay/Actions/AttackUnitAction.cs`, `Game/Logic/ReplayController.cs` (fog view, Sonja
+    HP), `UI/Replay/StatsHandler.cs` and `StatsPopup.cs`, `Input/AWBWAction.cs`,
+    `AWBWConfigManager.cs`. It is a playback viewer, not a rules engine. No code or assets taken.
 
 Not used, by rule: `carsonhu/awbw-ai` (clean room, see
 [CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)) and `DefendPeace` (no
