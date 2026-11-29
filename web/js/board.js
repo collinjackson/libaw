@@ -34,6 +34,9 @@ export function unitStatus(u, b) {
   return null;
 }
 
+/** The headroom each board SVG has had for its map (see Board.draw). */
+const HEADROOM = new WeakMap();
+
 export class Board {
   /** art: optional art set (web/js/art.js), {unit(u, parent, box), tile(id, entry, owner, parent,
    *  box)}, each -> true when it drew; without one, or when it declines, libaw's own art is used. */
@@ -44,6 +47,7 @@ export class Board {
    *  sits centred in a frame instead of low. */
   constructor(svg, terrainMap, { art = null, hpBars = false, capCounts = true, even = false } = {}) {
     this.svg = svg;
+    this.headroom = HEADROOM.get(svg)?.h ?? 0;   // until the first draw: the size this element already has
     this.even = even;
     this.hpBars = hpBars;
     this.capCounts = capCounts;
@@ -84,9 +88,11 @@ export class Board {
     // Headroom above the top row, for sprites that stand taller than their tile and HP bars.
     // Kept for the map: never smaller than any state of it has needed, so a damaged unit stepping
     // on or off the top row (or a capture changing a building's height) can't resize the board.
-    const mapKey = `${state.width}x${state.height}`;
-    if (this.headroomMap !== mapKey) { this.headroomMap = mapKey; this.headroom = 0; }
-    this.headroom = Math.max(this.headroom ?? 0, this.headroomFor(state));
+    // Kept on the SVG element, which outlives this Board: a page that swaps in a new storyboard
+    // (a new Replay and Board on the same element, every turn of a live game) keeps the size.
+    const mapKey = `${state.width}x${state.height}`, kept = HEADROOM.get(s);
+    this.headroom = Math.max(kept?.map === mapKey ? kept.h : 0, this.headroomFor(state));
+    HEADROOM.set(s, { map: mapKey, h: this.headroom });
     const head = this.headroom;
     const foot = this.even ? head : 0;
     s.setAttribute('viewBox', `0 ${-head * TILE} ${state.width * TILE} ${(state.height + head + foot) * TILE}`);

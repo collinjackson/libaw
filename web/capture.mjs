@@ -8,7 +8,8 @@
 //
 // --height: the window's height (default 3/4 of --width); a square reel wants it equal to --width.
 //
-// Any page that sets window.__replay = {duration, renderAt(t), ready} records the same way.
+// Any page that sets window.__replay = {duration, renderAt(t), ready} records the same way; with
+// cues too, they're written to OUT.cues.json.
 //
 // Serve the repo root first (python3 -m http.server 8000 --bind 127.0.0.1).
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -62,6 +63,10 @@ async function open() {
 const first = await open();
 const duration = await first.evaluate(() => window.__replay.duration);
 const tLoaded = Date.now();
+// A page's sound cues (window.__replay.cues: [{t, name, ...}], if it sets them) go next to the video
+// as OUT.cues.json, for a soundtrack mixed in afterwards; the recorder itself makes no sound.
+const cues = await first.evaluate(() => window.__replay.cues ?? null);
+if (cues) writeFileSync(`${out}.cues.json`, JSON.stringify(cues));
 const dir = mkdtempSync(join(tmpdir(), 'libaw-capture-'));
 const n = Math.max(1, Math.ceil(duration * fps));
 // Page k records frames k, k + pages, k + 2 * pages, ...
