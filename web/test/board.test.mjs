@@ -63,6 +63,20 @@ assert.equal(sprite(5), s5);
 assert.equal(unitG(5).attrs.class, 'unit p0 moved');
 assert.equal(unitG(5).all((n) => n.tagName === 'text')[0].text, '7');
 
+// A Sub dives: it stays drawn, with an "H" badge in place (coloured without style.css); the sprite
+// isn't made again, and surfacing takes the badge off.
+const subs = (dived) => state([{ id: 5, x: 1, y: 0, moved: true, hp: { lo: 61, hi: 70 } }, { id: 7, x: 1, y: 1, owner: 2 }, { id: 9, x: 2, y: 1, kind: 'Sub', dived }]);
+b.draw(subs(false), { order });
+const sub = sprite(9);
+b.draw(subs(true), { order });
+assert.equal(sprite(9), sub);
+const badge = unitG(9).all((n) => n.attrs.class === 'ubadge hide')[0];
+assert.ok(badge, 'a dived Sub has a hide badge');
+assert.equal(badge.all((n) => n.tagName === 'text')[0].text, 'H');
+assert.ok(badge.all((n) => n.tagName === 'rect')[0].attrs.fill, 'the badge has its own colours');
+b.draw(subs(false), { order });
+assert.equal(unitG(9).all((n) => n.attrs.class === 'ubadge hide').length, 0);
+
 // A unit gone, one built (between the others, by id): only those change, in id order.
 created = 0;
 b.draw(state([{ id: 5, x: 1, y: 0 }, { id: 6, x: 0, y: 1, kind: 'Infantry' }]), { order });

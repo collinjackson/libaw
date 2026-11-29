@@ -77,9 +77,11 @@ console.log('art sheet ok');
   const made = [];
   globalThis.document = { createElementNS: (_, tag) => { const n = { tag, attrs: {}, style: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, addEventListener() {} }; made.push(n); return n; } };
   const kids = [];
-  assert.equal(awbwArt({}).badge('hide', { appendChild: (c) => kids.push(c) }, { x: 40, y: 80, size: 40 }), true);
+  assert.equal(awbwArt({}).badge('load', { appendChild: (c) => kids.push(c) }, { x: 40, y: 80, size: 40 }), true);
   assert.deepEqual([kids[0].attrs.href, kids[0].attrs.x, kids[0].attrs.y, kids[0].attrs.width],
-    ['https://awbw.amarriner.com/terrain/aw1/subdive2.gif', '40', '100', '20']);
+    ['https://awbw.amarriner.com/terrain/aw1/load.gif', '40', '100', '20']);
+  // A hidden unit gets libaw's own "H" (the board's letter badge), not AWBW's dive icon.
+  assert.equal(awbwArt({}).badge('hide', { appendChild: (c) => kids.push(c) }, { x: 40, y: 80, size: 40 }), false);
   delete globalThis.document;
 }
 console.log('art badges ok');

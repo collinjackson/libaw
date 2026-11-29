@@ -320,8 +320,11 @@ export class Board {
           if (!this.art?.badge?.(status, e.deco, box)) {
             const bs = Math.round(TILE * 0.42), bx = 1, by = TILE - bs - 1;
             const b = el('g', { class: `ubadge ${status}` }, e.deco);
-            el('rect', { x: bx, y: by, width: bs, height: bs, rx: 2 }, b);
-            el('text', { x: bx + bs / 2, y: by + bs * 0.78 }, b).textContent = BADGE_LETTER[status];
+            // Colours as attributes too, so the badge reads on a page without libaw's style.css
+            // (Battle Lab's): style.css's .ubadge rules still win where it's loaded.
+            el('rect', { x: bx, y: by, width: bs, height: bs, rx: 2, fill: '#f5a641', stroke: '#1f2430', 'stroke-width': 1.5 }, b);
+            el('text', { x: bx + bs / 2, y: by + bs * 0.78, fill: '#1f2430', 'font-size': Math.round(bs * 0.95), 'font-weight': 800,
+              'font-family': 'system-ui, sans-serif', 'text-anchor': 'middle' }, b).textContent = BADGE_LETTER[status];
           }
         }
       }

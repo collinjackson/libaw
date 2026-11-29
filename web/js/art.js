@@ -11,7 +11,10 @@ const AWBW_SITE = 'https://awbw.amarriner.com/';
 // How far (in board units, a tile being 40) terrain overlaps its neighbours, to hide seams.
 const BLEED = 0.4;
 /** AWBW's corner icons for a unit's status (C, L, hidden, stunned), under terrain/. */
-export const AWBW_BADGES = { capture: 'aw1/capture', load: 'aw1/load', hide: 'aw1/subdive2', stun: 'stun' };
+// A hidden unit (a dived Sub, a hidden Stealth) gets libaw's own "H" badge, not AWBW's 8-pixel
+// dive icon: at half a tile it read as nothing, and a spectator of a bot game should see at a
+// glance which units are hidden (2026-11-29, Collin: "visible but marked with a H").
+export const AWBW_BADGES = { capture: 'aw1/capture', load: 'aw1/load', stun: 'stun' };
 
 export const spriteId = (kind) => `u-${kind.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
