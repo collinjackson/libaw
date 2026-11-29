@@ -48,6 +48,15 @@ Storyboards made before these steps had their own types carry them as `other`.
 
 Viewers ignore fields they don't know, so a caller can carry its own extras in a storyboard.
 
+## A whole game
+
+    awbw-replay --game-storyboard GAME_DIR > game.json
+
+    {"format": "libaw-game", "version": 1, "turns": [<storyboard>, <storyboard>, ...]}
+
+Every turn's storyboard in order, each with its own `start`, so a viewer can go to any turn
+without playing the ones before it (`web/js/game.js`; docs/replay-viewer.md#a-whole-game).
+
 ## Playing part of a turn
 
 `web/js/story.js` groups steps into shots (a unit's move with what it did there) and lays out a

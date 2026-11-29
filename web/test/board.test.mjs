@@ -103,3 +103,71 @@ b.art = { unit: () => false, tile: () => false };
 b.draw(state([{ id: 5, x: 1, y: 0 }]), { order });
 assert.notEqual(sprite(5), s5);
 console.log('board ok');
+
+// A whole game in the replay viewer: stepping back and forth through a game (Game places, drawn
+// still by Replay on one Board) reaches the same board each time, and a player's view (fog) hides
+// what they can't see and an enemy Sonja's HP.
+{
+  const { Replay } = await import('../js/replay.js');
+  const { Game } = await import('../js/game.js');
+  const svg2 = new Node('svg'); svg2.root = true;
+  const players = [{ id: 1, team: '1', funds: 1000 }, { id: 2, team: '2', funds: 1000 }];
+  const start = (units) => ({ ...state(units), players, current: 1 });
+  const turn = (day, player, units, steps) => ({ format: 'libaw-storyboard', version: 1, day, player, names: { 1: 'One', 2: 'Two' }, start: start(units), steps });
+  const turns = [
+    turn(1, 1, [{ id: 5, x: 0, y: 0 }], [
+      { type: 'move', unit_id: 5, path: [[0, 0], [1, 0]] },
+      { type: 'build', unit: { id: 6, x: 2, y: 0, kind: 'Infantry', owner: 1, hp: { lo: 100, hi: 100 }, moved: true, cargo: [] } },
+      { type: 'end', next: 2 }]),
+    turn(1, 2, [{ id: 5, x: 1, y: 0 }, { id: 6, x: 2, y: 0, kind: 'Infantry' }, { id: 7, x: 0, y: 1, owner: 2 }], [
+      { type: 'move', unit_id: 7, path: [[0, 1], [1, 1]] },
+      { type: 'fire', attacker: { unit_id: 7, at: [1, 1], hp: { lo: 100, hi: 100 }, display_hp: 10 }, defender: { unit_id: 5, at: [1, 0], hp: { lo: 41, hi: 50 }, display_hp: 5 } },
+      { type: 'end', next: 1 }]),
+    ...Array.from({ length: 6 }, (_, i) => turn(2 + i, 1 + (i % 2), [{ id: 5, x: i % 3, y: 0 }], [{ type: 'move', unit_id: 5, path: [[i % 3, 0], [i % 3, 1]] }, { type: 'end', next: 2 - (i % 2) }])),
+  ];
+  const game = new Game(turns);
+  assert.equal(game.size(0), 2);
+  assert.equal(game.total, turns.reduce((n, _, t) => n + game.size(t) + 1, 0));
+  for (let i = 0; i < game.total; i++) assert.equal(game.index(game.at(i)), i);
+  assert.deepEqual(game.next({ turn: 0, k: 2 }), { turn: 1, k: 0 });
+  assert.deepEqual(game.prev({ turn: 1, k: 0 }), { turn: 0, k: 2 });
+  assert.deepEqual(game.nextTurn({ turn: 0, k: 1 }), { turn: 1, k: 0 });
+  assert.deepEqual(game.prevTurn({ turn: 1, k: 1 }), { turn: 1, k: 0 });
+  assert.deepEqual(game.prevTurn({ turn: 1, k: 0 }), { turn: 0, k: 0 });
+  assert.deepEqual(game.last(), { turn: turns.length - 1, k: 1 });
+  assert.deepEqual(game.fromQuery('2', '1'), { turn: 1, k: 1 });
+  assert.deepEqual(game.prev(game.first()), game.first());
+  assert.deepEqual(game.next(game.last()), game.last());
+  // The board at each place, drawn by a Replay that loads each turn as it gets there.
+  const rp = new Replay(svg2, turns[0], { data: { tmap } });
+  let shown = 0;
+  const drawn = (p) => {
+    if (p.turn !== shown) { rp.load(turns[p.turn]); shown = p.turn; }
+    rp.still(game.stepIndex(p.turn, p.k));
+    return JSON.stringify([rp.board.state.units, rp.board.layers.units.childNodes.map((g) => [g.attrs['data-id'], g.attrs.transform, g.attrs.class, g.all(() => true).map((n) => n.text).join('')])]);
+  };
+  const fwd = [];
+  for (let p = game.first(), i = 0; i < game.total; i++, p = game.next(p)) {
+    fwd.push(drawn(p));
+    assert.equal(JSON.stringify(game.stateAt(p).units), JSON.stringify(rp.board.state.units));
+  }
+  for (let p = game.last(), i = game.total - 1; i >= 0; i--, p = game.prev(p)) assert.equal(drawn(p), fwd[i], `place ${i} back`);
+  for (const i of [5, 0, game.total - 1, 3, 3, 1]) assert.equal(drawn(game.at(i)), fwd[i], `jump to place ${i}`);
+  // The hit unit shows 5 HP after the attack, and 10 before it.
+  assert.match(drawn({ turn: 1, k: 1 }), /"5",[^\]]*"5"\]/);
+  // A view: player 2 sees only around their unit (a stand-in for the engine's view), and player
+  // 1's HP as unknown (as for an enemy Sonja's units).
+  const vis = new Set(['0,1', '1,1', '1,0']);
+  rp.view = (s) => ({ state: { ...s, units: Object.fromEntries(Object.entries(s.units).filter(([, u]) => vis.has(`${Math.round(u.x)},${Math.round(u.y)}`)).map(([id, u]) => [id, u.owner === 1 ? { ...u, hp: { lo: 1, hi: 100 } } : u])) }, visible: vis });
+  drawn({ turn: 1, k: 1 });
+  assert.deepEqual(rp.board.layers.units.childNodes.map((g) => g.attrs['data-id']), ['5', '7'], 'the Infantry out of sight is gone');
+  assert.equal(rp.board.layers.fog.childNodes.length, 6 - vis.size, 'fog over the tiles not seen');
+  assert.equal(rp.board.layers.units.childNodes[0].all((n) => n.tagName === 'text')[0].text, '?', "the enemy's HP is unknown");
+  // Mid-move: the moving unit shows when the viewer sees it before or after the move.
+  rp.renderAt(rp.tl.segs[0].t0 + (rp.tl.segs[0].t1 - rp.tl.segs[0].t0) / 2);
+  assert.ok(rp.board.layers.units.childNodes.some((g) => g.attrs['data-id'] === '7'));
+  rp.view = null;
+  assert.equal(drawn({ turn: 1, k: 1 }), fwd[game.index({ turn: 1, k: 1 })], 'All again: everything');
+  assert.equal(rp.board.layers.fog.childNodes.length, 0);
+}
+console.log('game navigation and views ok');

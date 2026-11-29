@@ -54,8 +54,10 @@ export class Replay {
    *  on. ghostEngine(wasm module) fills in what needs libaw's engine (ranges, menus, damage); without
    *  it the ghost still plays, showing less. ghostPace scales the ghost's segments (0: none), for a
    *  page that's behind; setGhostPace changes it while playing. */
-  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false } = {}) {
+  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false, view = null } = {}) {
     this.art = art;
+    // Whose view to draw (game.engineView): state -> {state, visible}; null draws everything.
+    this.view = view;
     // The ghost's damage box over an attack's target: off by default. It's up for a moment (the
     // cursor's hover on the target), too short to read, and holding it longer stalls every attack.
     this.showDamage = damageBox;
@@ -149,9 +151,42 @@ export class Replay {
     return [x, y, w, h];
   }
 
+  /** The board as it stands after step i - 1 (states[i]), still: no effects, the whole board.
+   *  A viewer stepping through a game shows this between actions. */
+  still(i) {
+    const s = this.states[Math.min(Math.max(0, i), this.states.length - 1)];
+    const v = this.viewed(s, s, s);
+    this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks: this.marks ?? {}, visible: v.visible });
+    this.clearFx();
+    this.lastShot = null;
+  }
+
+  /** What this frame shows in this.view: shown is before, after, or one of them with a unit
+   *  moved along (a move, an unload). The view is worked out for that state; a unit on its way
+   *  shows where it is when the viewer sees it before or after. Returns {state, visible, seen}:
+   *  seen(tiles), whether any of those tiles is in sight (everything is without fog). */
+  viewed(shown, before, after) {
+    if (!this.view) return { state: shown, visible: null, seen: () => true };
+    const base = shown === before || shown === after ? shown : shown.buildings === after.buildings ? after : before;
+    const vb = this.view(base), other = base === after ? before : after;
+    let state = vb.state;
+    if (shown !== base) {
+      const vo = this.view(other), units = { ...state.units };
+      for (const [id, u] of Object.entries(shown.units)) {
+        if (u === base.units[id]) continue;
+        const seen = vb.state.units[id] ?? vo.state.units[id];
+        if (seen) units[id] = { ...u, hp: seen.hp }; else delete units[id];
+      }
+      state = { ...state, units };
+    }
+    const vis = [vb.visible, shown === base ? null : this.view(other).visible].filter(Boolean);
+    const seen = (tiles) => !vb.visible || tiles.some(([x, y]) => vis.some((v) => v.has(`${x},${y}`)));
+    return { state, visible: vb.visible, seen };
+  }
+
   renderAt(t) {
     const at = segmentAt(this.tl, t);
-    if (!at) { this.board.draw(this.sb.start, { order: this.order }); this.clearFx(); return; }
+    if (!at) { this.still(0); return; }
     const { seg, p } = at;
     const st = this.sb.steps[seg.step];
     const before = this.states[seg.step], after = this.states[seg.step + 1];
@@ -197,8 +232,10 @@ export class Replay {
       if (u) fx = () => { this.flash(u.x, u.y, 1 - p, 'fx-build'); if (p > 0.2) this.pop(u.x, u.y, '+', (p - 0.2) / 0.8, 'fx-cap'); };
     }
     // Units that have acted are greyed, as on AWBW; one moving keeps its colour until it stops.
-    const shown = state;
-    this.board.draw(shown, { order: this.order, mirrorOdd: true, marks });
+    const v = this.viewed(state, before, after);
+    // In a player's view, what happens out of their sight draws no effects (a power shows anyway).
+    if (this.view && seg.phase !== 'power' && !v.seen([...(seg.shot?.tiles ?? []), ...(seg.shot?.focus ? [seg.shot.focus] : [])])) fx = arrow = under = null;
+    this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks, visible: v.visible });
     if (arrow) this.arrow(...arrow);
     if (under) under();
     this.clearFx();   // the fx layer, then pops over it (captures, repairs: over everything)

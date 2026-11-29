@@ -43,13 +43,64 @@
   .fit { position: absolute; right: 8px; bottom: 8px; z-index: 2; font: 700 13px system-ui, sans-serif; color: #f7f8fa; background: rgba(16, 20, 28, .86);
     border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
   .fit[hidden] { display: none; }
+  /* A whole game (?game=): the header, the action and turn controls, the timeline. */
+  .gamebar { margin: 0 0 8px; color: var(--text); }
+  .gamectl, .days { color: var(--text); }
+  .gamebar[hidden], .gamectl[hidden], .timeline[hidden], .gamectl [hidden] { display: none; }
+  .who { display: flex; align-items: baseline; gap: .5em; flex-wrap: wrap; font-weight: 600; }
+  .who .dim, .econ .dim { color: var(--muted); font-weight: 500; }
+  .dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; flex: none; align-self: center; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+  .econ { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: thin; font-size: 12px; }
+  .chip { display: flex; align-items: center; gap: .35em; flex: none; padding: 3px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--text); white-space: nowrap; }
+  .chip.now { border-color: var(--text); }
+  .chip.out { opacity: .45; text-decoration: line-through; }
+  .chip .name { max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .chip .team { font-size: 10px; font-weight: 800; color: var(--muted); }
+  .gamectl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0 0; }
+  .gamectl button { min-width: 2.4em; }
+  .gamectl select, .gamectl input[type=checkbox] { width: auto; }
+  .gamectl label { display: flex; align-items: center; gap: .35em; white-space: nowrap; }
+  .gamectl .grow { flex: 1; }
+  .timeline { position: relative; height: 26px; margin: 10px 0 4px; }
+  .timeline .turns { position: absolute; inset: 7px 0; display: flex; border-radius: 4px; overflow: hidden; }
+  .timeline .turns > div { height: 100%; min-width: 0; }
+  .timeline .turns > div.day { box-shadow: inset 1px 0 0 rgba(0, 0, 0, .55); }
+  .timeline .turns > div.on { filter: brightness(1.35); }
+  .timeline input { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
+  .timeline input::-webkit-slider-runnable-track { background: transparent; height: 26px; }
+  .timeline input::-moz-range-track { background: transparent; }
+  .timeline input::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 26px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 2px var(--bg); }
+  .timeline input::-moz-range-thumb { width: 6px; height: 26px; border-radius: 3px; background: var(--text); border: 0; }
+  .days { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
+  .days span { position: absolute; transform: translateX(-50%); }
+  .keys { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  body.game .controls #btn-play, body.game .controls #scrub { display: none; }
 </style>
 </head>
 <body>
 <div id="sprites" hidden></div>
 <div class="stage">
   <p class="meta" id="meta">Loading…</p>
+  <div class="gamebar" id="gamebar" hidden>
+    <div class="who" id="who"></div>
+    <div class="econ" id="econ" aria-label="Funds and income"></div>
+  </div>
   <div class="screen" id="screen"><svg id="board"></svg><div class="tip" id="tip" hidden></div><button class="fit" id="fit" hidden title="Back to the whole board">Fit</button></div>
+  <div class="timeline" id="timeline" hidden><div class="turns" id="turns"></div><input id="g-scrub" type="range" min="0" max="0" value="0" aria-label="Turn and action"></div>
+  <div class="days" id="days" hidden></div>
+  <div class="gamectl" id="gamectl" hidden>
+    <button id="g-start" title="Game start (Home)" aria-label="Game start">⏮</button>
+    <button id="g-prevturn" title="Turn start, then the turn before (Shift+←)" aria-label="Previous turn">«</button>
+    <button id="g-prev" title="Back one action (←)" aria-label="Back one action">‹</button>
+    <button id="g-play" title="Play or pause (Space)">Play</button>
+    <button id="g-next" title="Next action (→)" aria-label="Next action">›</button>
+    <button id="g-nextturn" title="Next turn (Shift+→)" aria-label="Next turn">»</button>
+    <button id="g-end" title="Game end (End)" aria-label="Game end">⏭</button>
+    <select id="g-speed" title="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+    <span class="grow"></span>
+    <label>View as <select id="g-view"></select></label>
+    <label id="g-fogwrap" title="Fog of war as this view would see it, in a game played without fog"><input id="g-fog" type="checkbox"> Fog</label>
+  </div>
   <div class="controls">
     <button id="btn-play">Play</button>
     <input id="scrub" type="range" min="0" max="1000" value="0">
@@ -67,6 +118,7 @@ import { TILE } from './js/board.js';
 import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt } from './js/logic.js';
 import { spriteId, AWBW_COUNTRIES } from './js/art.js';
 import { segmentAt } from './js/story.js';
+import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOURS, TEAM_COLOURS } from './js/game.js';
 
 // ?sb=URL of a storyboard (awbw-replay --storyboard TURN.json), &art=libaw|awbw, &camera=1,
 // &anim=0 (AWBW's still sprites), &shoals=custom|classic, &water=URL of a sea/shoal tile table
@@ -77,18 +129,33 @@ import { segmentAt } from './js/story.js';
 // &ghostpace=K (the ghost's segments K times as long: 0.5 twice as fast, 0 none),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
+// A whole game: ?game=URL of a game storyboard (awbw-replay --game-storyboard GAME_DIR; ?sb= takes
+// one too), or ?sbs=URL,URL,... of turn storyboards in order; &turn=N (1-based) &step=K (actions
+// done) for a moment in it, &view=all|team:A|PLAYER (id or name) for whose fog, &fog=1 for fog
+// rules in a game played without them, &speed=2. docs/replay-viewer.md#a-whole-game.
 const q = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 if (q.get('capture')) document.body.classList.add('capture');
 const TIPS = q.get('tip') !== '0';   // tip=0: no tile tip (the unit and terrain under the cursor or a tap)
-if (!q.get('sb')) { $('meta').textContent = 'Add ?sb=URL of a storyboard (docs/storyboard.md).'; throw new Error('no storyboard'); }
+if (!q.get('sb') && !q.get('game') && !q.get('sbs')) { $('meta').textContent = 'Add ?sb=URL of a storyboard (docs/storyboard.md), or ?game=URL of a whole game.'; throw new Error('no storyboard'); }
+const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
 let [units, terrain, tmap, sprites, sb] = await Promise.all([
   fetch('../data/units.json').then((r) => r.json()),
   fetch('../data/terrain.json').then((r) => r.json()),
   fetch('assets/terrain-map.json').then((r) => r.json()),
   fetch('assets/sprites.svg').then((r) => r.text()),
-  fetch(q.get('sb')).then((r) => r.json()),
+  q.get('sbs') ? Promise.all(q.get('sbs').split(',').filter(Boolean).map(json)) : json(q.get('game') ?? q.get('sb')),
 ]);
+// A whole game (several turns, or a game storyboard): G holds it, sb is its current turn.
+let G = null;
+if (Array.isArray(sb) || sb?.format === 'libaw-game' || q.has('game')) {
+  const turns = turnsOf(sb);
+  if (!turns.length) { $('meta').textContent = 'That game has no turns.'; throw new Error('no turns'); }
+  const game = new Game(turns);
+  G = { game, at: game.clamp(q.has('turn') || q.has('step') ? game.fromQuery(q.get('turn') ?? 1, q.get('step') ?? 0) : game.first()) };
+  sb = turns[G.at.turn];
+  document.body.classList.add('game');
+}
 $('sprites').innerHTML = sprites;
 // ?armies=bm,os: draw each seat (in turn order) as that AWBW army instead of its own, as AWBW's
 // own army override does for players who can't tell two armies' colours apart. Blank keeps one.
@@ -106,10 +173,11 @@ const name = (id) => sb.names?.[id] ?? `Player ${id}`;
 let rp, stop = null, ghostPace = q.has('ghostpace') ? Math.max(0, Number(q.get('ghostpace')) || 0) : 1;
 async function setup(t0 = 0) {
   if (stop) stop();
+  G?.stop?.();
   const hover = rp?.board.hoverTile ?? null;
   rp?.board.destroy();
   const art = $('art').value === 'awbw' ? awbwLook(armed(sb), { animate: $('anim').checked, shoals: $('shoals').value, water, sides: q.get('face') === 'sides' }) : null;
-  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1' });
+  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null });
   if (rp.ghost) loadEngine().catch(() => null);
   // AWBW's top-row sprites stand above the board: learn their heights before the first frame,
   // so the board (and a capture's frame size) has room for them from the start.
@@ -121,6 +189,7 @@ async function setup(t0 = 0) {
   }
   hookTip();
   if (hover) { rp.board.hoverTile = hover; rp.board.hoverKey = `${hover[0]},${hover[1]}`; }
+  if (G) { G.show(); return; }
   $('meta').textContent = `Day ${sb.day}, ${name(sb.player)}'s turn: ${sb.steps.length} steps, ${rp.duration.toFixed(1)} s`;
   renderAt(t0);
 }
@@ -132,6 +201,16 @@ function renderAt(t) {
   clearTimeout(idleTimer); rp.idle = false;
   if (rp.ghost && t >= rp.duration) idleTimer = setTimeout(() => { rp.idle = true; rp.renderAt(lastT); }, GHOST.idle * 1000);
   rp.renderAt(t); applyZoom(); $('scrub').value = Math.round((1000 * t) / rp.duration); showTip();
+}
+/** The board between actions, still (game mode): the start of the turn, or the end of an action,
+ *  held on its last frame (so the camera, when on, stays on the action). */
+function renderStill(k) {
+  checkSelection();
+  clearTimeout(idleTimer); rp.idle = true;
+  const sh = rp.shots[k - 1], hold = sh && rp.tl.segs.findLast((g) => g.shot === sh);
+  if (hold) { lastT = (hold.t0 + hold.t1) / 2; rp.renderAt(lastT); }
+  else { lastT = 0; rp.still(0); }
+  applyZoom(); showTip();
 }
 // The reader's zoom (pinch, double tap, trackpad): k times the whole board's size, the view's top
 // left at (x, y) in board units. Laid over whatever viewBox the replay drew (its camera waits).
@@ -323,6 +402,216 @@ function hookTip() {
     if (didHold) { didHold = false; tipAt = [x, y]; showTip(); return; }   // the click that ends a hold
     tipAt = tipAt && tipAt[0] === x && tipAt[1] === y ? null : [x, y]; showTip();
   };
+}
+// A whole game: move between actions and turns, play it through, pick whose view.
+if (G) {
+  const game = G.game, N = game.turns.length;
+  const list = viewers(sb.start, sb.names ?? {}, sb.countries ?? {});
+  G.viewer = pickViewer(list, q.get('view'));
+  G.fog = q.get('fog') === '1';
+  G.speed = [0.5, 1, 2, 4, 8].includes(Number(q.get('speed'))) ? Number(q.get('speed')) : 1;
+  G.mid = null;          // paused partway through an action: {t}
+  G.playing = false;
+  let clock = null, seq = 0, built = null, urlTimer = null;
+  const order = sb.start.players.map((p) => p.id);
+  const colour = (id) => ($('art').value === 'awbw' ? COUNTRY_COLOURS[armed(sb).countries?.[id]] : null) ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
+  // Where each action of the current turn starts and ends on its timeline.
+  const span = (j) => { const sh = rp.shots[j]; return [rp.tl.segs.find((g) => g.shot === sh)?.t0 ?? 0, rp.tl.segs.findLast((g) => g.shot === sh)?.t1 ?? 0]; };
+  const stopClock = () => { if (clock) { clock.stop(); clock = null; } };
+  G.stop = () => { stopClock(); if (G.playing) { G.playing = false; $('g-play').textContent = 'Play'; } };
+  // Real time from t `from` to `until` on this turn's timeline, then done(); the place (actions
+  // done) follows the clock.
+  function run(from, until, done, { track = false } = {}) {
+    stopClock();
+    const t0 = performance.now(), me = {};
+    me.stop = () => { me.stopped = true; };
+    clock = me;
+    const tick = (now) => {
+      if (me.stopped) return;
+      const t = from + ((now - t0) / 1000) * G.speed;
+      if (t >= until) { clock = null; G.mid = null; done(); return; }
+      renderAt(t);
+      G.mid = { t };
+      if (track) {   // playing: the place follows the clock
+        let k = 0;
+        while (k < rp.shots.length && span(k)[1] <= t) k++;
+        if (k !== G.at.k) { G.at = { turn: G.at.turn, k }; G.ui(); }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  async function loadTurn(t) {
+    sb = game.turns[t];
+    const r = rp;
+    r.load(sb);
+    await r.board.measureArt(r.states);
+    if (r.ghost) ghostRanges(r).catch(() => null);
+  }
+  /** Go to place p ({turn, k}); animate: play the action that gets there (one step forward). */
+  G.go = async (p, { animate = false } = {}) => {
+    G.stop();
+    p = game.clamp(p);
+    const my = ++seq, from = G.at, mid = G.mid;
+    if (p.turn !== G.at.turn) { await loadTurn(p.turn); if (my !== seq) return; }
+    G.at = p; G.mid = null;
+    if (animate && p.turn === from.turn && p.k === from.k + 1) {
+      const [a, b] = span(p.k - 1);
+      G.ui();
+      run(mid && mid.t > a ? mid.t : a, b, () => G.show());
+    } else G.show();
+  };
+  G.show = () => { renderStill(G.at.k); G.ui(); };
+  G.next = () => {
+    // Partway through an action, it plays to its end; while playing, a step skips ahead.
+    return G.go(game.next(G.at), { animate: !G.playing });
+  };
+  G.prev = () => G.go(G.mid ? G.at : game.prev(G.at));
+  G.play = () => {
+    if (G.playing) { G.stop(); G.ui(); return; }
+    G.playing = true; $('g-play').textContent = 'Pause';
+    const { turn, k } = G.at;
+    if (k >= game.size(turn)) {   // at a turn's end: on to the next turn's start (its income, repairs), a moment there, then on
+      if (turn + 1 >= N) { G.stop(); return; }
+      const my = ++seq;
+      loadTurn(turn + 1).then(() => {
+        if (my !== seq || !G.playing) return;
+        G.at = { turn: turn + 1, k: 0 }; G.mid = null; G.show();
+        const me = { stop() { clearTimeout(me.timer); } };
+        me.timer = setTimeout(() => { if (clock === me) { clock = null; G.playing = false; G.play(); } }, 700 / G.speed);
+        clock = me;
+      });
+      return;
+    }
+    const from = G.mid?.t ?? span(k)[0];
+    run(from, rp.duration, () => { G.at = { turn, k: game.size(turn) }; G.mid = null; G.show(); G.playing = false; G.play(); }, { track: true });
+  };
+  /** Whose view: the engine works fog out (pkg/); without it only All. */
+  G.setView = async (id) => {
+    const v = list.find((o) => o.id === id) ?? list[0];
+    G.viewer = v;
+    if (v.pid == null) G.view = null;
+    else {
+      const m = await loadEngine().catch(() => null);
+      if (!m?.view) {
+        G.viewer = list[0]; G.view = null;
+        $('meta').hidden = false; $('meta').textContent = 'Views need libaw\'s engine in web/pkg (web/README.md: wasm-pack build).';
+      } else G.view = engineView(m, v.pid, { fog: G.fog });
+    }
+    if (rp) { rp.view = G.view; if (G.mid && !clock) renderAt(G.mid.t); else if (!clock) G.show(); else G.ui(); }
+  };
+  function timeline() {
+    const look = `${$('art').value}|${$('days').clientWidth}`;   // colours by art; labels by width
+    if (built === look) return;
+    built = look;
+    const turns = $('turns'), days = $('days');
+    turns.replaceChildren(); days.replaceChildren();
+    let day = null;
+    const dayAt = [];
+    game.turns.forEach((t, i) => {
+      const d = document.createElement('div');
+      d.style.flex = `${game.size(i) + 1} 1 0`;
+      d.style.background = colour(t.player);
+      if (t.day !== day) { if (i) d.className = 'day'; day = t.day; dayAt.push([t.day, game.offsets[i] / game.total]); }
+      d.title = `Day ${t.day}: ${t.names?.[t.player] ?? t.player}`;
+      turns.appendChild(d);
+    });
+    // A label per day, where there's room (early days are short: few actions).
+    let lastF = -1, n = 0;
+    const gap = 26 / Math.max(200, days.clientWidth || 600);   // about 26 px between labels
+    dayAt.forEach(([d, f], i) => {
+      if ((i && f - lastF < (n === 1 ? gap * 2.2 : gap)) || (i && f > 1 - gap / 2)) return;   // "Day 1" is wider
+      lastF = f; n++;
+      const e = document.createElement('span');
+      e.textContent = i ? d : `Day ${d}`;
+      e.style.left = `${Math.max(1.5, f * 100)}%`;
+      if (!i) e.style.transform = 'none';
+      days.appendChild(e);
+    });
+    $('g-scrub').max = game.total - 1;
+  }
+  G.ui = () => {
+    timeline();
+    const { turn, k } = G.at, n = game.size(turn);
+    [...$('turns').children].forEach((d, i) => d.classList.toggle('on', i === turn));
+    $('g-scrub').value = game.index(G.at);
+    const team = (p) => (p?.team && list.some((o) => o.id.startsWith('team:')) ? p.team : null);
+    const me = sb.start.players.find((p) => p.id === sb.player);
+    const who = $('who');
+    who.replaceChildren();
+    const span_ = (t, cls) => { const e = document.createElement('span'); e.textContent = t; if (cls) e.className = cls; who.appendChild(e); return e; };
+    span_(`Day ${sb.day}`);
+    span_('', 'dot').style.background = colour(sb.player);
+    span_(`${name(sb.player)}${team(me) ? ` (Team ${team(me)})` : ''}`);
+    span_(`turn ${turn + 1} of ${N} · action ${k} of ${n}${G.viewer.pid != null ? ` · as ${G.viewer.label}` : ''}`, 'dim');
+    // Funds and income, each player in turn order.
+    const i = game.stepIndex(turn, k), state = rp.states[i];
+    const eco = economy(sb, sb.steps.slice(0, i), state, { units, cos: G.cos, tmap });
+    const fogged = (p) => G.view && (sb.start.fog || G.fog) && !sb.start.players.some((x) => x.id === G.viewer.pid && x.team === p.team);
+    $('econ').replaceChildren(...eco.map((p) => {
+      const c = document.createElement('span');
+      c.className = `chip${p.id === sb.player ? ' now' : ''}${p.eliminated ? ' out' : ''}`;
+      const hide = fogged(p);
+      c.title = `${p.name} (${p.co})${p.team && team(p) ? `, team ${p.team}` : ''}: ${hide ? 'funds unseen' : `${p.funds.toLocaleString()} G, +${p.income.toLocaleString()} G a day`}`;
+      const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = colour(p.id);
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = p.name;
+      const parts = [dot];
+      if (team(p)) { const t = document.createElement('span'); t.className = 'team'; t.textContent = p.team; parts.push(t); }
+      const f = document.createElement('span'); f.textContent = hide ? '? G' : `${p.funds.toLocaleString()} G`;
+      const inc = document.createElement('span'); inc.className = 'dim'; inc.textContent = hide ? '' : `+${(p.income / 1000).toLocaleString()}k`;
+      parts.push(nm, f, inc);
+      c.append(...parts);
+      return c;
+    }));
+    $('g-fogwrap').hidden = !!sb.start.fog || G.viewer.pid == null;
+    if (!G.playing) { clearTimeout(urlTimer); urlTimer = setTimeout(G.url, 250); }
+  };
+  G.url = () => {
+    const u = new URL(location.href);
+    u.searchParams.set('turn', G.at.turn + 1); u.searchParams.set('step', G.at.k);
+    if (G.viewer.pid == null) u.searchParams.delete('view'); else u.searchParams.set('view', G.viewer.id);
+    if (G.fog) u.searchParams.set('fog', '1'); else u.searchParams.delete('fog');
+    if (G.speed !== 1) u.searchParams.set('speed', G.speed); else u.searchParams.delete('speed');
+    history.replaceState(null, '', u);
+  };
+  window.__game = G;   // for tests and a page around this one: at, go(place), game
+  G.cos = await fetch('../data/cos.json').then((r) => r.json()).catch(() => ({}));
+  $('meta').hidden = true;
+  for (const id of ['gamebar', 'gamectl', 'timeline', 'days']) $(id).hidden = false;
+  $('g-view').replaceChildren(...list.map((o) => { const e = document.createElement('option'); e.value = o.id; e.textContent = o.label; return e; }));
+  $('g-view').value = G.viewer.id;
+  $('g-fog').checked = G.fog;
+  $('g-speed').value = String(G.speed);
+  if (G.viewer.pid != null) await G.setView(G.viewer.id);
+  $('g-view').onchange = () => G.setView($('g-view').value);
+  $('g-fog').onchange = () => { G.fog = $('g-fog').checked; G.setView(G.viewer.id); };
+  $('g-speed').onchange = () => {
+    const was = G.playing; G.stop();
+    G.speed = Number($('g-speed').value);
+    if (was) G.play(); else G.ui();
+  };
+  addEventListener('resize', () => { clearTimeout(G.resized); G.resized = setTimeout(() => timeline(), 200); });
+  $('g-start').onclick = () => G.go(game.first());
+  $('g-end').onclick = () => G.go(game.last());
+  $('g-prevturn').onclick = () => G.go(game.prevTurn(G.at));
+  $('g-nextturn').onclick = () => G.go(game.nextTurn(G.at));
+  $('g-prev').onclick = () => G.prev();
+  $('g-next').onclick = () => G.next();
+  $('g-play').onclick = () => G.play();
+  $('g-scrub').oninput = () => G.go(game.at(Number($('g-scrub').value)));
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target, tag = t?.tagName;
+    if ((tag === 'SELECT' || (tag === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox') || tag === 'TEXTAREA')) return;
+    const k = e.key;
+    if (k === 'ArrowRight') e.shiftKey ? G.go(game.nextTurn(G.at)) : G.next();
+    else if (k === 'ArrowLeft') e.shiftKey ? G.go(game.prevTurn(G.at)) : G.prev();
+    else if (k === 'Home') G.go(game.first());
+    else if (k === 'End') G.go(game.last());
+    else if (k === ' ' && tag !== 'BUTTON') G.play();
+    else return;
+    e.preventDefault();
+  });
 }
 await setup();
 // Touch and mouse on the board.

@@ -274,3 +274,16 @@ mod planner_tests {
         assert_eq!(a(-10, 9), -1);
     }
 }
+
+/// What player `pid` (and their team) may see (`fog::player_view`): {"state": the view,
+/// "vision": per-tile counts of what sees it (row-major), or null without fog}. Dived Subs and
+/// hidden Stealths out of sight are gone from the view and an enemy Sonja's HP is "?", fog or not.
+/// `fog`: true applies fog rules to a game without them (what the team could see if it had fog).
+#[wasm_bindgen]
+pub fn view(state: &str, pid: u32, fog: bool) -> String {
+    let mut s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    s.fog |= fog;
+    let v = libaw::fog::player_view(&s, pid);
+    let vision = if s.fog { json!(libaw::fog::vision(&s, pid)) } else { Value::Null };
+    json!({"state": v, "vision": vision}).to_string()
+}

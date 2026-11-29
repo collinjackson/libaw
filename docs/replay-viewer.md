@@ -38,7 +38,7 @@ URL options:
 
 | Option | Meaning |
 |---|---|
-| `sb=URL` | The storyboard to play (required). |
+| `sb=URL` | The storyboard to play (required, or `game=` below). |
 | `art=libaw` or `art=awbw` | Which sprites to draw (default `libaw`). |
 | `camera=1` | Start with "Follow the action" on. |
 | `capture=1` | Hide the controls, for recording. |
@@ -90,6 +90,46 @@ segment, or the start of the next one when the ghost's segment is gone). The pac
 storyboards given to `update`. In code that builds a `Replay` itself, pass `ghostPace` to the
 constructor or call `replay.setGhostPace(pace, t)`, which returns the new time the same way;
 `story.remapTime(oldTimeline, newTimeline, t)` does the mapping.
+
+## A whole game
+
+The viewer can also hold a whole game: every turn, loaded once. Make a game storyboard from a
+folder of AWBW turn records (`turn-NNN-*.json`, as `tools/` fetches them) and open it with `game=`:
+
+    cargo run --release -p awbw-replay -- --game-storyboard GAME_DIR > web/states/local/game.json
+    open 'http://127.0.0.1:8000/web/replay.html?game=states/local/game.json'
+
+(`web/states/local/` is gitignored: keep other players' games out of the repo.) `sbs=URL,URL,...`
+takes turn storyboards in order instead, and `sb=` a game storyboard too.
+
+- **Moving:** ← and → step one action (→ plays it), Shift+← and Shift+→ a whole turn (← goes to
+  the turn's start first), Home and End the game's start and end, Space plays and pauses; the
+  buttons do the same. Play runs through the turns at the chosen speed (0.5× to 8×). Going back
+  draws the board from the turn's own start (each turn in a game storyboard carries its board),
+  so any place is reached the same way from either side.
+- **Timeline:** one segment per turn in its player's colour, as long as the turn has actions,
+  with the days marked; drag it to any action of any turn.
+- **Header:** the day, the player to move (and their team), the turn and action, and each
+  player's funds (the record's at the turn's start, less what the player to move has built so
+  far) and income.
+- **View as:** All (everything; hidden units carry their "H" badge), each team in a team game,
+  or each player. A player's or team's view is worked out by libaw's engine (`fog::player_view`,
+  through `web/pkg`): in a fog game, fog over what they can't see and the enemy units there gone,
+  enemy funds unseen; in any game, an enemy's dived Sub or hidden Stealth gone unless they're
+  beside it, and an enemy Sonja's HP shown as "?". Effects out of their sight aren't drawn. "Fog"
+  applies fog rules to a game played without them. Views need the engine built into `web/pkg`.
+
+| Option | Meaning |
+|---|---|
+| `game=URL` | A game storyboard to play (or `sbs=` turn storyboards). |
+| `turn=N` | Open at turn N (1 is the first). |
+| `step=K` | ... after K of its actions. |
+| `view=all`, `view=team:A`, `view=PLAYER` | Whose view (a player's id or name). |
+| `fog=1` | Fog rules in a game played without them. |
+| `speed=2` | Play speed (0.5, 1, 2, 4, 8). |
+
+The page keeps `turn`, `step`, `view` and `fog` in its address as you go, so a link points at
+the moment shown. `window.__game` exposes the place (`at`) and `go({turn, k})`.
 
 ## Following a game: new boards in place
 

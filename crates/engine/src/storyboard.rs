@@ -128,6 +128,16 @@ pub fn from_awbw_turn(turn: &Value) -> Value {
            "names": names, "countries": countries, "start": start, "steps": steps})
 }
 
+/// The format name of a whole game's storyboards (docs/storyboard.md#a-whole-game).
+pub const GAME_FORMAT: &str = "libaw-game";
+
+/// A whole game as one document: each turn's storyboard, in order (AWBW turn records, oldest
+/// first). Each turn keeps its own `start`, so a viewer can jump to any turn without replaying
+/// the ones before it.
+pub fn game_of(turns: Vec<Value>) -> Value {
+    json!({"format": GAME_FORMAT, "version": VERSION, "turns": turns})
+}
+
 /// The steps of one engine action, from the state before it and after it: a game the engine
 /// itself referees (bot exhibitions, self-play) gets the same storyboards as an AWBW record.
 /// Results (damage, captures) are read from `after`, so they are what happened, luck included.

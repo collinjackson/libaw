@@ -18,6 +18,8 @@ localStorage, so a reload takes the seat back.
 - `parity.html` + `parity.json`: UI feature parity with AWBW's game page.
 - `replay.html` + `js/replay.js`, `js/story.js`, `js/art.js`: play a turn's storyboard in libaw art or
   AWBW's (loaded from AWBW's site); `capture.mjs` records it as GIF/MP4. See docs/storyboard.md.
+  With `?game=` it plays a whole game (`js/game.js`): step by action or turn, a timeline, funds,
+  and fog as any player or team sees it (docs/replay-viewer.md#a-whole-game).
 - `test/headless.mjs`: plays a game against a running server using the page's own modules
   (`node web/test/headless.mjs ws://127.0.0.1:8765`).
 

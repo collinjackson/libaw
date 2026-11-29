@@ -1550,6 +1550,21 @@ fn main() {
         println!("{}", libaw::storyboard::from_awbw_turn(&v));
         return;
     }
+    if args.get(1).map(String::as_str) == Some("--game-storyboard") {
+        // awbw-replay --game-storyboard GAME_DIR: every turn-*.json in the folder (name order) as one
+        // game storyboard (docs/storyboard.md#a-whole-game) on stdout.
+        let d = args.get(2).expect("usage: awbw-replay --game-storyboard GAME_DIR");
+        let mut files: Vec<_> = std::fs::read_dir(d).expect("read game folder").filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("turn-") && n.ends_with(".json")))
+            .collect();
+        files.sort();
+        let turns = files.iter().map(|f| {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).expect("read turn")).expect("turn json");
+            libaw::storyboard::from_awbw_turn(&v)
+        }).collect();
+        println!("{}", libaw::storyboard::game_of(turns));
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--step") {
         stepcheck::run(&args[2..]);
         return;
