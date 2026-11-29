@@ -113,5 +113,8 @@ license).
     API's own files for seven games: every action and storyboard the same, except that fog games'
     zips also show the cargo the API hides). `tools/fetch_mirror.py` fetches a list of ids, one
     every 5 s or slower, into the private corpus. Battle Lab's replay page fetches a game from it
-    once when someone loads it (and keeps the zip privately for the corpus); the map's terrain
-    comes from AWBW's `api/map/map_info.php`, once a map.
+    once when someone loads it (and keeps the zip privately for the corpus). Both get replays
+    only from the mirror, never from AWBW (2026-11-29: to keep the load on AWBW light; an AWBW
+    developer passed on that the mirror's developer doesn't mind reasonable scraping). The
+    players' names come from the record's own messages (`names_in`); the one thing asked of AWBW
+    is a map's terrain (`api/map/map_info.php`), which the zip lacks, once a map.

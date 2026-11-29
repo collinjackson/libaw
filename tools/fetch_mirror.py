@@ -9,7 +9,9 @@ Writes, under DATA (default ~/repos/libaw-data):
     maps/<maps_id>.json                     the map's terrain, from AWBW's map_info (once a map)
     replays/game-<id>/turn-*.json + .done   a finished game, for the replay checker
 
-One request at a time, PAUSE seconds apart (default 5, never less). The mirror shows no operator
+Replays come only from the mirror, never from AWBW; AWBW is asked only for a map's terrain
+(which the zip lacks), once a map. One request at a time, PAUSE seconds apart (default 5,
+never less). The mirror shows no operator
 or terms (docs/sources.md): be gentle, and fetch only what you'll use. Standard library only.
 """
 import argparse, json, os, sys, time, urllib.error, urllib.request
@@ -52,7 +54,8 @@ def convert(data_dir, gid, raw, pause):
         mp.write_bytes(body)
     out = data_dir / "replays" / f"game-{gid}"
     out.mkdir(parents=True, exist_ok=True)
-    for name, rec in awbw_zip.records(raw, awbw_zip.terrain_grid(json.loads(mp.read_text()))):
+    names = awbw_zip.names_in(states, turns)
+    for name, rec in awbw_zip.records(raw, awbw_zip.terrain_grid(json.loads(mp.read_text())), names):
         (out / name).write_text(json.dumps(rec))
     (out / ".done").touch()
     return True

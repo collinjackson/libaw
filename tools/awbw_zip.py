@@ -403,6 +403,35 @@ def game_over(turns):
     return find(turns[-1][2]) if turns else None
 
 
+def names_in(states, turns):
+    """{player id: username} from the record's own messages: "X has resigned!", "X was eliminated
+    by ...!" and the GameOver's "X is the winner!". The zip has no other names; in a finished game
+    these usually cover everyone (a draw or a day-limit game can leave some unnamed)."""
+    names = {}
+    def walk(v):
+        if isinstance(v, dict):
+            pid, msg = v.get("playerId"), v.get("message")
+            if pid and isinstance(msg, str):
+                m = re.match(r"(.+?) (?:has resigned|was eliminated)", msg)
+                if m:
+                    names.setdefault(int(pid), m.group(1))
+            if isinstance(v.get("winners"), list) and isinstance(v.get("message"), str):
+                m = re.search(r"! (.+?) (?:is|are) the winners?!", v["message"])
+                if m:
+                    who = re.split(r", | and ", m.group(1))
+                    if len(who) == len(v["winners"]):
+                        for w, n in zip(v["winners"], who):
+                            names.setdefault(int(w), n)
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    for _, _, acts in turns:
+        walk(acts)
+    return names
+
+
 def finished(turns):
     """Whether the record ends the game (its last turn carries a GameOver)."""
     return game_over(turns) is not None
