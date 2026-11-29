@@ -40,9 +40,11 @@
   .cap .face[hidden] { display: none; }
   .cap .line { flex: 1; background: rgba(10, 12, 18, .86); border-left: 4px solid var(--army, #f2b53a); padding: .4em .7em; border-radius: 4px; }
   .cap .who { display: block; font-size: .7em; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--army, #f2b53a); }
-  .again { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font: 700 14px system-ui, sans-serif; color: #f7f8fa;
-    background: rgba(16, 20, 28, .86); border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
-  .again[hidden], body.capture .again { display: none; }
+  /* The end: a fade to black, as a newscast cuts away (a click on it plays the reel again). */
+  .black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
+  .black.on { opacity: 1; pointer-events: auto; cursor: pointer; }
+  body.capture .black { display: none; }
+  @media (prefers-reduced-motion: reduce) { .black { transition: none; } }
 </style>
 </head>
 <body>
@@ -50,7 +52,7 @@
 <div class="screen" id="screen"><svg id="board"></svg>
   <div class="tag" id="tag"><span id="tag-day"></span><small id="tag-who"></small></div>
   <div class="cap" id="cap" hidden><img class="face" id="face" alt="" hidden><div class="line"><span class="who" id="cap-who"></span><span id="cap-text"></span></div></div>
-  <button class="again" id="again" hidden>Replay</button>
+  <div class="black" id="black" title="Play again"></div>
 </div>
 <script type="module">
 // A turn reel: a storyboard's highlights, played with the camera on each and a caption under it.
@@ -61,7 +63,8 @@
 //   speakers: {"<shot's last step>": CO name}  the line is that CO's: the portrait shows
 // ?sb=URL, &art=libaw|awbw, &anim=0, &water=URL (AWBW art's sea and shoal tiles), &face=sides,
 // &portraits=0 (no CO portraits; they're AWBW's, linked), &autoplay=1, &fill=1 (fill the window's height),
-// &loop=1 (no Replay button at the end: the host decides what plays next),
+// &loop=1 (no fade to black at the end: the host decides what plays next; without it the reel
+// ends on black, as a newscast cuts away, and a click there plays it again),
 // &capture=1 (window.__replay.renderAt(t) for web/capture.mjs, which makes the video).
 // For a page that hosts it: window.__reel {play(), pause(), restart(), playing}, and a message
 // {type: 'libaw:reel', state: 'end'} to the parent when it finishes.
@@ -168,7 +171,7 @@ const renderAt = (t) => { lastT = t; rp.renderAt(t); };
 function pause() { if (stop) { stop(); stop = null; } }
 function play(from = lastT >= rp.duration ? 0 : lastT) {
   pause();
-  $('again').hidden = true;
+  $('black').classList.remove('on');
   const t0 = performance.now() - from * 1000;
   let on = true;
   stop = () => { on = false; };
@@ -176,7 +179,7 @@ function play(from = lastT >= rp.duration ? 0 : lastT) {
     if (!on) return;
     const t = (now - t0) / 1000;
     if (t >= rp.duration) {
-      renderAt(rp.duration); stop = null; $('again').hidden = q.get('loop') === '1';   // loop=1: the host moves on, no button
+      renderAt(rp.duration); stop = null; if (q.get('loop') !== '1') $('black').classList.add('on');   // loop=1: the host moves on
       parent?.postMessage({ type: 'libaw:reel', state: 'end' }, '*');
       return;
     }
@@ -185,7 +188,7 @@ function play(from = lastT >= rp.duration ? 0 : lastT) {
   };
   requestAnimationFrame(tick);
 }
-$('again').onclick = () => play(0);
+$('black').onclick = () => play(0);
 renderAt(0);
 window.__reel = { play, pause, restart: () => play(0), get playing() { return !!stop; }, get duration() { return rp.duration; } };
 window.__replay = { get duration() { return rp.duration; }, renderAt, ready: true, get segments() { return rp.tl.segs; }, get steps() { return sb.steps; } };
