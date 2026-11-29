@@ -38,6 +38,29 @@ Where libaw's rules and data come from, under what terms, and what each is used 
   2026-11-28).
   - Terms: MIT (the repo's LICENSE; PyPI's licence field says MIT; no runtime dependencies).
   - Used for: the bot exhibition's team-aware ratings (Plackett-Luce), as a library.
+- **[Improved AWBW Music Player](https://greasyfork.org/en/scripts/518170-improved-awbw-music-player)**
+  by DeveloperJose and _twiggy (source https://github.com/DeveloperJose/Typescript-AWBW-User-Scripts;
+  its README, file listing and `music_player/resources.ts` read 2026-11-28).
+  - Terms: the code is MIT (Greasy Fork listing and `@license` header). The audio it loads from
+    https://josegperez.com/music/ is the games' own, ripped (Nintendo / Intelligent Systems), and
+    not covered by that licence.
+  - Used for: FlakIntelligence's recap and reel soundtracks (`service/sound.py`, private). These
+    use its effect names and its rules for which unit makes which sound and which CO gets which
+    theme. Each file is fetched once into the service's private cache and archive, and never
+    committed. The music is opt-in (`music: "awbw_music_player"`). By default recaps use CC0
+    music, because Content ID flags game music. Using the effects, and the music when opted in,
+    as incidental background to the video is Collin's fair-use call (2026-11-28).
+- **[AWBW Replay Player](https://github.com/DeamonHunter/AWBW-Replay-Player)**, source (MIT), read
+  2026-11-28 for how it downloads a replay:
+  - `AWBWApp.Game/UI/Interrupts/GetNewReplayInterrupt.cs`: `GET
+    https://awbw.amarriner.com/replay_download.php?games_id=N` with a logged-in `PHPSESSID`
+    cookie, from `logincheck.php`.
+  - It works for finished games only. AWBW deletes replays after some weeks.
+  - The response is a zip of two gzipped, PHP-serialized files: the game state (`O:8:"awbwGame":`)
+    and the actions (`p:`), per `AWBWApp.Game/API/Replay/AWBWJsonReplayParser.cs`.
+  - Not used. It needs an account login, which the service doesn't have, and a PHP-serialization
+    parser. A finished game's refetch stays per turn through `load_replay.php`. That is one
+    request per turn, once per game (`reel_api.unfog`).
 
 Not used, by rule: `carsonhu/awbw-ai` (clean room, see
 [CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)) and `DefendPeace` (no
