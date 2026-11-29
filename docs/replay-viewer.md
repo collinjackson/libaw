@@ -128,8 +128,22 @@ takes turn storyboards in order instead, and `sb=` a game storyboard too.
 | `fog=1` | Fog rules in a game played without them. |
 | `speed=2` | Play speed (0.5, 1, 2, 4, 8). |
 
+| `wheel=zoom` | A plain mouse wheel zooms the board too (not just a pinch or Ctrl + wheel). |
+
 The page keeps `turn`, `step`, `view` and `fog` in its address as you go, so a link points at
 the moment shown. `window.__game` exposes the place (`at`) and `go({turn, k})`.
+
+**Turns missing from a record:** a turn storyboard in a game storyboard can say `"gap": N`: N
+turns of the game came before it that the record doesn't have (a relay that was restarting, say).
+The viewer goes straight from the turn before to it, as each turn carries its own board, and
+says so there (the header, and a red edge on its timeline segment).
+
+**A page around the viewer** (an iframe, same origin; Battle Lab's replay page) can hide the
+viewer's own header and controls and draw its own: `__game.info()` is what the header shows (the
+place, the player to move, each player's funds, `gap`), `__game.timeline()` the turns' colours and
+sizes, `__game.viewers` and `setView(id)` whose view, `next()`, `prev()`, `play()`; a
+`libaw-game` event on the viewer's window follows every change. `__replay.zoomBy(f)`, `fit()`
+and `zoom` work the board's zoom, with a `libaw-zoom` event when it goes in or out.
 
 ## Following a game: new boards in place
 

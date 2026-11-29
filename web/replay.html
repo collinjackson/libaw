@@ -66,6 +66,8 @@
   .timeline .turns > div { height: 100%; min-width: 0; }
   .timeline .turns > div.day { box-shadow: inset 1px 0 0 rgba(0, 0, 0, .55); }
   .timeline .turns > div.on { filter: brightness(1.35); }
+  .timeline .turns > div.gap { box-shadow: inset 3px 0 0 #e5484d; }   /* turns missing from the record before this one */
+  .who .gapnote { color: #e5484d; font-weight: 600; }
   .timeline input { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
   .timeline input::-webkit-slider-runnable-track { background: transparent; height: 26px; }
   .timeline input::-moz-range-track { background: transparent; }
@@ -238,8 +240,10 @@ function zoomTo(k, bx, by, cx, cy) {
   zoom.x = bx - (cx - r.left) / s; zoom.y = by - (cy - r.top) / s;
   applyZoom();
 }
+const WHEEL_ZOOMS = q.get('wheel') === 'zoom';   // wheel=zoom: a plain wheel zooms too (a page that fits the board to the screen)
 function applyZoom() {
   const on = zoom.k > 1, svg = $('board');
+  if (on !== zoom.was) { zoom.was = on; dispatchEvent(new CustomEvent('libaw-zoom', { detail: { k: zoom.k } })); }
   $('screen').classList.toggle('zoomed', on);
   $('fit').hidden = !on;
   $('fit').textContent = rp.camera ? 'Follow' : 'Fit';
@@ -418,6 +422,7 @@ if (G) {
   // Where each action of the current turn starts and ends on its timeline.
   const span = (j) => { const sh = rp.shots[j]; return [rp.tl.segs.find((g) => g.shot === sh)?.t0 ?? 0, rp.tl.segs.findLast((g) => g.shot === sh)?.t1 ?? 0]; };
   const stopClock = () => { if (clock) { clock.stop(); clock = null; } };
+  const gapText = (n) => `${n} turn${n === 1 ? '' : 's'} missing from the record`;
   G.stop = () => { stopClock(); if (G.playing) { G.playing = false; $('g-play').textContent = 'Play'; } };
   // Real time from t `from` to `until` on this turn's timeline, then done(); the place (actions
   // done) follows the clock.
@@ -513,7 +518,8 @@ if (G) {
       d.style.flex = `${game.size(i) + 1} 1 0`;
       d.style.background = colour(t.player);
       if (t.day !== day) { if (i) d.className = 'day'; day = t.day; dayAt.push([t.day, game.offsets[i] / game.total]); }
-      d.title = `Day ${t.day}: ${t.names?.[t.player] ?? t.player}`;
+      if (t.gap) d.classList.add('gap');
+      d.title = `Day ${t.day}: ${t.names?.[t.player] ?? t.player}${t.gap ? ` (${gapText(t.gap)} before it)` : ''}`;
       turns.appendChild(d);
     });
     // A label per day, where there's room (early days are short: few actions).
@@ -544,6 +550,7 @@ if (G) {
     span_('', 'dot').style.background = colour(sb.player);
     span_(`${name(sb.player)}${team(me) ? ` (Team ${team(me)})` : ''}`);
     span_(`turn ${turn + 1} of ${N} · action ${k} of ${n}${G.viewer.pid != null ? ` · as ${G.viewer.label}` : ''}`, 'dim');
+    if (sb.gap && k === 0) span_(`${gapText(sb.gap)} before this one`, 'gapnote');
     // Funds and income, each player in turn order.
     const i = game.stepIndex(turn, k), state = rp.states[i];
     // Rain or snow: the game's own, or a power's (whose CO, until that player's next turn).
@@ -568,7 +575,28 @@ if (G) {
     }));
     $('g-fogwrap').hidden = !!sb.start.fog || G.viewer.pid == null;
     if (!G.playing) { clearTimeout(urlTimer); urlTimer = setTimeout(G.url, 250); }
+    dispatchEvent(new CustomEvent('libaw-game'));   // for a page around this one: G.info() has what changed
   };
+  /** What the header shows, for a page that draws its own: the place, who is to move, the
+   *  weather, each player's funds (unseen ones null), and the turns missing before this one. */
+  G.info = () => {
+    // Mid-move to another turn (sb already the new one, the place not yet): that turn's start.
+    const { turn, k } = sb === game.turns[G.at.turn] ? G.at : { turn: game.turns.indexOf(sb), k: 0 };
+    const i = Math.min(game.stepIndex(turn, k), rp.states.length - 1), state = rp.states[i];
+    const me = sb.start.players.find((p) => p.id === sb.player), wx = weatherNow(state);
+    const fogged = (p) => G.view && (sb.start.fog || G.fog) && !sb.start.players.some((x) => x.id === G.viewer.pid && x.team === p.team);
+    const eco = economy(sb, sb.steps.slice(0, i), state, { units, cos: G.cos, tmap });
+    return {
+      turn, k, turns: N, actions: game.size(turn), index: game.index({ turn, k }), total: game.total, day: sb.day,
+      player: sb.player, name: name(sb.player), team: me?.team ?? null, colour: colour(sb.player), gap: sb.gap ?? 0,
+      weather: wx.code !== 'C' ? wx.name : null, viewer: G.viewer.id, playing: G.playing, speed: G.speed, fog: !!sb.start.fog,
+      players: eco.map((p) => ({ id: p.id, name: p.name, co: p.co, team: p.team ?? null, colour: colour(p.id), now: p.id === sb.player,
+        out: !!p.eliminated, funds: fogged(p) ? null : p.funds, income: fogged(p) ? null : p.income })),
+    };
+  };
+  G.viewers = list;
+  /** The timeline's turns, for a page that draws its own: [{day, player, colour, size, gap}]. */
+  G.timeline = () => game.turns.map((t, i) => ({ day: t.day, player: t.player, name: t.names?.[t.player] ?? String(t.player), colour: colour(t.player), size: game.size(i) + 1, gap: t.gap ?? 0 }));
   G.url = () => {
     const u = new URL(location.href);
     u.searchParams.set('turn', G.at.turn + 1); u.searchParams.set('step', G.at.k);
@@ -717,10 +745,10 @@ await setup();
   svg.addEventListener('contextmenu', (e) => e.preventDefault());   // a long press on a phone
   // A trackpad's pinch (ctrl + wheel) zooms about the pointer; a plain wheel scrolls the page.
   svg.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey && !WHEEL_ZOOMS) return;
     e.preventDefault();
     const p = boardPoint(e.clientX, e.clientY);
-    zoomTo(zoom.k * Math.exp(-e.deltaY / 100), p.x, p.y, e.clientX, e.clientY);
+    zoomTo(zoom.k * Math.exp(-e.deltaY / (e.ctrlKey ? 100 : 300)), p.x, p.y, e.clientX, e.clientY);
   }, { passive: false });
   fit.onclick = () => resetZoom();
 }
@@ -760,7 +788,15 @@ function unitsSnapshot() {
 }
 window.__replay = {
   get duration() { return rp.duration; }, renderAt, ready: true,
-  hideTip: () => hideTip(),   // for the page around an iframe: a tap there closes the tip
+  hideTip: () => hideTip(),
+  // Zoom for a page around the viewer: by a factor about the board's middle, or back to the whole
+  // board. A 'libaw-zoom' event on this window says when it goes in or out of zoom.
+  zoomBy(f) {
+    const r = $('board').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, p = boardPoint(cx, cy);
+    zoomTo(zoom.k * f, p.x, p.y, cx, cy);
+  },
+  fit: () => resetZoom(),
+  get zoom() { return zoom.k; },   // for the page around an iframe: a tap there closes the tip
   get segments() { return rp.tl.segs; }, get steps() { return sb.steps; }, get start() { return sb.start; },
   // The ghost's pace (1 as planned, 0.5 twice as fast, 0 no ghost) for a page that's behind: the
   // timeline is laid out again; returns the time in it that shows what t showed, drawn there.
