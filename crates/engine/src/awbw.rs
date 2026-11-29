@@ -17,6 +17,33 @@ pub fn items(v: &Value) -> Vec<&Value> {
     }
 }
 
+/// Whether a turn file comes from a fog-of-war game: its `fog_array` is a grid, written as a
+/// list or (PHP arrays again) as an object keyed "0", "1", ...; no fog writes "".
+pub fn is_fog(turn: &Value) -> bool {
+    let fa = &turn["gameState"]["fog_array"];
+    fa.is_array() || fa.as_object().is_some_and(|m| !m.is_empty())
+}
+
+/// Which AWBW server engine wrote a turn file's actions: `Some(true)` for the "Z" engine AWBW
+/// began trialling in 2026, `Some(false)` for the classic PHP engine, `None` when the file has
+/// no moved unit to tell by. Z writes a `"type"` field ("Detailed") on the unit of every Move
+/// record (and on the units a Power lists); the PHP engine never does. (PHP records before
+/// about October 2026 also carry a numeric `"0"` key on built units; Z records never do.)
+pub fn z_engine(turn: &Value) -> Option<bool> {
+    for a in items(&turn["actions"]) {
+        if a["action"] != "Move" {
+            continue;
+        }
+        let unit = &a["unit"];
+        // Fog games write the unit once per viewing player: {"<pid>": {...}}.
+        let u = if unit.get("units_id").is_some() { Some(unit) } else { items(unit).into_iter().find(|u| u.get("units_id").is_some()) };
+        if let Some(u) = u {
+            return Some(u.get("type").is_some());
+        }
+    }
+    None
+}
+
 pub fn num(v: &Value) -> i64 {
     match v {
         Value::Number(n) => n.as_i64().unwrap_or_else(|| crate::num::round(n.as_f64().unwrap_or(0.0)) as i64),
@@ -485,4 +512,29 @@ fn path_ok(s: &State, unit: UnitId, path: &[(u16, u16)], best: &[(u16, u16)]) ->
         Some(c)
     };
     matches!((cost(path), cost(best)), (Some(a), Some(b)) if a <= b)
+}
+
+#[cfg(test)]
+mod record_kind_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn z_records_are_told_by_the_type_field_on_moved_units() {
+        let turn = |unit: Value| json!({"actions": [{"action": "Build", "newUnit": {"units_id": 1}}, {"action": "Move", "unit": unit}]});
+        assert_eq!(z_engine(&turn(json!({"type": "Detailed", "units_id": 7}))), Some(true));
+        assert_eq!(z_engine(&turn(json!({"units_id": 7}))), Some(false));
+        // Fog: one copy per viewing player.
+        assert_eq!(z_engine(&turn(json!({"4107457": {"type": "Detailed", "units_id": 7}}))), Some(true));
+        assert_eq!(z_engine(&json!({"actions": [{"action": "Build", "newUnit": {"units_id": 1}}]})), None);
+    }
+
+    #[test]
+    fn a_fog_grid_may_be_a_list_or_an_object() {
+        let fog = |fa: Value| is_fog(&json!({"gameState": {"fog_array": fa}}));
+        assert!(fog(json!([[1, 0], [0, 1]])));
+        assert!(fog(json!({"0": [1, 0], "1": [0, 1]})));
+        assert!(!fog(json!("")));
+        assert!(!fog(json!({})));
+    }
 }

@@ -5,30 +5,31 @@
 //! `awbw-replay --step [--examples N] GAME_DIR...`. Fog games are skipped (cargo and
 //! funds are hidden there), as are turns with records the engine has no action for.
 
-use crate::{compare, print_report, tag, Ctx, Report};
+use crate::{compare, tag, Ctx, Report, Reports};
 use libaw::actions::{Action, Pos, Then};
-use libaw::awbw::{items, num, state_from, unit_from};
+use libaw::awbw::{is_fog, items, num, state_from, unit_from};
 use libaw::state::*;
 use serde_json::Value;
 use std::path::Path;
 
 pub fn run(args: &[String]) {
-    let mut r = Report { max_examples: 3, ..Default::default() };
+    let mut max_examples = 3;
     let mut dirs = vec![];
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--examples" {
-            r.max_examples = args[i + 1].parse().unwrap();
+            max_examples = args[i + 1].parse().unwrap();
             i += 2;
         } else {
             dirs.push(args[i].clone());
             i += 1;
         }
     }
+    let mut rs = Reports::new(max_examples, false);
     for d in &dirs {
-        game(Path::new(d), &mut r);
+        game(Path::new(d), rs.for_game(Path::new(d)));
     }
-    print_report(&r, None);
+    rs.print(None);
 }
 
 fn game(dir: &Path, r: &mut Report) {
@@ -42,11 +43,11 @@ fn game(dir: &Path, r: &mut Report) {
     let mut cur = load(first);
     // Fog games: the export shows every unit, so the full state steps like any other game;
     // STEP_NO_FOG=1 skips them as before.
-    if cur["gameState"]["fog_array"].is_array() && std::env::var("STEP_NO_FOG").is_ok() {
+    if is_fog(&cur) && std::env::var("STEP_NO_FOG").is_ok() {
         r.skip("game: fog");
         return;
     }
-    r.fog = cur["gameState"]["fog_array"].is_array();
+    r.fog = is_fog(&cur);
     let mut prev: Option<State> = None;
     for i in 0..files.len().saturating_sub(1) {
         let next = load(&files[i + 1]);

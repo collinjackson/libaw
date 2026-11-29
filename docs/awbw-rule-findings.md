@@ -35,7 +35,7 @@ Replay check unchanged apart from one new check, `power.missile_aim` (60 of 60).
 | A3 | A dived Sub or hidden Stealth is invisible to other teams in games without fog too, unless one of their units is adjacent or it stands on their property. A path into it is a trap. It can be attacked only if it was revealed before the attacker moved. The player view now leaves such units out with or without fog. | Five no-fog traps: game-1692796 turn 60; game-1548776 turns 95, 110, 121; game-1563482 turn 63. The own-property reveal is rules only. |
 | A4 | On a map with no HQs, capturing a player's last lab eliminates them, exactly like an HQ capture. | Games 1724140, 1750733, 1747308, team 1578803. 105 of 502 cached games are on such maps. |
 | A5 | Capture limit: after a completed capture, a player owning at least the game's limit of properties (towers and labs not counted) wins. League and live games set it to 70% of the map's income properties, rounded down. `State::capture_limit` is off unless set, as in AWBW's custom games (the records don't carry the setting); `rules::league_capture_limit` gives the league value and the match runner takes `MATCH_CAPTURE_LIMIT=league`. | game-1754313 turn 41 (32 of 46). The public pages of 7 recorded league games all show a capture limit of 70% of the map's income properties, rounded down. |
-| A6 | Missile aim (Rachel, Von Bolt, Sturm), below. | New replay check: 60 of 60 comparable power uses |
+| A6 | Missile aim (Rachel, Von Bolt, Sturm), below. | New replay check: 60 of 60 comparable power uses (173 of 173 by 2026-11-29) |
 | A7 | Property repair, exact HP: at 8.0 or more the unit goes to exactly 10.0 (free for a 9.x unit); below 8.0 it gains exactly 2.0 and keeps its fraction (7.4 becomes 9.4). Rachel: 7.0 or more goes to 10.0, otherwise +3.0. | With the tighter HP, all 47,057 recorded attacks still fit |
 | A8 | A unit that uses ammo spends 1 on every pipe-seam attack, even at 0 (ammo goes to -1). | game-1751864 turn 32 |
 | A9 | Unit limit: no build once the player has the game's limit of units, carried ones included. League default 50 (65 on high-funds maps). `State::unit_limit` is off unless set (the records don't carry the setting, and custom games can raise it: JuggerMaster's game-1760014 reaches 60 units); `rules::LEAGUE_UNIT_LIMIT` is 50 and the match runner takes `MATCH_UNIT_LIMIT=league`. At the limit the generator offers no builds. | Consistent: nobody builds at 50+ in 42,614 builds (game-1752181 turn 43). All 50 games on the public list of completed league games show a unit limit of 50. |
@@ -54,11 +54,46 @@ displayed HP h, the loss L is 3, or h-1 if h <= 3, or 0.1 if h <= 1; price is th
 price.
 - Rachel fires three missiles, all aimed on the board as it stood before any landed, then
   all applied. First: L x weight (4 for Infantry/Mech, doubled for an enemy on a building
-  it is capturing, 1 if h <= 1). Second: price x L. Third: L. The second and third break
-  ties by larger total unit value.
+  it is capturing, 1 if h <= 1). Second: price x L, ties to the blast with more unit value
+  (price x h). Third: L, ties to the blast with more displayed HP. Ties left over go to the
+  first tile scanned.
 - Von Bolt: price x L.
 - Sturm: price x displayed HP; the centre must be a tile holding an enemy unit; the first
   tile scanned wins ties.
+
+Rechecked 2026-11-29 on every missile power cached (179 in 117 games, fog games included,
+since the export shows every unit): all 173 checkable classic powers match, 66 of them
+settled by a tie and 20 by the value or HP tie-break; 4 are skipped for Sonja's hidden HP.
+Recorded damage matches too (stacked missiles, the 0.1 HP floor). The same pass found the
+checker treating 45 fog games as fogless, the ones whose `fog_array` is written as an object
+rather than a list (`awbw::is_fog`); counted as fog games, clean turns over the whole cache
+go from 96.1% to 99.6%. The test boards in
+`crates/engine/tests/parity_turns.rs` show each rule on a minimal board.
+
+## AWBW's "Z" engine
+
+AWBW began trialling a new server engine ("Z") in 2026, meant to play exactly like the
+classic PHP one. Its records can be told apart: every unit object in a Z Move or Power record
+carries `"type": "Detailed"`, which PHP records never do (`awbw::z_engine`). The replay
+checker scores Z games apart from classic ones (`games: N classic, M Z`, then `Z`-prefixed
+lines that `tools/metrics.py` ignores), so a Z-only behaviour can't pass for an engine bug.
+**Classic records set the rules; Z differences are listed here, not followed.**
+
+Cached Z games (2026-11-29): one, game 1709095 (Rachel vs Andy, 41 turns). Everything
+matches the classic rules (41 of 41 turns clean, all attacks) except:
+
+- **Missile aim.** Both of Rachel's Covering Fires (turns 36 and 40) land elsewhere than the
+  classic rule puts them: 0 of 6 missiles. Four went to a tile tied for the best score but
+  later in the scan (the classic rule keeps the first). On turn 36 the second missile skipped
+  a strictly better blast, (12,10) over (10,11), which would tie only if the B-Copter at
+  (14,10) were left out. On turn 40 the third went to (9,7), 90 against 120 on the board
+  before the power, a best only on the board after the first two landed. No single variant
+  fits all six. The damage at the recorded targets is the classic damage.
+- **Record format.** NextTurn's `repaired` lists units at their HP before the repair
+  (classic: after); the repair itself is the classic one.
+
+Not reproduced in this game: wrong damage rounding (a player's report about Z games);
+every Z attack here dealt the classic damage.
 
 ## Fixed: rules-only details
 
@@ -115,7 +150,7 @@ Left for the engine's author: each needs new machinery rather than a corrected r
 
 | # | AWBW rule | Engine now |
 |---|---|---|
-| B17 | Teleport tiles: every unit crosses them for 0 movement and 0 fuel in any weather, a path may jump along a chain of them, nothing may stop or be dropped on one, and they are never visible in fog. No league map has them. | Treated like plains |
+| B17 | Teleport tiles: every unit crosses them for 0 movement and 0 fuel in any weather, a path may jump along a chain of them, nothing may stop or be dropped on one, and they are never visible in fog. No league map has them. Team game 1627506 has them: 108 of its fog-map misses are Teleport tiles the engine shows. | Treated like plains |
 | B21 | The Black Bomb can explode: 5 HP to every uncarried unit within 3 tiles, own included, floor 0.1, and the bomb is gone. Banned by default. | No such action |
 | B22 | Optional game settings: lab units (buildable only while the player owns a lab), a day limit (most properties wins), starting funds. | Not modelled |
 

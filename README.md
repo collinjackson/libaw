@@ -42,6 +42,10 @@ disagrees. Recordings come from AWBW's replay API and live outside this repo
     ./target/release/awbw-replay --step DATA/replays/game-*          # through the simulator, action by action
 
 Run both before and after a rules change: a change should fix games without breaking others.
+Games played on AWBW's new "Z" server engine are scored apart (`Z` lines, after the classic
+totals): the classic PHP engine's records set the rules (see
+[docs/awbw-rule-findings.md](docs/awbw-rule-findings.md#awbws-z-engine)).
+`--missiles FILE` also writes every missile power, with the board before it, as JSON lines.
 
 ## Reporting or fixing a rules bug
 

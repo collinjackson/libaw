@@ -1,7 +1,10 @@
 //! Replay checker: replays recorded AWBW games through the engine and reports every place
 //! the engine disagrees with what really happened.
 //!
-//!   cargo run --release -p awbw-replay -- <game dir>... [--examples N] [--only CHECK]
+//!   cargo run --release -p awbw-replay -- <game dir>... [--examples N] [--only CHECK] [--missiles FILE]
+//!
+//! Games from AWBW's "Z" engine trial are scored in their own report, printed after the
+//! classic one with each line prefixed `Z ` (`Reports`).
 //!
 //! Each game dir holds one JSON file per player turn: the state at the start of that turn
 //! plus the actions taken in it. For each turn the checker applies the actions (checking each
@@ -47,6 +50,62 @@ struct Report {
     hidden_hp: std::collections::HashSet<UnitId>,
     /// The last Move this turn: (unit, whether it changed tiles). Fire/Capt follow their Move.
     last_move: Option<(UnitId, bool)>,
+    /// Games checked into this report.
+    games: u64,
+    /// `--missiles`: collect each missile power as a test case (`missile_case`).
+    keep_missiles: bool,
+    missiles: Vec<Value>,
+}
+
+/// Classic (PHP engine) games and "Z" engine games are scored apart: the rules follow the
+/// classic records, so a Z-only difference must not pass for an engine bug. A game counts as
+/// Z when its first turn file with a unit record says so (`awbw::z_engine`).
+#[derive(Default)]
+struct Reports {
+    classic: Report,
+    z: Report,
+}
+
+impl Reports {
+    fn new(max_examples: usize, keep_missiles: bool) -> Self {
+        let r = || Report { max_examples, keep_missiles, ..Default::default() };
+        Reports { classic: r(), z: r() }
+    }
+
+    fn for_game(&mut self, dir: &Path) -> &mut Report {
+        let r = if game_is_z(dir) { &mut self.z } else { &mut self.classic };
+        r.games += 1;
+        r
+    }
+
+    fn print(&self, only: Option<&str>) {
+        println!("games: {} classic, {} Z (Z games are scored apart, below; classic records set the rules)", self.classic.games, self.z.games);
+        print_report(&self.classic, only);
+        if self.z.games > 0 {
+            println!("== Z engine games (not in the totals above)");
+            let mut out = String::new();
+            report_text(&self.z, only, &mut out);
+            // Prefixed so scoreboard parsers (tools/metrics.py) leave these lines out.
+            for line in out.lines() {
+                println!("Z {line}");
+            }
+        }
+    }
+}
+
+/// Whether a game dir holds a Z engine game (see `Reports`).
+fn game_is_z(dir: &Path) -> bool {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path())
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("turn-") && n.to_string_lossy().ends_with(".json")))
+        .collect()).unwrap_or_default();
+    files.sort();
+    for f in files {
+        let Ok(v) = serde_json::from_slice::<Value>(&std::fs::read(&f).unwrap_or_default()) else { continue };
+        if let Some(z) = z_engine(&v) {
+            return z;
+        }
+    }
+    false
 }
 
 impl Report {
@@ -1011,16 +1070,19 @@ fn apply_power(s: &mut State, a: &Value, r: &mut Report, c: &Ctx) {
     let targets: Vec<(u16, u16)> = a["missileCoords"].as_array().map(|v| v.iter().filter_map(|c| {
         Some((opt_num(&c["x"])? as u16, opt_num(&c["y"])? as u16))
     }).collect()).unwrap_or_default();
-    // The server aims missiles; the record says where. Compare the engine's own aim when the
-    // board is fully known (no fog, every displayed HP certain).
+    // The server aims missiles; the record says where. Compare the engine's own aim when every
+    // displayed HP is certain. Fog games too: the export shows every unit, and the server aims
+    // on the whole board (all 42 checkable fog-game powers cached by 2026-11-29 match).
     if !targets.is_empty() {
-        if r.fog || s.units.values().any(|u| u.carried_by.is_none() && u.hp.display().is_none()) {
-            r.skip("power: missile aim not compared (fog or uncertain HP)");
+        if s.units.values().any(|u| u.carried_by.is_none() && u.hp.display().is_none()) {
+            r.skip("power: missile aim not compared (uncertain HP)");
         } else {
             let ours = libaw::sim::missile_targets(s, pid, &kind);
             r.check("power.missile_aim", ours == targets, || tag(c, format!("{} {kind}: engine aims {ours:?}, recorded {targets:?}", co_of(s, pid))));
         }
     }
+    // --missiles: keep the case (the board just before the power, both aims) for the test set.
+    let mut case = (r.keep_missiles && !targets.is_empty()).then(|| missile_case(s, a, pid, &kind, &targets, r.fog, c));
     let modelled = libaw::sim::power_effects_at(&mut pred, pid, &kind, if targets.is_empty() { None } else { Some(&targets) });
     // Older records: a movement change for all the player's units ("global").
     if let Some(d) = opt_num(&a["global"]["units_movement_points"]) {
@@ -1145,7 +1207,41 @@ fn apply_power(s: &mut State, a: &Value, r: &mut Report, c: &Ctx) {
     if !bad.is_empty() {
         *r.tally.entry(format!("power effects differ: {co} {kind}")).or_default() += 1;
     }
+    if let Some(mut case) = case.take() {
+        // The engine's displayed HP after the recorded missiles, per unit the record lists.
+        let ids: Vec<u32> = items(&a["unitReplace"]["units"]).iter().map(|u| num(&u["units_id"]) as u32).collect();
+        case["engine_after"] = ids.iter().filter_map(|id| pred.units.get(id).map(|p| (id.to_string(), json!(p.hp.display_hi())))).collect::<serde_json::Map<_, _>>().into();
+        case["effects_ok"] = json!(bad.is_empty());
+        r.missiles.push(case);
+    }
     r.check("power.effects", bad.is_empty(), || tag(c, format!("{co} {kind}: {}", bad.iter().take(3).cloned().collect::<Vec<_>>().join("; "))));
+}
+
+/// One missile power as a test case: the board just before it (every uncarried unit, with
+/// what the aim weighs), where the record and the engine aim, and the HP the record shows
+/// after (the last listing of each unit; Rachel's record lists units again per missile).
+fn missile_case(s: &State, a: &Value, pid: PlayerId, kind: &str, targets: &[(u16, u16)], fog: bool, c: &Ctx) -> Value {
+    let units: Vec<Value> = s.units.values().filter(|u| u.carried_by.is_none()).map(|u| {
+        let capturing = s.buildings.get(&(u.x, u.y)).is_some_and(|b| b.capture < CAPTURE_POINTS);
+        json!({"id": u.id, "x": u.x, "y": u.y, "owner": u.owner, "enemy": !s.allied(u.owner, pid), "kind": u.kind.to_string(),
+               "hp": [u.hp.display_lo(), u.hp.display_hi()], "price": owner_price(s, u.owner, u.kind), "foot": is_foot(u.kind),
+               "capturing": capturing, "dived": u.dived})
+    }).collect();
+    let mut after = serde_json::Map::new();
+    let mut listings = 0;
+    for u in items(&a["unitReplace"]["units"]) {
+        listings += 1;
+        after.insert(num(&u["units_id"]).to_string(), u["units_hit_points"].clone());
+    }
+    json!({
+        "game": c.game, "file": c.file, "co": co_of(s, pid).to_string(), "power": kind,
+        "power_name": a["powerName"], "player": pid, "fog": fog,
+        "uncertain_hp": s.units.values().any(|u| u.carried_by.is_none() && u.hp.display().is_none()),
+        "width": s.width, "height": s.height, "terrain": s.terrain,
+        "recorded": targets.iter().map(|t| [t.0, t.1]).collect::<Vec<_>>(),
+        "engine": libaw::sim::missile_targets(s, pid, kind).iter().map(|t| [t.0, t.1]).collect::<Vec<_>>(),
+        "units": units, "record_after": after, "record_listings": listings,
+    })
 }
 
 
@@ -1355,7 +1451,7 @@ fn check_game(dir: &Path, r: &mut Report) {
         return;
     };
     let mut cur = load(first);
-    r.fog = cur["gameState"]["fog_array"].is_array();
+    r.fog = is_fog(&cur);
     let mut prev: Option<State> = None;
     for i in 0..files.len().saturating_sub(1) {
         let next = load(&files[i + 1]);
@@ -1580,50 +1676,76 @@ fn main() {
         std::process::exit(if bad > 0 { 1 } else { 0 });
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut r = Report { max_examples: 3, ..Default::default() };
+    let mut max_examples = 3;
     let mut only: Option<String> = None;
+    let mut missiles: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--examples" => {
-                r.max_examples = args[i + 1].parse().unwrap();
+                max_examples = args[i + 1].parse().unwrap();
                 args.drain(i..i + 2);
             }
             "--only" => {
                 only = Some(args[i + 1].clone());
                 args.drain(i..i + 2);
             }
+            // Write every missile power (Rachel, Sturm, Von Bolt) as JSON lines to FILE.
+            "--missiles" => {
+                missiles = Some(args[i + 1].clone());
+                args.drain(i..i + 2);
+            }
             _ => i += 1,
         }
     }
+    let mut rs = Reports::new(max_examples, missiles.is_some());
     for d in &args {
-        check_game(Path::new(d), &mut r);
+        let z = game_is_z(Path::new(d));
+        let r = rs.for_game(Path::new(d));
+        check_game(Path::new(d), r);
+        for m in r.missiles.iter_mut() {
+            m["engine_kind"] = json!(if z { "z" } else { "classic" });
+        }
+        if let Some(f) = &missiles {
+            use std::io::Write;
+            let mut out = std::fs::OpenOptions::new().create(true).append(true).open(f).unwrap();
+            for m in r.missiles.drain(..) {
+                writeln!(out, "{m}").unwrap();
+            }
+        }
     }
-    print_report(&r, only.as_deref());
+    rs.print(only.as_deref());
 }
 
 fn print_report(r: &Report, only: Option<&str>) {
+    let mut out = String::new();
+    report_text(r, only, &mut out);
+    print!("{out}");
+}
+
+fn report_text(r: &Report, only: Option<&str>, out: &mut String) {
+    use std::fmt::Write;
     let pct = |a: u64, b: u64| if a + b == 0 { 100.0 } else { 100.0 * a as f64 / (a + b) as f64 };
-    println!("turns compared: {}  clean: {} ({:.1}%)", r.turns, r.turns_clean, pct(r.turns_clean, r.turns - r.turns_clean));
+    let _ = writeln!(out, "turns compared: {}  clean: {} ({:.1}%)", r.turns, r.turns_clean, pct(r.turns_clean, r.turns - r.turns_clean));
     let (mut tp, mut tf) = (0, 0);
     for (k, (p, f)) in &r.checks {
         tp += p;
         tf += f;
         if only.map(|o| k.starts_with(o)).unwrap_or(true) {
-            println!("{:28} {:7} ok {:6} bad  {:6.2}%", k, p, f, pct(*p, *f));
+            let _ = writeln!(out, "{:28} {:7} ok {:6} bad  {:6.2}%", k, p, f, pct(*p, *f));
         }
     }
-    println!("all checks: {:.3}% of {}", pct(tp, tf), tp + tf);
+    let _ = writeln!(out, "all checks: {:.3}% of {}", pct(tp, tf), tp + tf);
     for (k, n) in &r.skipped {
-        println!("skipped: {k} x{n}");
+        let _ = writeln!(out, "skipped: {k} x{n}");
     }
     for (k, n) in &r.tally {
-        println!("tally: {k} x{n}");
+        let _ = writeln!(out, "tally: {k} x{n}");
     }
     for (k, ex) in &r.examples {
         if only.map(|o| k.starts_with(o)).unwrap_or(true) {
             for e in ex {
-                println!("  [{k}] {e}");
+                let _ = writeln!(out, "  [{k}] {e}");
             }
         }
     }

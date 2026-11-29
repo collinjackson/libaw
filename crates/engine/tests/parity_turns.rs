@@ -342,6 +342,59 @@ fn a_missile_with_nothing_to_hit_is_not_fired_and_floors_at_a_tenth() {
     assert_eq!(s.units[&ids[0]].hp, Hp::exact(1));
 }
 
+// The aim rules below are what all 173 checkable missile powers in recorded classic (PHP engine)
+// games show; 66 of them were settled by a tie. AWBW's "Z" engine trial departs from them
+// (game 1709095, docs/awbw-rule-findings.md), so these boards make good shared test cases.
+
+#[test]
+fn a_tied_missile_goes_to_the_first_tile_scanned() {
+    // Two equal Tanks in one row: every tile within 2 of either scores the same. Rows are
+    // scanned top to bottom, each left to right, and only a strictly higher score replaces
+    // the best so far: the top tile of the left Tank's blast wins, two tiles above it.
+    let (mut s, ids) = missile_board("Von Bolt", &[("Tank", 4, 5), ("Tank", 12, 5)]);
+    let me = s.current;
+    assert_eq!(sim::missile_targets(&s, me, "S"), [(4, 3)]);
+    assert!(sim::power_effects(&mut s, me, "S"));
+    assert_eq!((s.units[&ids[0]].hp.hi, s.units[&ids[1]].hp.hi), (70, 100));
+}
+
+#[test]
+fn rachels_third_missile_breaks_ties_by_hp_in_the_blast() {
+    // A 4 HP Infantry up top, a full Tank below. First missile (foot soldiers x4): the
+    // Infantry. Second (price x loss): the Tank. Third (loss only): 3 HP each, a tie, which
+    // goes to the blast with more HP in it, the Tank, though the Infantry is scanned first.
+    let (mut s, ids) = missile_board("Rachel", &[("Infantry", 4, 3), ("Tank", 4, 10)]);
+    s.units.get_mut(&ids[0]).unwrap().hp = Hp::exact(40);
+    let me = s.current;
+    assert_eq!(sim::missile_targets(&s, me, "S"), [(4, 1), (4, 8), (4, 8)]);
+}
+
+#[test]
+fn a_missile_counts_the_casters_units_against_it_and_aims_around_them() {
+    // An enemy Md.Tank with my Neotank two tiles below it: any blast holding both scores
+    // 16000x3 - 22000x3 < 0. The missile still takes the Md.Tank, from above, sparing mine.
+    let (mut s, ids) = missile_board("Von Bolt", &[("Md.Tank", 6, 6), ("Tank", 14, 12)]);
+    let me = s.current;
+    s.units.insert(2000, Unit {
+        id: 2000, owner: me, kind: "Neotank".into(), x: 6, y: 8, hp: Hp::exact(100), fuel: 50, ammo: 0,
+        moved: false, stunned: false, carried_by: None, cargo: vec![], dived: false,
+    });
+    assert_eq!(sim::missile_targets(&s, me, "S"), [(6, 4)]);
+    assert!(sim::power_effects(&mut s, me, "S"));
+    assert_eq!((s.units[&ids[0]].hp.hi, s.units[&2000].hp.hi), (70, 100));
+}
+
+#[test]
+fn sturms_meteor_lands_on_an_enemy_unit() {
+    // Two Tanks four apart: the empty tile between them would hit both, and Von Bolt aims
+    // there; Sturm's meteor must centre on an enemy unit, so it takes one (the first scanned).
+    let (s, _) = missile_board("Sturm", &[("Tank", 4, 5), ("Tank", 8, 5)]);
+    let me = s.current;
+    assert_eq!(sim::missile_targets(&s, me, "Y"), [(4, 5)]);
+    let (s, _) = missile_board("Von Bolt", &[("Tank", 4, 5), ("Tank", 8, 5)]);
+    assert_eq!(sim::missile_targets(&s, me, "S"), [(6, 5)]);
+}
+
 /// A game without fog: my Fighter at `start`, an enemy hidden Stealth two tiles along the
 /// row, nothing else on the board. Returns the state, the Fighter's id and the three tiles
 /// from the Fighter onwards (the Stealth is on the middle one).
