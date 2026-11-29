@@ -9,7 +9,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px system-ui, sans-serif; }
   .stage { max-width: 960px; margin: 16px auto; padding: 0 16px; }
   .screen { position: relative; overflow: hidden; border-radius: 12px; background: #10141c; }
-  .screen svg { display: block; width: 100%; height: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .screen svg { display: block; width: 100%; height: auto; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 4px)); background: rgba(16, 20, 28, .92);
     color: #f7f8fa; font: 600 12px system-ui, sans-serif; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
   .tip[hidden] { display: none; }
@@ -39,13 +39,17 @@
   .fx-power { fill: #f2b53a; font: 900 30px system-ui, sans-serif; text-anchor: middle; }
   body.capture .stage { margin: 0; padding: 0; max-width: none; } body.capture .controls, body.capture .meta { display: none; }
   body.capture .screen { border-radius: 0; }
+  .screen.zoomed svg { touch-action: none; }
+  .fit { position: absolute; right: 8px; bottom: 8px; z-index: 2; font: 700 13px system-ui, sans-serif; color: #f7f8fa; background: rgba(16, 20, 28, .86);
+    border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .fit[hidden] { display: none; }
 </style>
 </head>
 <body>
 <div id="sprites" hidden></div>
 <div class="stage">
   <p class="meta" id="meta">Loading…</p>
-  <div class="screen" id="screen"><svg id="board"></svg><div class="tip" id="tip" hidden></div></div>
+  <div class="screen" id="screen"><svg id="board"></svg><div class="tip" id="tip" hidden></div><button class="fit" id="fit" hidden title="Back to the whole board">Fit</button></div>
   <div class="controls">
     <button id="btn-play">Play</button>
     <input id="scrub" type="range" min="0" max="1000" value="0">
@@ -127,7 +131,53 @@ function renderAt(t) {
   // with the next frame before the end: a turn that grew, a scrub).
   clearTimeout(idleTimer); rp.idle = false;
   if (rp.ghost && t >= rp.duration) idleTimer = setTimeout(() => { rp.idle = true; rp.renderAt(lastT); }, GHOST.idle * 1000);
-  rp.renderAt(t); $('scrub').value = Math.round((1000 * t) / rp.duration); showTip();
+  rp.renderAt(t); applyZoom(); $('scrub').value = Math.round((1000 * t) / rp.duration); showTip();
+}
+// The reader's zoom (pinch, double tap, trackpad): k times the whole board's size, the view's top
+// left at (x, y) in board units. Laid over whatever viewBox the replay drew (its camera waits).
+const zoom = { k: 1, x: 0, y: 0 };
+function boardBox() {
+  const st = rp.board.state ?? sb.start, hr = rp.board.headroom ?? 0;
+  return { x: 0, y: -hr * TILE, w: st.width * TILE, h: (st.height + hr + (rp.board.even ? hr : 0)) * TILE };
+}
+/** Screen pixels per board unit at the current zoom. */
+function scale() {
+  const r = $('board').getBoundingClientRect(), b = boardBox();
+  return Math.min(r.width / b.w, r.height / b.h) * zoom.k;
+}
+/** The board point under screen point (cx, cy). */
+function boardPoint(cx, cy) {
+  const m = $('board').getScreenCTM();
+  return m ? new DOMPoint(cx, cy).matrixTransform(m.inverse()) : { x: 0, y: 0 };
+}
+/** Zoom to k with board point (bx, by) under screen point (cx, cy). */
+function zoomTo(k, bx, by, cx, cy) {
+  k = Math.min(8, Math.max(1, k));
+  if (k < 1.05) return resetZoom();
+  zoom.k = k;
+  const r = $('board').getBoundingClientRect(), s = scale();
+  zoom.x = bx - (cx - r.left) / s; zoom.y = by - (cy - r.top) / s;
+  applyZoom();
+}
+function applyZoom() {
+  const on = zoom.k > 1, svg = $('board');
+  $('screen').classList.toggle('zoomed', on);
+  $('fit').hidden = !on;
+  $('fit').textContent = rp.camera ? 'Follow' : 'Fit';
+  if (!on) return;
+  const r = svg.getBoundingClientRect(), b = boardBox(), s = scale();
+  const w = r.width / s, h = r.height / s;
+  // Kept on the board (centred where the view is wider than it).
+  zoom.x = w >= b.w ? b.x + (b.w - w) / 2 : Math.min(Math.max(zoom.x, b.x), b.x + b.w - w);
+  zoom.y = h >= b.h ? b.y + (b.h - h) / 2 : Math.min(Math.max(zoom.y, b.y), b.y + b.h - h);
+  svg.setAttribute('viewBox', `${zoom.x} ${zoom.y} ${w} ${h}`);
+  if (tipAt) showTip();
+}
+function resetZoom() {
+  if (zoom.k === 1) return;
+  zoom.k = 1;
+  applyZoom();
+  renderAt(lastT);   // the replay's own view (and its camera) again
 }
 // Hover (or tap) a tile for what the board doesn't spell out: where it is, a unit's HP, a capture's points left.
 let tipAt = null;
@@ -218,11 +268,11 @@ const loadEngine = () => (engine ??= import('./pkg/libaw_wasm.js').then(async (m
 // the same, showing less.
 // Before the first frame (setup waits up to 2.5 s for the engine): the timeline may still change
 // then (menus of Wait alone dropped). An engine that arrives later only fills in what's shown.
-async function ghostRanges(r, when = { early: false }) {
+async function ghostRanges(r, when = { early: false }, from = 0) {
   const m = await loadEngine().catch(() => null);
   if (!m || r !== rp) return;
   const early = when.early;
-  r.ghostEngine(m, { relayout: early });
+  r.ghostEngine(m, { relayout: early, from });
   if (!early) renderAt(lastT);
 }
 function stateNow() {
@@ -275,36 +325,112 @@ function hookTip() {
   };
 }
 await setup();
-// Press and hold: ranges from the moment of the press, gone on release.
+// Touch and mouse on the board.
+// - Mouse: press and hold a unit for its ranges (from the moment of the press), gone on release.
+// - Touch: a tap (one finger, under 10 px of movement and 300 ms, no second finger) shows the
+//   tile's tip; a tap while the tip is up closes it. A long press (one finger, still, 350 ms)
+//   shows the unit's ranges until release, then the tip. Two fingers pinch-zoom the board; once
+//   zoomed in, one finger pans it, and a double tap (or the Fit button) goes back to the whole
+//   board. At the whole board one finger scrolls the page as usual (touch-action pan-x pan-y).
+// - Trackpad pinch (ctrl + wheel) zooms; a mouse drag pans while zoomed.
+// Listeners are passive and never cancel a touch: the browser keeps its scrolling.
+// While zoomed the view is the reader's: the camera (Follow the action) waits until Fit.
 {
-  const svg = $('board');
-  let hold = null, pressed = false;
-  let at = null, prev = null, downAt = 0;
-  const release = () => {
-    const was = pressed;
-    pressed = false; clearTimeout(hold);
-    if (touchTip && was && at) {
-      // A short tap while the tip is up closes it; anything else shows it here.
-      tipAt = prev && Date.now() - downAt < 400 ? null : at;
-      clearTimeout(tipTimer);
-      if (tipAt) tipTimer = setTimeout(() => { tipAt = null; showTip(); }, 5000);
-    } else if (!touchTip && didHold && at) tipAt = at;   // the tip comes back where the hold was
-    if (clearSelection()) renderAt(lastT); else showTip();
+  const svg = $('board'), fit = $('fit');
+  const pts = new Map();   // pointerId -> {x, y}
+  let g = null;            // the gesture: {id, type, x0, y0, t0, tile, multi, moved, held, pan, pinch}
+  let hold = null, prev = null, lastTap = null;
+  const TAP_PX = 10, TAP_MS = 300, HOLD_MS = 350;
+  const release = (tile) => {
+    clearTimeout(hold); hold = null;
+    if (clearSelection()) renderAt(lastT);
+    if (tile) { tipAt = tile; clearTimeout(tipTimer); tipTimer = setTimeout(() => { tipAt = null; showTip(); }, 5000); }
+    showTip();
   };
-  svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchTip = false; });
+  const mid = () => { const [a, b] = [...pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
   svg.addEventListener('pointerdown', (e) => {
-    const t = rp.board.tileOf(e);
-    if (!t || e.button > 0) return;
+    if (e.button > 0) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     loadEngine();
-    touchTip = e.pointerType !== 'mouse';
-    if (touchTip) { prev = tipAt; downAt = Date.now(); tipAt = null; showTip(); }   // out of the way of the ranges
-    pressed = true; didHold = false; at = t; clearTimeout(hold);
-    hold = setTimeout(() => (didHold = true, select(t[0], t[1]).then(() => { if (!pressed) release(); })), 0);
-  });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, release);
+    if (pts.size === 1) {
+      const t = rp.board.tileOf(e);
+      touchTip = e.pointerType !== 'mouse';
+      g = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, t0: Date.now(), tile: t, multi: false, moved: false, held: false,
+        pan: zoom.k > 1 ? { x: zoom.x, y: zoom.y } : null };
+      if (touchTip) { prev = tipAt; tipAt = null; showTip(); }   // out of the way of the ranges
+      if (t) {
+        const me = g, go = () => { me.held = didHold = true; select(t[0], t[1]).then(() => { if (me.done) release(); }); };
+        didHold = false;
+        if (e.pointerType === 'mouse') go(); else hold = setTimeout(() => { if (g && !g.moved && !g.multi) go(); }, HOLD_MS);
+      }
+    } else if (g && pts.size === 2) {
+      // A second finger: a pinch, never a tap or a hold.
+      g.multi = true; clearTimeout(hold);
+      if (g.held) { g.held = false; if (clearSelection()) renderAt(lastT); }
+      const m = mid(), p = boardPoint(m.x, m.y);
+      g.pinch = { d: m.d, k: zoom.k, bx: p.x, by: p.y };
+    }
+  }, { passive: true });
+  svg.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse' && !pts.size) { touchTip = false; return; }
+    const pt = pts.get(e.pointerId);
+    if (!pt || !g) return;
+    pt.x = e.clientX; pt.y = e.clientY;
+    if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > TAP_PX) {
+      g.moved = true; clearTimeout(hold);
+      if (g.held && zoom.k > 1) { g.held = false; if (clearSelection()) renderAt(lastT); }   // a drag that pans, not a hold
+    }
+    if (g.pinch && pts.size >= 2) {
+      const m = mid();
+      zoomTo(g.pinch.k * (m.d / Math.max(1, g.pinch.d)), g.pinch.bx, g.pinch.by, m.x, m.y);
+    } else if (g.pan && g.moved && !g.multi && !g.held && e.pointerId === g.id) {
+      const s = scale();
+      zoom.x = g.pan.x - (e.clientX - g.x0) / s; zoom.y = g.pan.y - (e.clientY - g.y0) / s;
+      applyZoom();
+    }
+  }, { passive: true });
+  const up = (e) => {
+    if (!pts.delete(e.pointerId) || !g) return;
+    if (pts.size === 1 && g.pinch) {   // one finger left after a pinch: it pans from here
+      const [p] = pts.values();
+      g.pinch = null; g.id = [...pts.keys()][0]; g.x0 = p.x; g.y0 = p.y; g.pan = zoom.k > 1 ? { x: zoom.x, y: zoom.y } : null;
+      return;
+    }
+    if (pts.size) return;
+    const done = g; g = null; done.done = true;
+    clearTimeout(hold);
+    const cancelled = e.type === 'pointercancel';
+    const tap = !cancelled && !done.multi && !done.moved && !done.held && Date.now() - done.t0 < TAP_MS;
+    if (done.type !== 'mouse') {
+      if (tap) {
+        // Two taps close together: zoom in there, or back to the whole board.
+        const now = Date.now();
+        if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+          lastTap = null;
+          if (zoom.k > 1) resetZoom(); else { const p = boardPoint(e.clientX, e.clientY); zoomTo(2.5, p.x, p.y, e.clientX, e.clientY); }
+          tipAt = null; showTip();
+          return;
+        }
+        lastTap = { t: now, x: e.clientX, y: e.clientY };
+        // A tap while the tip is up closes it; otherwise it shows this tile's.
+        if (prev || !done.tile) { tipAt = null; showTip(); }
+        else release(done.tile);
+      } else release(done.held && !cancelled ? done.tile : null);
+    } else release(done.held && !done.moved ? done.tile : null);   // the mouse: the tip comes back where the hold was
+  };
+  for (const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, up, { passive: true });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') up(e); }, { passive: true });
   // A tap off the board (around it, in the page) closes the tip too.
-  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !svg.contains(e.target)) hideTip(); });
+  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !svg.contains(e.target) && e.target !== fit) hideTip(); }, { passive: true });
   svg.addEventListener('contextmenu', (e) => e.preventDefault());   // a long press on a phone
+  // A trackpad's pinch (ctrl + wheel) zooms about the pointer; a plain wheel scrolls the page.
+  svg.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const p = boardPoint(e.clientX, e.clientY);
+    zoomTo(zoom.k * Math.exp(-e.deltaY / 100), p.x, p.y, e.clientX, e.clientY);
+  }, { passive: false });
+  fit.onclick = () => resetZoom();
 }
 $('art').onchange = $('camera').onchange = $('anim').onchange = $('shoals').onchange = $('hp').onchange = setup;
 $('scrub').oninput = () => { if (stop) { stop(); stop = null; $('btn-play').textContent = 'Play'; } renderAt((rp.duration * $('scrub').value) / 1000); };
@@ -329,6 +455,17 @@ function snapshot() {
   $('screen').insertBefore(c, $('screen').firstChild);
   return c;
 }
+// The same for a board kept in place: a still copy of its units (and HP bars) over the new ones.
+function unitsSnapshot() {
+  const L = rp.board.layers;
+  if (!L) return null;
+  const g = document.createElementNS(SVGNS, 'g');
+  g.setAttribute('class', 'fading');
+  g.style.transition = 'opacity .25s ease';
+  g.append(L.units.cloneNode(true), L.hp.cloneNode(true));
+  L.cursor.before(g);
+  return g;
+}
 window.__replay = {
   get duration() { return rp.duration; }, renderAt, ready: true,
   hideTip: () => hideTip(),   // for the page around an iframe: a tap there closes the tip
@@ -341,9 +478,29 @@ window.__replay = {
   // A longer storyboard of the same turn (a game followed live): swap it in, drawn at t, without
   // reloading the page. Steps already shown keep their times unless a shot grew.
   // fade (ms): the old frame fades out over the new one (the next turn, where acted units brighten).
+  // The same map with the same armies keeps the Replay and its Board (Replay.load): only what
+  // changed is drawn again, and the sprites' GIFs keep playing. Anything else starts afresh.
   async update(next, t = lastT, { fade = 0 } = {}) {
-    const old = fade ? snapshot() : null;
-    sb = next; await setup(t);
+    const look = (d) => JSON.stringify([armed(d).countries, d.start.width, d.start.height, d.start.weather, d.start.terrain]);
+    if (!rp || look(next) !== look(sb)) {
+      const old = fade ? snapshot() : null;
+      sb = next; await setup(t);
+      if (old) requestAnimationFrame(() => { old.style.opacity = '0'; setTimeout(() => old.remove(), fade + 50); });
+      return;
+    }
+    if (stop) { stop(); stop = null; $('btn-play').textContent = 'Play'; }
+    const old = fade ? unitsSnapshot() : null;
+    sb = next;
+    const r = rp, from = r.load(sb);
+    await r.board.measureArt(r.states.slice(from));
+    if (r !== rp) return;
+    if (r.ghost) {
+      const when = { early: true };
+      await Promise.race([ghostRanges(r, when, from), new Promise((ok) => setTimeout(ok, 2500))]);
+      when.early = false;
+    }
+    $('meta').textContent = `Day ${sb.day}, ${name(sb.player)}'s turn: ${sb.steps.length} steps, ${rp.duration.toFixed(1)} s`;
+    renderAt(t);
     if (old) requestAnimationFrame(() => { old.style.opacity = '0'; setTimeout(() => old.remove(), fade + 50); });
   },
 };

@@ -29,6 +29,11 @@ The `sb` address is relative to the page (`web/`), or a full URL.
 Controls: **Play** runs the turn, the slider scrubs through it, and **Follow the action** zooms
 the camera onto each move. The art menu switches between libaw's own sprites and AWBW's.
 
+On the board: hover or tap a tile for its tip (a tap is one finger, still, under 300 ms); press and
+hold a unit for its ranges. Pinch (or a trackpad's pinch) zooms the board, one finger then pans
+it, and a double tap or **Fit** shows the whole board again (the camera waits while zoomed). At the
+whole board, one finger scrolls the page as usual.
+
 URL options:
 
 | Option | Meaning |
@@ -96,7 +101,11 @@ doesn't need to reload it for each turn. Give the viewer the next storyboard:
 
 `update(storyboard, t, { fade })` swaps in any storyboard (a longer copy of the same turn as
 moves come in, the next turn, or another game), redraws it at time `t` (default: where it was),
-and keeps the page, its listeners and the loaded art. With `fade` (ms), the old frame fades out
+and keeps the page, its listeners and the loaded art. On the same map with the same armies it
+keeps the board itself (`Replay.load`): the states already worked out, the drawn terrain, and each
+unit's sprite, so only what changed is drawn and AWBW's animated sprites keep playing. (The board
+draws incrementally in any case: terrain once per map, units kept by id and moved by their
+transform.) With `fade` (ms), the old frame fades out
 over the new one, so units that acted ease back to full colour at a turn change instead of
 jumping. Other members of `__replay`: `duration`, `renderAt(t)`, `segments` (each shot's `t0`,
 `t1`, `step`, `phase`), `steps`, `start`, `stateBefore(i)` (the board before step `i`),

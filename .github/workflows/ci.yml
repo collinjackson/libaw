@@ -16,6 +16,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --release
+      - name: Web unit tests (board, art, story, ghost, logic)
+        run: for t in web/test/*.test.mjs; do node "$t"; done
       - name: Engine without std (as zkVM guests build it)
         run: cargo build -p libaw --no-default-features --target riscv32im-unknown-none-elf
       - name: Self-play smoke test (fails on step errors or broken invariants)

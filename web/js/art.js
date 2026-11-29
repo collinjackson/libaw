@@ -119,11 +119,24 @@ export function awbwWaterName(idAt, x, y) {
  *  clipping, so the sheet needs no CORS headers. */
 // sides: draw every unit facing right before the board's mirror (so the first seat faces right and
 // the second left, as in the console games) instead of the way each country's sprites face on AWBW.
-export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = () => null, nameAt = () => null, sheet = null, sides = false } = {}) {
-  const href = (name) => src(name) ?? `${base}${name}.gif`;
+export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = null, nameAt = () => null, sheet = null, sides = false } = {}) {
+  const href = (name) => src?.(name) ?? `${base}${name}.gif`;
   const tall = new Map();   // sprite name -> height / width, once loaded
+  // With src (a recording's clock picks each GIF's frame), the images drawn, so retime() can point
+  // them at this moment's frame: the board keeps its images from one frame to the next.
+  const live = src ? new Map() : null;
+  const track = (img, name) => { if (live) { live.set(img, name); img._href = img.getAttribute('href'); } };
   return {
     name: 'awbw',
+    /** Point every image drawn at what src gives for it now (Board.draw calls it each frame). */
+    retime() {
+      if (!live) return;
+      for (const [img, name] of live) {
+        if (!img.isConnected) { live.delete(img); continue; }
+        const h = href(name);
+        if (h !== img._href) { img.setAttribute('href', h); img._href = h; }
+      }
+    },
     /** Which way u's sprite faces as drawn with flip false ('left' or 'right'), or null when this
      *  art set has no sprite for it. libaw's own sprites face right. */
     facing(u) {
@@ -142,6 +155,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       for (const [k, v] of Object.entries({ x, y, width: size, height: size, preserveAspectRatio: 'xMidYMax meet' })) img.setAttribute(k, v);
       img.setAttribute('href', href(`${code}${awbwUnitName(u.kind)}`));
       img.style.imageRendering = 'pixelated';
+      track(img, `${code}${awbwUnitName(u.kind)}`);
       img.addEventListener('error', () => {
         const use = document.createElementNS(SVGNS, 'use');
         for (const [k, v] of Object.entries({ href: `#${spriteId(u.kind)}`, x, y, width: size, height: size })) use.setAttribute(k, v);
@@ -169,7 +183,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
      *  mountains are taller than they are wide. 0 until measure() has loaded the sprite. */
     overhang(id, d, owner, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });
-      if (!name || (!src(name) && sheet?.tiles?.[name])) return 0;
+      if (!name || (!src?.(name) && sheet?.tiles?.[name])) return 0;
       return Math.max(0, (tall.get(name) ?? 1) - 1);
     },
     nameFor(id, d, owner, { x, y, size }) {
@@ -186,7 +200,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       const names = new Set(tiles.map(([id, d, owner, box]) => this.nameFor(id, d, owner, box)));
       for (const u of units) { const code = countries?.[u.owner]; if (code) names.add(`${code}${awbwUnitName(u.kind)}`); }
       return Promise.race([wait, Promise.all([...names].map((name) => {
-        if (!name || tall.has(name) || missing.has(name) || (!src(name) && sheet?.tiles?.[name])) return null;
+        if (!name || tall.has(name) || missing.has(name) || (!src?.(name) && sheet?.tiles?.[name])) return null;
         return new Promise((done) => {
           const im = new Image();
           im.onload = () => { if (im.naturalWidth) tall.set(name, im.naturalHeight / im.naturalWidth); done(); };
@@ -198,7 +212,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     tile(id, d, owner, parent, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });
       if (!name || missing.has(name)) return false;
-      const cell = !src(name) && sheet?.tiles?.[name];
+      const cell = !src?.(name) && sheet?.tiles?.[name];
       if (cell) {
         // A region of the sheet: an inner <svg> whose viewBox is the tile's rectangle.
         const box = document.createElementNS(SVGNS, 'svg');
@@ -220,6 +234,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
         const under = document.createElementNS(SVGNS, 'image');
         for (const [k, v] of Object.entries({ x: x - BLEED, y: y - BLEED, width: size + 2 * BLEED, height: size + 2 * BLEED, href: href('plain'), preserveAspectRatio: 'none' })) under.setAttribute(k, v);
         under.style.imageRendering = 'pixelated';
+        track(under, 'plain');
         parent.appendChild(under);
       }
       const img = document.createElementNS(SVGNS, 'image');
@@ -228,6 +243,7 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       for (const [k, v] of Object.entries({ x: x - BLEED, y: y - size, width: size + 2 * BLEED, height: 2 * size + BLEED, preserveAspectRatio: 'xMidYMax meet' })) img.setAttribute(k, v);
       img.setAttribute('href', href(name));
       img.style.imageRendering = 'pixelated';
+      track(img, name);
       img.addEventListener('error', () => {
         const use = document.createElementNS(SVGNS, 'use');
         for (const [k, v] of Object.entries({ href: `#t-${d?.base ?? 'plain'}`, x, y, width: size, height: size })) use.setAttribute(k, v);

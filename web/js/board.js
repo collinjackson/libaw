@@ -34,6 +34,22 @@ export function unitStatus(u, b) {
   return null;
 }
 
+/** Keeps layer's children (map's entries' groups) in the order of ids: removes the ones gone and
+ *  adds the new ones where they go, moving no node that is already in its place (a moved
+ *  <image> can restart its GIF). Returns ids. */
+export function place(layer, map, ids, prev) {
+  if (ids.length === prev.length && ids.every((id, i) => id === prev[i])) return prev;
+  const keep = new Set(ids);
+  for (const [id, e] of map) if (!keep.has(id)) { e.g.remove(); map.delete(id); }
+  let at = layer.firstChild;
+  for (const id of ids) {
+    const g = map.get(id).g;
+    if (g === at) at = at.nextSibling;
+    else layer.insertBefore(g, at);
+  }
+  return ids;
+}
+
 /** The headroom each board SVG has had for its map (see Board.draw). */
 const HEADROOM = new WeakMap();
 
@@ -80,11 +96,14 @@ export class Board {
     return x >= 0 && y >= 0 && x < this.state.width && y < this.state.height ? [x, y] : null;
   }
 
-  /** order: player ids in turn order (colour index). marks: {move: Set, attack: Set, pick: Set}. */
+  /** order: player ids in turn order (colour index). marks: {move: Set, attack: Set, pick: Set}.
+   *  Incremental: the board's layers stay between draws and only what changed is touched. The
+   *  terrain is drawn once per map (a building redrawn when its owner, capture or tile changes);
+   *  units are kept by id, moved by their transform, and a sprite is only drawn again when the
+   *  unit's kind, owner or facing changes, so an animated GIF keeps playing across moves. */
   draw(state, { order = [], visible = null, marks = {}, selected = null, mirrorOdd = true } = {}) {
     this.state = state;
     const s = this.svg;
-    s.replaceChildren();
     // Headroom above the top row, for sprites that stand taller than their tile and HP bars.
     // Kept for the map: never smaller than any state of it has needed, so a damaged unit stepping
     // on or off the top row (or a capture changing a building's height) can't resize the board.
@@ -98,125 +117,248 @@ export class Board {
     s.setAttribute('viewBox', `0 ${-head * TILE} ${state.width * TILE} ${(state.height + head + foot) * TILE}`);
     s.style.aspectRatio = `${state.width} / ${state.height + head + foot}`;
     const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
+    // Anything that changes every tile's drawing starts the board afresh.
+    const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(',')];
+    let L = this.layers;
+    if (!L || L.defs.parentNode !== s || look.some((v, i) => v !== this._look[i])) {
+      this._look = look;
+      L = this.build(state, cls);
+    } else if (state.terrain !== this._tref || state.buildings !== this._bref) this.updateTerrain(state, cls);
+    // Fog: shade what this player can't see.
+    if (visible !== this._vis || visible?.size !== this._visN) {
+      this._vis = visible; this._visN = visible?.size;
+      L.fog.replaceChildren();
+      if (visible)
+        for (let y = 0; y < state.height; y++)
+          for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use('o-fog', x, y, L.fog);
+    }
+    // Highlights (redrawn when a different set is passed; the caller's arrows are cleared).
+    const mk = Object.entries(marks).map(([k, v]) => [k, v, v?.size]);
+    const was = this._marks ?? [];
+    if (mk.length !== was.length || mk.some(([k, v, n], i) => k !== was[i][0] || v !== was[i][1] || n !== was[i][2])) {
+      this._marks = mk;
+      L.markTiles.replaceChildren();
+      for (const [kind, set] of mk)
+        for (const k of set ?? []) {
+          const [x, y] = k.split(',').map(Number);
+          el('rect', { x: x * TILE + 1, y: y * TILE + 1, width: TILE - 2, height: TILE - 2, rx: 6, class: `mark ${kind}` }, L.markTiles);
+        }
+    }
+    if (L.arrows.firstChild) L.arrows.replaceChildren();
+    if (L.under.firstChild) L.under.replaceChildren();
+    this.drawUnits(state, { order, selected, mirrorOdd, cls });
+    this.art?.retime?.();
+  }
+
+  /** The layers, from the bottom: terrain, `under` (a caller's drawing over the terrain, below
+   *  everything else), fog, marks (tiles, then a caller's arrows), units, HP bars, the cursor, and
+   *  two for a caller's effects (fx, then pops over them). The caller's layers are its own to clear. */
+  build(state, cls) {
+    const s = this.svg;
+    s.replaceChildren();
     // Units that have acted are dimmed with an SVG filter: Safari (and so every iPhone browser)
     // ignores CSS filter functions such as brightness() on SVG elements.
-    const fdef = el('filter', { id: 'libaw-moved', 'color-interpolation-filters': 'sRGB' }, el('defs', {}, s));
+    const defs = el('defs', {}, s);
+    const fdef = el('filter', { id: 'libaw-moved', 'color-interpolation-filters': 'sRGB' }, defs);
     el('feColorMatrix', { type: 'matrix', values: MOVED_MATRIX }, fdef);
-    const terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
-    const name = (x, y) => this.tmap[terrainAt(state, x, y)] ?? { base: 'plain' };
-    const isWaterish = (x, y) => x >= 0 && y >= 0 && x < state.width && y < state.height &&
-      ['sea', 'reef', 'bridge-h', 'bridge-v'].includes(name(x, y).base);
-    const joins = (x, y, kind) => {
-      if (x < 0 || y < 0 || x >= state.width || y >= state.height) return false;
-      const d = name(x, y);
-      if (d.kind === kind) return true;
-      if (kind === 'road' && d.base?.startsWith('bridge')) return true;
-      if (kind === 'river' && d.base?.startsWith('bridge')) return false;
-      return false;
-    };
+    const L = { defs };
+    L.terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
+    L.under = el('g', { class: 'terrain-fx' }, s);
+    L.fog = el('g', { class: 'fog' }, s);
+    L.marks = el('g', { class: 'marks' }, s);
+    L.markTiles = el('g', {}, L.marks);
+    L.arrows = el('g', {}, L.marks);
+    L.units = el('g', { class: 'units' }, s);   // HP bars stick out above the tile, so they go in a layer over every unit
+    L.hp = el('g', { class: 'hpbars' }, s);
+    L.cursor = el('g', { class: 'cursor' }, s);
+    L.fx = el('g', { class: 'fx' }, s);
+    L.pops = el('g', { class: 'fx-pops' }, s);
+    this.layers = L;
+    this.cursorLayer = L.cursor;
+    this._units = new Map(); this._bars = new Map(); this._ids = [];
+    this._marks = null; this._vis = undefined; this._visN = undefined;
+    this.drawTerrain(state, cls);
+    if (this.hoverTile) this.drawCursor(this.hoverTile);   // a redraw keeps the cursor
+    return L;
+  }
+
+  /** Every tile; a building's (or any tile the state lists a building on) in a group of its own,
+   *  so it can be drawn again alone. */
+  drawTerrain(state, cls) {
+    const L = this.layers, W = state.width;
+    L.terrain.replaceChildren();
+    this._tref = state.terrain; this._bref = state.buildings;
+    this._tids = new Int32Array(W * state.height);
+    this._blds = new Map();
     const blds = buildingsByTile(state);
     for (let y = 0; y < state.height; y++) {
-      for (let x = 0; x < state.width; x++) {
-        const d = name(x, y);
-        const b = blds.get(key(x, y));
-        if (this.art?.tile?.(terrainAt(state, x, y), d, d.building ? (b?.owner ?? null) : null, terrain,
-                            { x: x * TILE, y: y * TILE, size: TILE })) {
-          if (this.capCounts && d.building && b && b.capture < 20) {
-            const g = el('g', { class: 'bld' }, terrain);
-            el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
-            el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
-          }
-          continue;
-        }
-        use(`t-${d.base ?? 'plain'}`, x, y, terrain);
-        if (d.base === 'shoal') {
-          for (const [side, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]])
-            if (isWaterish(x + dx, y + dy)) use(`t-shoal-${side}`, x, y, terrain);
-        }
-        if (d.kind) {
-          use(`t-${d.kind}-c`, x, y, terrain);
-          // Arms toward neighbours of the same kind (the id's own directions as a fallback).
-          for (const [side, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]])
-            if (joins(x + dx, y + dy, d.kind) || (d.arms?.includes(side) && !this.anyNeighbourKind(state, x, y, d.kind)))
-              use(`t-${d.kind}-${side}`, x, y, terrain);
-        }
-        const bname = d.building;
-        if (bname) {
-          const g = el('g', { class: `bld ${cls(b?.owner ?? null)}` }, terrain);
-          use(`t-bld-${bname}`, x, y, g);
-          if (this.capCounts && b && b.capture < 20) {
-            el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
-            el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
-          }
-        }
+      for (let x = 0; x < W; x++) {
+        const id = terrainAt(state, x, y), k = key(x, y), b = blds.get(k), d = this.tmap[id] ?? { base: 'plain' };
+        this._tids[y * W + x] = id;
+        if (d.building || b) {
+          const g = el('g', { 'data-k': k }, L.terrain);
+          this._blds.set(k, { g, x, y, sig: this.tileSig(id, d, b) });
+          this.drawTile(state, x, y, id, b, g, cls);
+        } else this.drawTile(state, x, y, id, b, L.terrain, cls);
       }
     }
-    // Fog: shade what this player can't see.
-    if (visible) {
-      const fog = el('g', { class: 'fog' }, s);
-      for (let y = 0; y < state.height; y++)
-        for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use('o-fog', x, y, fog);
-    }
-    // Highlights.
-    const hl = el('g', { class: 'marks' }, s);
-    for (const [kind, set] of Object.entries(marks))
-      for (const k of set ?? []) {
-        const [x, y] = k.split(',').map(Number);
-        el('rect', { x: x * TILE + 1, y: y * TILE + 1, width: TILE - 2, height: TILE - 2, rx: 6, class: `mark ${kind}` }, hl);
+  }
+
+  tileSig(id, d, b) {
+    return `${id}|${d.building ? (b?.owner ?? '') : ''}|${this.capCounts && b && b.capture < 20 ? b.capture : ''}`;
+  }
+
+  /** A new state of the same map: redraw the buildings that changed hands, capture points or tile
+   *  (an emptied silo); any other tile changing redraws the whole terrain (its neighbours join it). */
+  updateTerrain(state, cls) {
+    this._tref = state.terrain; this._bref = state.buildings;
+    const W = state.width;
+    for (let y = 0; y < state.height; y++)
+      for (let x = 0; x < W; x++) {
+        const id = terrainAt(state, x, y);
+        if (id !== this._tids[y * W + x]) {
+          if (!this._blds.has(key(x, y))) return this.drawTerrain(state, cls);
+          this._tids[y * W + x] = id;
+        }
       }
-    // Units.
-    const units = el('g', { class: 'units' }, s);
-    // HP bars stick out above the tile, so they go in a layer over every unit.
-    const bars = [];
+    const blds = buildingsByTile(state);
+    for (const [k, t] of this._blds) {
+      const id = this._tids[t.y * W + t.x], b = blds.get(k), sig = this.tileSig(id, this.tmap[id] ?? {}, b);
+      if (sig === t.sig) continue;
+      t.sig = sig;
+      t.g.replaceChildren();
+      this.drawTile(state, t.x, t.y, id, b, t.g, cls);
+    }
+  }
+
+  /** One tile into parent: the art's, or libaw's own (base, shoal edges, road and river arms, the
+   *  building in its owner's colours), with its capture points. */
+  drawTile(state, x, y, id, b, parent, cls) {
+    const name = (tx, ty) => this.tmap[terrainAt(state, tx, ty)] ?? { base: 'plain' };
+    const d = name(x, y);
+    if (this.art?.tile?.(id, d, d.building ? (b?.owner ?? null) : null, parent, { x: x * TILE, y: y * TILE, size: TILE })) {
+      if (this.capCounts && d.building && b && b.capture < 20) {
+        const g = el('g', { class: 'bld' }, parent);
+        el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
+        el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
+      }
+      return;
+    }
+    const isWaterish = (tx, ty) => tx >= 0 && ty >= 0 && tx < state.width && ty < state.height &&
+      ['sea', 'reef', 'bridge-h', 'bridge-v'].includes(name(tx, ty).base);
+    const joins = (tx, ty, kind) => {
+      if (tx < 0 || ty < 0 || tx >= state.width || ty >= state.height) return false;
+      const n = name(tx, ty);
+      if (n.kind === kind) return true;
+      if (kind === 'road' && n.base?.startsWith('bridge')) return true;
+      return false;
+    };
+    use(`t-${d.base ?? 'plain'}`, x, y, parent);
+    if (d.base === 'shoal') {
+      for (const [side, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]])
+        if (isWaterish(x + dx, y + dy)) use(`t-shoal-${side}`, x, y, parent);
+    }
+    if (d.kind) {
+      use(`t-${d.kind}-c`, x, y, parent);
+      // Arms toward neighbours of the same kind (the id's own directions as a fallback).
+      for (const [side, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]])
+        if (joins(x + dx, y + dy, d.kind) || (d.arms?.includes(side) && !this.anyNeighbourKind(state, x, y, d.kind)))
+          use(`t-${d.kind}-${side}`, x, y, parent);
+    }
+    if (d.building) {
+      const g = el('g', { class: `bld ${cls(b?.owner ?? null)}` }, parent);
+      use(`t-bld-${d.building}`, x, y, g);
+      if (this.capCounts && b && b.capture < 20) {
+        el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
+        el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
+      }
+    }
+  }
+
+  /** The units, kept by id: each a group placed by its transform, holding its sprite (drawn at the
+   *  origin) and its corner marks (HP, status badge), each redrawn only when what it shows changes. */
+  drawUnits(state, { order, selected, mirrorOdd, cls }) {
+    const L = this.layers, blds = buildingsByTile(state);
+    const ids = [], barIds = [];
     for (const u of unitsByTile(state).values()) {
-      const idx = order.indexOf(u.owner);
-      const g = el('g', { class: `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${selected === u.id ? ' selected' : ''}`, 'data-id': u.id }, units);
-      const flip = mirrorOdd && idx % 2 === 1;
-      const id = `u-${u.kind.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-      const at = flip ? el('g', { transform: `translate(${(2 * u.x + 1) * TILE} 0) scale(-1 1)` }, g) : g;
-      if (!this.art?.unit?.(u, at, { x: u.x * TILE, y: u.y * TILE, size: TILE, flip })) use(id, u.x, u.y, at);
-      const hp = displayHp(u);
-      if (hpUnknown(u) && this.hpBars) {
-        // Hidden HP: an empty bar with a "?".
-        bars.push((layer) => {
-          const bg = el('g', { class: `hp-of ${cls(u.owner)}`, 'data-id': u.id }, layer);
-          el('rect', { x: u.x * TILE + 1, y: u.y * TILE - 4, width: TILE - 2, height: 13, rx: 2, class: 'hpbar' }, bg);
-          el('text', { x: u.x * TILE + TILE / 2, y: u.y * TILE + 6, class: 'hp hp-unknown' }, bg).textContent = '?';
-        });
-      } else if (hpUnknown(u)) {
-        el('rect', { x: u.x * TILE + TILE - 16, y: u.y * TILE + TILE - 15, width: 15, height: 14, rx: 3, class: 'hpbg' }, g);
-        el('text', { x: u.x * TILE + TILE - 8.5, y: u.y * TILE + TILE - 3.5, class: 'hp hp-unknown' }, g).textContent = '?';
-      } else if (hp < 10 && this.hpBars) {
-        // Ten segments across the top of the tile, coloured by how hurt the unit is.
-        const tone = hp >= 7 ? 'hi' : hp >= 4 ? 'mid' : 'lo', sw = (TILE - 4) / 10;
-        bars.push((layer) => {
-          const bg = el('g', { class: `hp-of ${cls(u.owner)}`, 'data-id': u.id }, layer);
-          el('rect', { x: u.x * TILE + 1, y: u.y * TILE - 4, width: TILE - 2, height: 13, rx: 2, class: 'hpbar' }, bg);
-          for (let i = 0; i < 10; i++)
-            el('rect', { x: u.x * TILE + 2 + i * sw + 0.5, y: u.y * TILE - 2, width: sw - 1, height: 9,
-              class: i < hp ? `hpseg ${tone}` : 'hpseg off' }, bg);
-        });
-      } else if (hp < 10) {
-        el('rect', { x: u.x * TILE + TILE - 16, y: u.y * TILE + TILE - 15, width: 15, height: 14, rx: 3, class: 'hpbg' }, g);
-        el('text', { x: u.x * TILE + TILE - 8.5, y: u.y * TILE + TILE - 3.5, class: 'hp' }, g).textContent = hp;
+      ids.push(u.id);
+      let e = this._units.get(u.id);
+      if (!e) {
+        const g = el('g', { 'data-id': u.id });
+        e = { g, spr: el('g', {}, g), deco: el('g', {}, g) };
+        this._units.set(u.id, e);
       }
+      const c = `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${selected === u.id ? ' selected' : ''}`;
+      if (e.cls !== c) e.g.setAttribute('class', (e.cls = c));
+      e.x = u.x * TILE; e.y = u.y * TILE;
+      const tr = `translate(${e.x} ${e.y})`;
+      if (e.tr !== tr) e.g.setAttribute('transform', (e.tr = tr));
+      const flip = mirrorOdd && order.indexOf(u.owner) % 2 === 1;
+      const ssig = `${u.kind}|${u.owner}|${flip}`;
+      if (e.ssig !== ssig) {
+        e.ssig = ssig;
+        e.spr.replaceChildren();
+        const sid = `u-${u.kind.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+        const at = flip ? el('g', { transform: `translate(${TILE} 0) scale(-1 1)` }, e.spr) : e.spr;
+        if (!this.art?.unit?.(u, at, { x: 0, y: 0, size: TILE, flip })) use(sid, 0, 0, at);
+      }
+      const hp = displayHp(u), unknown = hpUnknown(u);
       // One status badge in the bottom-left corner, as AWBW shows it: capturing, loaded, hidden
       // (a dived sub or hidden stealth), stunned.
       const status = unitStatus(u, blds.get(key(u.x, u.y)));
-      if (status) {
-        const box = { x: u.x * TILE, y: u.y * TILE, size: TILE };
-        if (!this.art?.badge?.(status, g, box)) {
-          const bs = Math.round(TILE * 0.42), bx = box.x + 1, by = box.y + TILE - bs - 1;
-          const b = el('g', { class: `ubadge ${status}` }, g);
-          el('rect', { x: bx, y: by, width: bs, height: bs, rx: 2 }, b);
-          el('text', { x: bx + bs / 2, y: by + bs * 0.78 }, b).textContent = BADGE_LETTER[status];
+      const corner = this.hpBars ? '' : unknown ? '?' : hp < 10 ? hp : '';
+      const dsig = `${corner}|${status ?? ''}`;
+      if (e.dsig !== dsig) {
+        e.dsig = dsig;
+        e.deco.replaceChildren();
+        if (corner !== '') {
+          el('rect', { x: TILE - 16, y: TILE - 15, width: 15, height: 14, rx: 3, class: 'hpbg' }, e.deco);
+          el('text', { x: TILE - 8.5, y: TILE - 3.5, class: unknown ? 'hp hp-unknown' : 'hp' }, e.deco).textContent = corner;
+        }
+        if (status) {
+          const box = { x: 0, y: 0, size: TILE };
+          if (!this.art?.badge?.(status, e.deco, box)) {
+            const bs = Math.round(TILE * 0.42), bx = 1, by = TILE - bs - 1;
+            const b = el('g', { class: `ubadge ${status}` }, e.deco);
+            el('rect', { x: bx, y: by, width: bs, height: bs, rx: 2 }, b);
+            el('text', { x: bx + bs / 2, y: by + bs * 0.78 }, b).textContent = BADGE_LETTER[status];
+          }
+        }
+      }
+      // HP bars: ten segments across the top of the tile, coloured by how hurt the unit is (an
+      // empty bar with a "?" for hidden HP).
+      if (this.hpBars && (unknown || hp < 10)) {
+        barIds.push(u.id);
+        let h = this._bars.get(u.id);
+        if (!h) { h = { g: el('g', { 'data-id': u.id }) }; this._bars.set(u.id, h); }
+        const hc = `hp-of ${cls(u.owner)}`;
+        if (h.cls !== hc) h.g.setAttribute('class', (h.cls = hc));
+        if (h.tr !== tr) h.g.setAttribute('transform', (h.tr = tr));
+        const hsig = unknown ? '?' : hp;
+        if (h.sig !== hsig) {
+          h.sig = hsig;
+          h.g.replaceChildren();
+          el('rect', { x: 1, y: -4, width: TILE - 2, height: 13, rx: 2, class: 'hpbar' }, h.g);
+          if (unknown) el('text', { x: TILE / 2, y: 6, class: 'hp hp-unknown' }, h.g).textContent = '?';
+          else {
+            const tone = hp >= 7 ? 'hi' : hp >= 4 ? 'mid' : 'lo', sw = (TILE - 4) / 10;
+            for (let i = 0; i < 10; i++)
+              el('rect', { x: 2 + i * sw + 0.5, y: -2, width: sw - 1, height: 9, class: i < hp ? `hpseg ${tone}` : 'hpseg off' }, h.g);
+          }
         }
       }
     }
-    const hpLayer = el('g', { class: 'hpbars' }, s);
-    for (const draw of bars) draw(hpLayer);
-    this.cursorLayer = el('g', { class: 'cursor' }, s);
-    if (this.hoverTile) this.drawCursor(this.hoverTile);   // a redraw (playback) keeps the cursor
+    this._ids = place(L.units, this._units, ids, this._ids);
+    this._barIds = place(L.hp, this._bars, barIds, this._barIds ?? []);
+  }
+
+  /** Shift a unit's drawing by (dx, dy) board units for this frame (a gun's recoil); the next draw
+   *  puts it back. */
+  nudge(id, dx, dy) {
+    const e = this._units?.get(id);
+    if (!e) return;
+    e.g.setAttribute('transform', `translate(${e.x + dx} ${e.y + dy})`);
+    e.tr = null;
   }
 
   /** Let the art learn how tall the top row's sprites are, in each of these states (a capture

@@ -4,7 +4,7 @@
 // (timeline `before`) and draw them (`overlays`).
 import { Board, TILE } from './board.js';
 import { terrainAt, buildingsByTile, key } from './logic.js';
-import { statesOf, shots as allShots, timeline, segmentAt, alongPath, remapTime } from './story.js';
+import { statesOf, applyStep, shots as allShots, timeline, segmentAt, alongPath, remapTime } from './story.js';
 import { GT, ghostPlan, ghostCursor, ghostRest, unitMenu, diamond } from './ghost.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -81,6 +81,27 @@ export class Replay {
     this.lastShot = null;
   }
 
+  /** Another storyboard on the same board (a game followed live: the same turn with more steps, or
+   *  the next turn), without a new Board: the board keeps what it has drawn and redraws only what
+   *  differs. A storyboard that starts where this one did and repeats its steps keeps the states
+   *  (and the ghost's engine results) worked out for them. Returns the index of the first new step
+   *  (0 for a different turn). shots: as the constructor's (default all). */
+  load(sb, { shots = null } = {}) {
+    const old = this.sb, n = old.steps.length;
+    const same = sb.steps.length >= n && JSON.stringify(sb.start) === JSON.stringify(old.start)
+      && sb.steps.slice(0, n).every((st, i) => JSON.stringify(st) === JSON.stringify(old.steps[i]));
+    const from = same ? n : 0;
+    if (same) for (let i = n; i < sb.steps.length; i++) this.states.push(applyStep(this.states[i], sb.steps[i]));
+    else this.states = statesOf(sb);
+    this.sb = sb;
+    this.order = sb.start.players.map((p) => p.id);
+    this.shots = shots ?? allShots(sb);
+    if (this.ghost && !same) this.ghost = { move: {}, attack: {}, menu: {}, damage: {}, drop: {}, build: {} };
+    this.lastShot = null;
+    this.layout();
+    return from;
+  }
+
   /** Lays out the timeline: the caller's phases and the ghost's (at this.ghostPace). */
   layout() {
     const { before, dur, hold } = this.timing;
@@ -130,7 +151,7 @@ export class Replay {
 
   renderAt(t) {
     const at = segmentAt(this.tl, t);
-    if (!at) { this.board.draw(this.sb.start, { order: this.order }); return; }
+    if (!at) { this.board.draw(this.sb.start, { order: this.order }); this.clearFx(); return; }
     const { seg, p } = at;
     const st = this.sb.steps[seg.step];
     const before = this.states[seg.step], after = this.states[seg.step + 1];
@@ -142,9 +163,11 @@ export class Replay {
       state = before;
       fx = () => overlay({ layer: this.fxLayer, box: this.smoothBox(seg, p).map((v) => v * TILE), p, seg, st, before, after, replay: this });
     } else if (seg.phase === 'move') {
-      state = JSON.parse(JSON.stringify(before));
-      const u = state.units[st.unit_id];
-      if (u) { [u.x, u.y] = alongPath(st.path, ease(p)); u.moved = false; }
+      const u0 = before.units[st.unit_id];
+      if (u0) {
+        const [x, y] = alongPath(st.path, ease(p));
+        state = { ...before, units: { ...before.units, [st.unit_id]: { ...u0, x, y, moved: false } } };
+      } else state = before;
       if (this.ghost) arrow = [st.path, ease(p), 1];
     } else if (seg.phase === 'fire') {
       state = p < 0.45 ? before : after;
@@ -163,10 +186,9 @@ export class Replay {
       fx = () => this.flash(st.unit.x, st.unit.y, 1 - p, 'fx-build');
     } else if (seg.phase === 'unload') {
       // The cargo rolls out of the transport onto its tile.
-      const t = before.units[st.transport_id];
-      state = JSON.parse(JSON.stringify(after));
-      const u = state.units[st.unit_id];
-      if (u && t) { const f = ease(p); u.x = t.x + (st.to[0] - t.x) * f; u.y = t.y + (st.to[1] - t.y) * f; u.moved = p >= 1; }
+      const t = before.units[st.transport_id], u0 = after.units[st.unit_id];
+      state = after;
+      if (u0 && t) { const f = ease(p); state = { ...after, units: { ...after.units, [st.unit_id]: { ...u0, x: t.x + (st.to[0] - t.x) * f, y: t.y + (st.to[1] - t.y) * f, moved: p >= 1 } } }; }
     } else if (seg.phase === 'explode' || seg.phase === 'launch') {
       state = p < 0.35 ? before : after;
       fx = () => this.areaFx(st, before, p);
@@ -179,22 +201,28 @@ export class Replay {
     this.board.draw(shown, { order: this.order, mirrorOdd: true, marks });
     if (arrow) this.arrow(...arrow);
     if (under) under();
-    this.fxLayer = el('g', { class: 'fx' }, this.board.svg);
-    this.popLayer = el('g', { class: 'fx-pops' }, this.board.svg);   // captures, repairs: over everything
+    this.clearFx();   // the fx layer, then pops over it (captures, repairs: over everything)
     this.shake = 0;
     if (fx) fx();
     // No cursor over an overlay (a duel cutaway fills the frame; its brackets floated on top).
     if (this.ghost && !this.idle && !(overlay && !seg.ghost) && t < this.duration + GT.idle) { const c = this.cursorAt(t); if (c) this.cursor(c.at, c.p, c.press); }
-    this.board.svg.appendChild(this.popLayer);   // after the ghost's cursor and menus, which sit on the same tile
     this.setCamera(seg, p);
     if (seg.shot !== this.lastShot) { this.lastShot = seg.shot; this.onShot(seg.shot, this.shots.indexOf(seg.shot)); }
+  }
+
+  /** The board's layers for this frame's effects, emptied. */
+  clearFx() {
+    const L = this.board.layers;
+    this.fxLayer = L.fx; this.popLayer = L.pops;   // pops after the ghost's cursor and menus, which sit on the same tile
+    if (L.fx.firstChild) L.fx.replaceChildren();
+    if (L.pops.firstChild) L.pops.replaceChildren();
   }
 
   /** The move arrow along path from fraction a to b of its length, under the units: drawn in the
    *  style of the console games' (and AWBW's): a thick bright-red path with a round tail and a
    *  wide head, its shadow down and to the right. */
   arrow(path, a, b) {
-    const layer = this.board.svg.querySelector('g.marks');
+    const layer = this.board.layers?.arrows;
     if (!layer || b <= a) return;
     const n = path.length - 1, pts = [];
     pts.push(alongPath(path, a));
@@ -268,7 +296,7 @@ export class Replay {
     else if (seg.phase === 'blast') m = { blast: new Set(seg.area) };
     else if (seg.phase === 'silo') m = { silo: diamond(ghostCursor(seg, p, st, alongPath).at.map(Math.round), seg.radius, W, H) };
     const lit = seg.post ? seg.menu?.unit : seg.lit;
-    if (lit != null && state.units[lit]?.moved) { state = JSON.parse(JSON.stringify(state)); state.units[lit].moved = false; }
+    if (lit != null && state.units[lit]?.moved) state = { ...state, units: { ...state.units, [lit]: { ...state.units[lit], moved: false } } };
     const fx = () => { if (seg.menu) this.menu(seg, p); if (seg.phase === 'target' && this.showDamage) this.damageBox(seg, p); };
     return { state, marks: this.marks?.move || this.marks?.attack ? marks : m, arrow, fx };
   }
@@ -371,8 +399,9 @@ export class Replay {
    *  the landing tiles of unloads and the build menus, each worked out on the board before its step
    *  (with any CO power used earlier in the turn). Errors leave the plan's guesses. relayout: lay
    *  the timeline out again with the engine's menus (a menu of Wait alone isn't opened); only
-   *  before playing starts, since it moves later segments. */
-  ghostEngine(m, { relayout = false } = {}) {
+   *  before playing starts, since it moves later segments. from: skip the steps before it (their
+   *  results kept from an earlier call, as load keeps them). */
+  ghostEngine(m, { relayout = false, from = 0 } = {}) {
     if (!this.ghost || !m) return;
     const g = this.ghost, steps = this.sb.steps, keys = (ps) => new Set(ps.map(([x, y]) => `${x},${y}`));
     const js = [];
@@ -382,6 +411,8 @@ export class Replay {
     let spent = 0;
     const funds0 = this.sb.start.players.find((q) => q.id === this.sb.player)?.funds ?? Infinity;
     steps.forEach((s, i) => {
+      // Steps before `from` were worked out already (load kept them): only their spending counts.
+      if (i < from) { if (s.type === 'build') spent += g.build[i]?.find((b) => b.unit === s.unit.kind)?.cost ?? 0; return; }
       const segs = segsOf(i);
       // Ranges: a move's (or a unit selected in place), a shooter's targets.
       const id = s.type === 'move' ? s.unit_id : s.type === 'fire' ? s.attacker?.unit_id : segs.find((x) => x.phase === 'select' && x.range) ? segs.find((x) => x.menu?.unit != null)?.menu.unit : null;
@@ -598,10 +629,8 @@ export class Replay {
 
   /** A unit firing a gun: a quick, small shake of its sprite (q from 0, over about 0.4). */
   jolt(id, q) {
-    const g = this.board.svg.querySelector(`g.unit[data-id="${id}"]`);
-    if (!g) return;
     const k = 1.6 * Math.max(0, 1 - q / 0.4);
-    g.setAttribute('transform', `translate(${(k * Math.sin(q * 190)).toFixed(2)} ${(0.5 * k * Math.cos(q * 230)).toFixed(2)})`);
+    this.board.nudge(id, +(k * Math.sin(q * 190)).toFixed(2), +(0.5 * k * Math.cos(q * 230)).toFixed(2));
   }
 
   /** A unit destroyed at (x, y), r from 0 to 1, by blastSize. Every size opens with a flash,
@@ -722,7 +751,7 @@ export class Replay {
   captureFade(st, after, p) {
     const [x, y] = st.at;
     const b = after.buildings.find(([bx, by]) => bx === x && by === y);
-    const layer = this.board.svg.querySelector('g.terrain');
+    const layer = this.board.layers?.under;   // over the terrain, under the unit capturing it
     const q = Math.min(1, Math.max(0, (p - 0.3) / 0.45));
     if (!b || !layer || q <= 0) return;
     const fade = q * q * (3 - 2 * q), swell = 1 + 0.16 * Math.sin(Math.PI * q) * (1 - q);
