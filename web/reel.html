@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>libaw turn reel</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { margin: 0; background: #10141c; color: #f7f8fa; font: 15px system-ui, sans-serif; }
+  .screen { position: relative; overflow: hidden; background: #10141c; aspect-ratio: 1 / 0.72; width: 100%; }
+  .screen svg { display: block; width: 100%; height: 100%; }
+  body.fill .screen { aspect-ratio: auto; height: 100vh; }
+  .fx-hit { fill: #fff6b0; stroke: #ffb020; stroke-width: 3; }
+  .fx-boom { fill: #ffb020; stroke: #e5603b; stroke-width: 4; }
+  .fx-build { fill: none; stroke: #fff; stroke-width: 3; }
+  .fx-shot { fill: #fff; stroke: #ffb020; stroke-width: 2; }
+  .fx-flashw { fill: #fff; } .fx-ring { fill: none; stroke: #fff6b0; stroke-width: 4; }
+  .fx-fire { fill: #ff8a1f; } .fx-core { fill: #fff3a0; } .fx-smoke { fill: #5a5550; }
+  .fx-debris { fill: #2b2622; stroke: #ffb020; stroke-width: 1; }
+  .fx-stem { fill: #e8701e; } .fx-cloud { fill: #ff9a2a; } .fx-cloud-cool { fill: #6d655d; }
+  .fx-tracer { stroke: #ffe27a; stroke-width: 3; stroke-linecap: round; } .fx-puff { fill: #3d3a38; }
+  .fx-billow { fill: #4a3d36; } .fx-crack { fill: none; stroke: #ff8a2a; stroke-width: 3; stroke-linecap: round; }
+  .fx-area { fill: #fff3a0; }
+  .fx-spark { stroke: #ffe27a; stroke-width: 2.5; stroke-linecap: round; }
+  .hpbar { fill: #0b0d12; opacity: .85; } .hpseg.hi { fill: #6fdc8c; } .hpseg.mid { fill: #f2d23a; } .hpseg.lo { fill: #ff6a4a; } .hpseg.off { fill: #3a3f4a; }
+  .fx-dmg { fill: #fff; stroke: #000; stroke-width: 3; paint-order: stroke; font: 900 18px system-ui, sans-serif; text-anchor: middle; }
+  .fx-cap { fill: #fff; stroke: #000; stroke-width: 3; paint-order: stroke; font: 900 15px system-ui, sans-serif; text-anchor: middle; }
+  .fx-cap.done { fill: #f2b53a; font-size: 13px; }
+  .fx-power-bar { fill: #000; }
+  .fx-power { fill: #f2b53a; font: 900 30px system-ui, sans-serif; text-anchor: middle; }
+  /* The turn tag (top left) and the caption strip (bottom), with the speaking CO's portrait. */
+  .tag { position: absolute; left: 3%; top: 4%; display: flex; gap: .4em; align-items: center; font: 800 clamp(10px, 3.2vw, 16px) system-ui, sans-serif;
+    background: rgba(10, 12, 18, .82); border-left: 4px solid var(--army, #f2b53a); padding: .25em .6em; border-radius: 4px; }
+  .tag small { font-weight: 600; color: #b8c0cc; }
+  .cap { position: absolute; left: 3%; right: 3%; bottom: 4%; min-height: 2.6em; display: flex; align-items: flex-end; gap: .6em; pointer-events: none;
+    font: 650 clamp(11px, 3.6vw, 20px)/1.3 system-ui, sans-serif; }
+  .cap[hidden] { display: none; }
+  .cap .face { width: 4.4em; height: 4.4em; flex: none; object-fit: cover; object-position: top; border-radius: 6px; background: var(--army, #f2b53a);
+    box-shadow: 0 0 0 2px var(--army, #f2b53a); transition: transform .25s ease; }
+  .cap .face[hidden] { display: none; }
+  .cap .line { flex: 1; background: rgba(10, 12, 18, .86); border-left: 4px solid var(--army, #f2b53a); padding: .4em .7em; border-radius: 4px; }
+  .cap .who { display: block; font-size: .7em; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--army, #f2b53a); }
+  .again { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font: 700 14px system-ui, sans-serif; color: #f7f8fa;
+    background: rgba(16, 20, 28, .86); border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
+  .again[hidden], body.capture .again { display: none; }
+</style>
+</head>
+<body>
+<div id="sprites" hidden></div>
+<div class="screen" id="screen"><svg id="board"></svg>
+  <div class="tag" id="tag"><span id="tag-day"></span><small id="tag-who"></small></div>
+  <div class="cap" id="cap" hidden><img class="face" id="face" alt="" hidden><div class="line"><span class="who" id="cap-who"></span><span id="cap-text"></span></div></div>
+  <button class="again" id="again" hidden>Replay</button>
+</div>
+<script type="module">
+// A turn reel: a storyboard's highlights, played with the camera on each and a caption under it.
+// The storyboard (docs/storyboard.md) may carry what an editor picked for it:
+//   pick: [shot start step, ...]  the shots to play (story.shots' `from`), in order; else the turn's
+//         last few attacks, captures, builds and powers
+//   captions: {"<shot's last step>": text}   else a plain line from the record
+//   speakers: {"<shot's last step>": CO name}  the line is that CO's: the portrait shows
+// ?sb=URL, &art=libaw|awbw, &anim=0, &water=URL (AWBW art's sea and shoal tiles), &face=sides,
+// &portraits=0 (no CO portraits; they're AWBW's, linked), &autoplay=1, &fill=1 (fill the window's height),
+// &capture=1 (window.__replay.renderAt(t) for web/capture.mjs, which makes the video).
+// For a page that hosts it: window.__reel {play(), pause(), restart(), playing}, and a message
+// {type: 'libaw:reel', state: 'end'} to the parent when it finishes.
+import { Replay } from './js/replay.js';
+import { awbwLook } from './js/look.js';
+import { shots as allShots, statesOf, timeline, DUR } from './js/story.js';
+
+const q = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const CAPTURE = !!q.get('capture');
+if (CAPTURE) document.body.classList.add('capture');
+if (q.get('fill')) document.body.classList.add('fill');
+const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
+const [units, terrain, tmap, sprites, sb, water] = await Promise.all([
+  json('../data/units.json'), json('../data/terrain.json'), json('assets/terrain-map.json'),
+  fetch('assets/sprites.svg').then((r) => r.text()), json(q.get('sb')),
+  q.get('water') ? json(q.get('water')).catch(() => null) : null,
+]);
+$('sprites').innerHTML = sprites;
+const name = (id) => sb.names?.[id] ?? `Player ${id}`;
+const COLOURS = { os: '#e5603b', bm: '#3c7ee8', ge: '#3fae5a', yc: '#e8c22e', bh: '#7a5aa8', rf: '#b8322a', gs: '#8a96a3',
+  bd: '#a47a4a', ab: '#f29a3a', js: '#8bc34a', ci: '#2e5fa8', pc: '#ef7fb6', tg: '#2fb3b3', pl: '#8e5ad6',
+  ar: '#a2c23a', wn: '#d8dce6', aa: '#5ab8e8', ne: '#5a5a66', sc: '#a8b0b8', uw: '#6e5638' };
+const colour = (pid) => COLOURS[sb.countries?.[pid]] ?? '#f2b53a';
+
+const all = allShots(sb), states = statesOf(sb);
+const NOTABLE = new Set(['fire', 'capture', 'build', 'power', 'delete']);
+const chosen = sb.pick?.length ? all.filter((sh) => sb.pick.includes(sh.from))
+  : all.filter((sh) => NOTABLE.has(sb.steps[sh.to - 1]?.type)).slice(-3);
+const shots = chosen.length ? chosen : all.slice(-1);
+
+// A plain line from the record, for a shot without a caption.
+function plain(sh) {
+  const st = sb.steps[sh.to - 1], before = states[sh.to - 1];
+  const kind = (id) => before.units[id]?.kind ?? 'unit', owner = (id) => name(before.units[id]?.owner);
+  if (st.type === 'fire' && st.defender && st.attacker) {
+    const d = st.defender, hp0 = Math.ceil((before.units[d.unit_id]?.hp?.hi ?? 100) / 10);
+    return d.display_hp <= 0 ? `${owner(st.attacker.unit_id)}'s ${kind(st.attacker.unit_id)} destroys ${owner(d.unit_id)}'s ${kind(d.unit_id)}.`
+      : `${owner(st.attacker.unit_id)}'s ${kind(st.attacker.unit_id)} hits the ${kind(d.unit_id)}: ${hp0} to ${d.display_hp} HP.`;
+  }
+  if (st.type === 'capture') return st.done ? `${name(sb.player)} captures it.` : `${name(sb.player)} is capturing: ${st.capture} left.`;
+  if (st.type === 'power') return `${name(st.player)} fires ${st.name}.`;
+  if (st.type === 'build') return `${name(sb.player)} builds a ${st.unit.kind}.`;
+  return '';
+}
+const lineOf = (sh) => sb.captions?.[sh.to - 1] ?? plain(sh);
+const speakerOf = (sh) => (sb.captions?.[sh.to - 1] ? sb.speakers?.[sh.to - 1] ?? null : null);
+
+// Each caption stays up long enough to read (17 characters a second and a beat, 2 s at least):
+// a shot whose action is shorter holds on its end.
+const readDur = (line) => (line ? Math.max(2, line.length / 17 + 0.8) : 0);
+const plainTl = timeline(sb, shots);
+const lastShot = shots[shots.length - 1];
+function hold(sh) {
+  const segs = plainTl.segs.filter((g) => g.shot === sh);
+  const len = segs.length ? segs[segs.length - 1].t1 - segs[0].t0 : 0;
+  return Math.max(DUR.hold, DUR.hold + readDur(lineOf(sh)) - len) + (sh === lastShot ? 1.2 : 0);
+}
+
+// CO portraits: AWBW's (aw2/ for AW2's COs, ds/ for Dual Strike's), linked, never copied.
+const portraits = new Map();
+function portrait(co) {
+  if (q.get('portraits') === '0' || !co) return Promise.resolve(null);
+  if (portraits.has(co)) return portraits.get(co);
+  const file = String(co).toLowerCase().replace(/[^a-z]/g, '');
+  const p = new Promise((ok) => {
+    const next = (dirs) => { if (!dirs.length) return ok(null); const i = new Image(), src = `https://awbw.amarriner.com/terrain/co-portraits/${dirs[0]}/${file}.png`;
+      i.onload = () => ok(src); i.onerror = () => next(dirs.slice(1)); i.src = src; };
+    next(['aw2', 'ds']);
+  });
+  portraits.set(co, p);
+  return p;
+}
+await Promise.all(shots.map((sh) => portrait(speakerOf(sh))));
+// The player a CO's line belongs to: the acting one (a power's player), else whoever has that CO.
+function speakerPid(sh, co) {
+  const st = sb.steps[sh.to - 1], acting = st?.type === 'power' ? st.player : sb.player;
+  const coOf = (id) => sb.start.players?.find((p) => String(p.id) === String(id))?.co;
+  return !co || coOf(acting) === co ? acting : sb.start.players?.find((p) => p.co === co)?.id ?? acting;
+}
+
+const art = q.get('art') === 'awbw' ? awbwLook(sb, { animate: q.get('anim') !== '0', water, sides: q.get('face') === 'sides' }) : null;
+const rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, shots, camera: true, follow: true, zoom: 7, hold,
+  safe: () => ({ top: 0.14, bottom: 0.26 }),
+  onShot: (sh) => {
+    const text = lineOf(sh), co = speakerOf(sh), pid = speakerPid(sh, co);
+    $('cap').hidden = !text;
+    $('cap').style.setProperty('--army', colour(pid));
+    $('cap-text').textContent = text;
+    $('cap-who').textContent = co ?? '';
+    $('cap-who').hidden = !co;
+    const face = $('face');
+    face.hidden = true;
+    if (co) portrait(co).then((src) => { if (src && speakerOf(rp.lastShot ?? sh) === co) { face.src = src; face.alt = co; face.hidden = false; } });
+  } });
+await rp.board.measureArt?.(rp.states);
+$('tag-day').textContent = `Day ${sb.day}`;
+$('tag-who').textContent = name(sb.player);
+$('tag').style.setProperty('--army', colour(sb.player));
+document.title = `Day ${sb.day}: ${name(sb.player)}'s turn`;
+
+let stop = null, lastT = 0;
+const renderAt = (t) => { lastT = t; rp.renderAt(t); };
+function pause() { if (stop) { stop(); stop = null; } }
+function play(from = lastT >= rp.duration ? 0 : lastT) {
+  pause();
+  $('again').hidden = true;
+  const t0 = performance.now() - from * 1000;
+  let on = true;
+  stop = () => { on = false; };
+  const tick = (now) => {
+    if (!on) return;
+    const t = (now - t0) / 1000;
+    if (t >= rp.duration) {
+      renderAt(rp.duration); stop = null; $('again').hidden = false;
+      parent?.postMessage({ type: 'libaw:reel', state: 'end' }, '*');
+      return;
+    }
+    renderAt(t);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+$('again').onclick = () => play(0);
+renderAt(0);
+window.__reel = { play, pause, restart: () => play(0), get playing() { return !!stop; }, get duration() { return rp.duration; } };
+window.__replay = { get duration() { return rp.duration; }, renderAt, ready: true, get segments() { return rp.tl.segs; }, get steps() { return sb.steps; } };
+if (q.get('autoplay') && !CAPTURE) play(0);
+</script>
+</body>
+</html>

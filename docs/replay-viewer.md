@@ -177,6 +177,24 @@ The tool records any page that sets `window.__replay = {duration, renderAt(t), r
 built on `web/js/replay.js`, with its own overlays or a chosen set of shots, records the same
 way (see [Storyboards](storyboard.md#playing-part-of-a-turn)).
 
+## A turn reel
+
+`web/reel.html?sb=URL` plays a storyboard as a short highlight: the camera on each chosen shot and
+a caption strip under it, with the speaking CO's portrait. It reads three optional fields an
+editor (a person or a tool) puts on the storyboard:
+
+- `pick`: the shots to play, by their first step (`story.shots`' `from`), in order. Without it,
+  the turn's last three attacks, captures, builds or powers.
+- `captions`: `{"<shot's last step>": text}`. Without one, a plain line from the record.
+- `speakers`: `{"<shot's last step>": CO name}` for a line that CO says.
+
+Options: `&art=awbw`, `&anim=0`, `&water=URL`, `&face=sides` as above, `&autoplay=1`, `&fill=1`
+(fill the window's height, for a frame), `&portraits=0`. A page that hosts it in a frame can call
+`window.__reel.play()`, `pause()` and `restart()`, and hears `{type: 'libaw:reel', state: 'end'}`
+when it finishes. It records like any other page:
+
+    node web/capture.mjs 'http://127.0.0.1:8000/web/reel.html?sb=reel.json&art=awbw' out/reel --mp4
+
 ## See also
 
 - [Storyboards](storyboard.md): the format, and how a turn is cut into shots.
