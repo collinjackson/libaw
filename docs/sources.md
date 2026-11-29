@@ -70,3 +70,11 @@ Where libaw's rules and data come from, under what terms, and what each is used 
 Not used, by rule: `carsonhu/awbw-ai` (clean room, see
 [CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)) and `DefendPeace` (no
 license).
+- **[awbw-functional-tests](https://github.com/advancewarsbyweb/awbw-functional-tests)** (AWBW's
+  public Cypress suite, checked 2026-11-29).
+  - Terms: no licence. There's no LICENSE file, `package.json` has no `license` field, and GitHub
+    reports none, so only GitHub's terms apply: it can be viewed and forked, and contributions go
+    in by pull request. Nothing from it is copied into libaw.
+  - Used for: contributing tests of rules libaw found in the replays (transports, missile aim).
+    libaw computes their expected values on synthetic boards. Neither direction carries replay
+    data.
