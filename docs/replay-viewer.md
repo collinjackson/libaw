@@ -132,6 +132,9 @@ takes turn storyboards in order instead, and `sb=` a game storyboard too.
 
 The page keeps `turn`, `step`, `view` and `fog` in its address as you go, so a link points at
 the moment shown. `window.__game` exposes the place (`at`) and `go({turn, k})`.
+`__game.update(doc)` takes the game as it is now, for a page that follows a game still being
+played: a game storyboard (or its turns) whose last turn has grown or with new turns after it.
+The place shown stays (a turn that changed is reloaded, and play goes on), and the timeline grows.
 
 **Turns missing from a record:** a turn storyboard in a game storyboard can say `"gap": N`: N
 turns of the game came before it that the record doesn't have (a relay that was restarting, say).

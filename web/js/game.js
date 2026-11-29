@@ -28,6 +28,19 @@ export class Game {
     this._states = new Map();   // a few turns' states, most recent last
   }
 
+  /** A game still being played: its turns as they are now (the last one may have grown, and new
+   *  ones follow). Turns whose storyboard object changed are worked out again when visited. */
+  update(turns) {
+    const was = this.turns;
+    this.turns = turns;
+    this.shots = turns.map((sb, i) => (sb === was[i] ? this.shots[i] : shots(sb)));
+    this.offsets = [];
+    let n = 0;
+    for (const s of this.shots) { this.offsets.push(n); n += s.length + 1; }
+    this.total = n;
+    for (const t of [...this._states.keys()]) if (turns[t] !== was[t]) this._states.delete(t);
+  }
+
   /** How many actions turn t has (its places run 0..size). */
   size(t) { return this.shots[t].length; }
 

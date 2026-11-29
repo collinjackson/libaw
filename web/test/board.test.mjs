@@ -138,6 +138,19 @@ console.log('board ok');
   assert.deepEqual(game.fromQuery('2', '1'), { turn: 1, k: 1 });
   assert.deepEqual(game.prev(game.first()), game.first());
   assert.deepEqual(game.next(game.last()), game.last());
+  // A game still being played: the last turn grows, then a new turn follows; places before stay.
+  {
+    const live = new Game(turns.slice(0, 2).map((t, i) => (i === 1 ? { ...t, steps: t.steps.slice(0, 1) } : t)));
+    const s0 = live.states(0), total0 = live.total;
+    live.update([live.turns[0], turns[1]]);
+    assert.equal(live.size(1), game.size(1));
+    assert.equal(live.total, total0 + game.size(1) - 1);
+    assert.equal(live.states(0), s0, 'an unchanged turn keeps its states');
+    live.update(turns.slice(0, 3));
+    assert.equal(live.turns.length, 3);
+    assert.deepEqual(live.last(), { turn: 2, k: game.size(2) });
+    assert.equal(live.index({ turn: 2, k: 0 }), game.index({ turn: 2, k: 0 }));
+  }
   // The board at each place, drawn by a Replay that loads each turn as it gets there.
   const rp = new Replay(svg2, turns[0], { data: { tmap } });
   let shown = 0;

@@ -409,7 +409,8 @@ function hookTip() {
 }
 // A whole game: move between actions and turns, play it through, pick whose view.
 if (G) {
-  const game = G.game, N = game.turns.length;
+  const game = G.game;
+  let N = game.turns.length;
   const list = viewers(sb.start, sb.names ?? {}, sb.countries ?? {});
   G.viewer = pickViewer(list, q.get('view'));
   G.fog = q.get('fog') === '1';
@@ -593,6 +594,27 @@ if (G) {
       players: eco.map((p) => ({ id: p.id, name: p.name, co: p.co, team: p.team ?? null, colour: colour(p.id), now: p.id === sb.player,
         out: !!p.eliminated, funds: fogged(p) ? null : p.funds, income: fogged(p) ? null : p.income })),
     };
+  };
+  /** A game still being played (a page following it live): its turns as they are now, the
+   *  last one grown or new ones after it. The place stays; the turn on the board is reloaded if
+   *  it changed, and play goes on from where it was. */
+  G.update = async (doc) => {
+    const turns = turnsOf(doc);
+    if (!turns.length) return;
+    const shown = game.turns[G.at.turn], was = G.playing, t = G.mid?.t;
+    game.update(turns);
+    N = game.turns.length;
+    built = null;
+    if (game.turns[G.at.turn] !== shown) {
+      if (was) G.stop();
+      const my = ++seq;
+      await loadTurn(G.at.turn);
+      if (my !== seq) return;
+      G.at = game.clamp(G.at);
+      if (was) { G.mid = t != null ? { t } : null; G.play(); }
+      else if (G.mid && t != null) renderAt(t); else G.show();
+      G.ui();
+    } else G.ui();
   };
   G.viewers = list;
   /** The timeline's turns, for a page that draws its own: [{day, player, colour, size, gap}]. */
