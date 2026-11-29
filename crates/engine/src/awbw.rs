@@ -18,7 +18,8 @@ pub fn items(v: &Value) -> Vec<&Value> {
 }
 
 /// Whether a turn file comes from a fog-of-war game: its `fog_array` is a grid, written as a
-/// list or (PHP arrays again) as an object keyed "0", "1", ...; no fog writes "".
+/// list or (PHP arrays again) as an object keyed "0", "1", ...; no fog writes "". A record made
+/// from AWBW's replay zip (tools/awbw_zip.py) has no grid to give and writes {"recorded": false}.
 pub fn is_fog(turn: &Value) -> bool {
     let fa = &turn["gameState"]["fog_array"];
     fa.is_array() || fa.as_object().is_some_and(|m| !m.is_empty())
@@ -536,5 +537,6 @@ mod record_kind_tests {
         assert!(fog(json!({"0": [1, 0], "1": [0, 1]})));
         assert!(!fog(json!("")));
         assert!(!fog(json!({})));
+        assert!(fog(json!({"recorded": false})));
     }
 }

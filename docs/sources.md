@@ -78,3 +78,40 @@ license).
   - Used for: contributing tests of rules libaw found in the replays (transports, missile aim).
     libaw computes their expected values on synthetic boards. Neither direction carries replay
     data.
+- **[RISC Zero](https://github.com/risc0/risc0) 3.0.x** (zkVM for the proof-of-artifice prototype;
+  dependency tree walked 2026-11-29 with `cargo metadata` on `risc0-zkvm` 3.0.6 with `prove` plus
+  `risc0-groth16` with `prove`: 452 crates). Note that crates.io has yanked `risc0-zkvm` 3.0.6.
+  - Terms: the risc0 crates, zirgen and the `zkos-v1compat` kernel are Apache-2.0. Most of the
+    other 452 crates are MIT and/or Apache-2.0, and the rest are BSD, ISC, Zlib, Unicode-3.0 or
+    CDLA-Permissive-2.0. The exceptions:
+    - `malachite`, `malachite-base`, `malachite-nz`, `malachite-q`, `malachite-float` 0.4.22:
+      **LGPL-3.0-only**. Pulled in by `risc0-circuit-rv32im`'s `execute` feature (4.0.5 and 4.1.0)
+      for the executor's bigint precompile (`execute/bigint.rs`, `bibc.rs`). Every executor and
+      prover, `r0vm` included, links it. The verify-only build (`risc0-zkvm` without default
+      features) does not.
+    - `downloader` 0.2.8: **LGPL-3.0-or-later**, a build dependency of `risc0-circuit-recursion`
+      (it fetches the recursion `.zkr` files). Used at build time only, not linked.
+    - `option-ext` 0.2.0: MPL-2.0 (via `dirs-sys`, a build dependency of `risc0-build-kernel`).
+  - Groth16 wrap: RISC Zero's own `stark_verify.circom` is Apache-2.0 (no circomlib includes), as
+    are the `risc0/gnark` prover fork, `circom-witnesscalc` (MIT OR Apache-2.0) and arkworks. But
+    the circuit is compiled with circom (GPL-3.0), the prover image's witness generator is C++
+    emitted by circom (license unclear), the phase-2 ceremony ran on snarkjs (GPL-3.0), and no
+    terms are stated for the ceremony outputs (zkey and verifying key; phase 1 is Hermez
+    `powersOfTau28_hez_final_23`). On macOS, `risc0-groth16` proves only through an x86 Docker
+    image.
+  - Verdict: **not permissive all the way down.** The STARK prover and executor link LGPL-3.0
+    malachite. Groth16 depends on GPL-3.0 tools and on ceremony outputs with no stated terms. The
+    verify-only build (succinct receipts) is clean.
+  - Used for: nothing yet. Proving is stopped pending the owner's call.
+- **[awbw.mooo.com](https://awbw.mooo.com/)**, a third-party search index of AWBW games
+  (ratings, map, days, date), recommended by onetrickwolf. Each game's replay is at
+  `https://awbw.mooo.com/replay/<games_id>.zip`: the same two-file zip as AWBW's own download above
+  (checked 2026-11-29 on several games). The site names no operator, terms or rate limits.
+  - Terms: none stated; AWBW's data, private use only. Its copy of a game can stop before the end
+    (fetched while the game was still going), so only zips whose last turn has a GameOver count.
+  - Used for: `tools/awbw_zip.py` reads these zips as replay-API turn files (checked against the
+    API's own files for seven games: every action and storyboard the same, except that fog games'
+    zips also show the cargo the API hides). `tools/fetch_mirror.py` fetches a list of ids, one
+    every 5 s or slower, into the private corpus. Battle Lab's replay page fetches a game from it
+    once when someone loads it (and keeps the zip privately for the corpus); the map's terrain
+    comes from AWBW's `api/map/map_info.php`, once a map.

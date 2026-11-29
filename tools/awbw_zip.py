@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""AWBW replay zips (the game page's "Download Replay", also served by mirrors) as replay-API
+turn records, the `turn-NNN-*.json` files awbw_replay_export.py saves and libaw reads.
+
+A replay zip holds two gzipped text files:
+- `<games_id>`: one line per turn, the game as it stood at that turn's start: a PHP-serialized
+  `awbwGame` (players, buildings, units; no terrain, which comes from the map).
+- `a<games_id>`: one line per turn, `p:<pid>;d:<day>;a:<PHP array of JSON action strings>`.
+  Each action shows every view: `{"global": ...}`, or `{"<pid>": ...}` per player in fog.
+
+The turn records are what the replay API (api/game/load_replay.php) answers, as far as libaw
+reads them: each action as the acting player saw it (their view, else "global"), a composite
+action (a move and what the unit did) split into the Move and the act, the API's field names, and
+a gameState with terrain from the map (AWBW's map_info: "Terrain Map"[x][y]). Checked against the
+API's own files for seven games (docs/sources.md); a fog game's zip holds the whole truth, so its
+records also show the cargo the API hides.
+
+    tools/awbw_zip.py GAME.zip MAP.json OUT_DIR   # writes OUT_DIR/turn-*.json
+    tools/awbw_zip.py --info GAME.zip            # game id, map, players, finished or not
+
+Standard library only (the relay imports it too). No network.
+"""
+import gzip, io, json, re, sys, zipfile
+from pathlib import Path
+
+
+# -- PHP unserialize --------------------------------------------------------------------------
+class _P:
+    def __init__(self, b):
+        self.b, self.i = b, 0
+
+    def _until(self, ch):
+        j = self.b.index(ch, self.i)
+        s = self.b[self.i:j]
+        self.i = j + 1
+        return s
+
+    def val(self):
+        t = self.b[self.i:self.i + 1]
+        if t == b"N":
+            self.i += 2
+            return None
+        self.i += 2   # "x:"
+        if t == b"i":
+            return int(self._until(b";"))
+        if t == b"d":
+            v = float(self._until(b";"))
+            return int(v) if v.is_integer() else v
+        if t == b"b":
+            return self._until(b";") == b"1"
+        if t == b"s":
+            n = int(self._until(b":"))
+            s = self.b[self.i + 1:self.i + 1 + n]
+            self.i += n + 3   # quotes and ";"
+            return s.decode("utf-8", "replace")
+        if t == b"a":
+            n = int(self._until(b":"))
+            self.i += 1   # "{"
+            out = {}
+            for _ in range(n):
+                k = self.val()
+                out[k] = self.val()
+            self.i += 1   # "}"
+            return out
+        if t == b"O":
+            self._until(b":")            # class name length
+            self._until(b":")            # "name"
+            n = int(self._until(b":"))
+            self.i += 1
+            out = {}
+            for _ in range(n):
+                k = self.val()
+                out[re.sub(r"^\x00[^\x00]*\x00", "", str(k))] = self.val()
+            self.i += 1
+            return out
+        raise ValueError(f"PHP value {t!r} at {self.i}")
+
+
+def php(s):
+    """A PHP-serialized value as Python (arrays and objects as dicts)."""
+    b = s.encode() if isinstance(s, str) else s
+    return _P(b).val()
+
+
+def lst(v):
+    """A PHP array's values in key order (they come through as dicts)."""
+    if isinstance(v, dict):
+        return [v[k] for k in v]
+    return list(v or [])
+
+
+# -- Reading the zip --------------------------------------------------------------------------
+def _gunzip(b):
+    return gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b
+
+
+def read_zip(data):
+    """(game id, [snapshot dict per turn], [(pid, day, [action dict]) per turn])."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = z.namelist()
+    gname = next(n for n in names if re.fullmatch(r"\d+", n))
+    aname = "a" + gname
+    states = [php(l) for l in _gunzip(z.read(gname)).split(b"\n") if l.strip()]
+    turns = []
+    if aname in names:
+        for l in _gunzip(z.read(aname)).split(b"\n"):
+            if not l.strip():
+                continue
+            m = re.match(rb"p:(\d+);d:(\d+);a:", l)
+            arr = php(l[m.end():])
+            # [pid, day, [json, ...]]
+            acts = [json.loads(s) for s in lst(lst(arr)[2])]
+            turns.append((int(m.group(1)), int(m.group(2)), acts))
+    return int(gname), states, turns
+
+
+# -- Views ------------------------------------------------------------------------------------
+class Viewer:
+    """Whose view of an action the replay API shows: the acting player's. `keys` are the view
+    keys that name them (their player id; in a team game also their team letter)."""
+    def __init__(self, pid, team=None, fog=False):
+        self.keys = [str(pid)] + ([str(team)] if team and str(team) != str(pid) else [])
+        self.fog = fog
+
+
+def _viewkeys(v):
+    return v and all(k == "global" or re.fullmatch(r"\d{4,}|[A-Z]", str(k)) for k in v)
+
+
+def view(v, w=None):
+    """An action as the replay API shows it. A view dict ({"global": x, "<pid>": y, "A": z},
+    in any mix) is the viewer's own entry when it has one and the game hides things (fog), or the
+    key is a team letter, else its "global". A dict keyed by player id alone, outside fog, is
+    data (a Capt's incomes), and stays as it is."""
+    if isinstance(v, dict):
+        if w is not None and _viewkeys(v):
+            for k in w.keys:
+                if k in v:
+                    return view(v[k], w)
+        if "global" in v and _viewkeys(v):
+            return view(v["global"], w)
+        return {k: view(x, w) for k, x in v.items()}
+    if isinstance(v, list):
+        return [view(x, w) for x in v]
+    return v
+
+
+def _move(m, w):
+    m = view(m, w)
+    out = {"action": "Move"}
+    for k, x in m.items():
+        if k != "action":
+            out["path" if k == "paths" else k] = x
+    if out.get("discovered") == []:
+        out["discovered"] = None
+    return out
+
+
+# The replay API's names for an action's fields, where they differ from the zip's; None drops one.
+RENAME = {
+    "Load": {"loaded": "loadedId", "transport": "transportId"},
+    "Unload": {"unit": "unloadedUnit", "transportID": "transportId"},
+    "Capt": {"vision": None, "onElimination": None},
+    "Repair": {"unit": "unitId", "repaired": "repairedUnit"},
+    "Join": {"joinID": "joinId", "unit": "joinedUnit"},
+    "Power": {"playerID": "playerId", "playersCOP": "copValue", "weather": "weatherReplace"},
+    "Fire": {"combatInfoVision": None},
+    "Supply": {"supplied": "suppliedIds", "unit": None, "rows": None},
+    "Hide": {"unit": "unitId"},
+    "Delete": {"unitId": "deletedId"},
+    "AttackSeam": {"unit": None, "buildings_hit_points": "seamHp", "buildings_terrain_id": "seamTerrainId"},
+}
+
+
+def _combat(civ, w):
+    """The combatInfo the viewer saw ("?" for what they couldn't: a hidden Stealth's HP)."""
+    civ = civ or {}
+    for k in w.keys + ["global"]:
+        if k in civ:
+            return view((civ[k] or {}).get("combatInfo") or {}, w)
+    return view((next(iter(civ.values()), None) or {}).get("combatInfo") or {}, w)
+
+
+def api_actions(a, w):
+    """The replay-API actions of one zip action: a composite (a move, then what the unit did)
+    becomes the Move and then the act, each with its fields at the top."""
+    kind = a.get("action")
+    out = []
+    if kind == "Move":
+        return [_move(a, w)]
+    if isinstance(a.get("Move"), dict) and a["Move"]:
+        out.append(_move(a["Move"], w))
+    if kind == "End":
+        raw = a.get("updatedInfo") or {}
+        u = view(raw, w)
+        n = {"action": "NextTurn"}
+        for k, x in u.items():
+            if k in ("event", "nextTurnStart"):
+                continue
+            # The API leaves out a fog turn's empty repairs and supplies.
+            if k in ("repaired", "supplied") and not x and isinstance(raw.get(k), dict) and "global" not in raw[k]:
+                continue
+            n[k] = x
+        return out + [n]
+    if isinstance(a.get(kind), dict):
+        body, rest = a[kind], {k: x for k, x in a.items() if k not in ("action", "Move", kind)}
+    else:
+        body, rest = {k: x for k, x in a.items() if k != "Move"}, {}
+    ren = RENAME.get(kind, {})
+    n = {"action": kind}
+    if kind == "Fire":
+        n.update(_combat(body.get("combatInfoVision"), w))
+    if kind == "Capt" and body.get("income") is not None:
+        # A Capt's incomes are keyed by player (by team in a team game): data, not views; in fog
+        # by the players who see them, and the API shows the viewer's.
+        inc = body["income"]
+        n["newIncome"] = view(inc, w) if w.fog else inc
+    if kind == "AttackSeam":
+        ci = body.get("unit") or {}
+        n["attacker"] = view((ci.get(w.keys[0]) or ci.get("global") or next(iter(ci.values()), {}) or {}).get("combatInfo"), w)
+    for k, x in view({k: x for k, x in body.items() if not (kind == "Capt" and k == "income")}, w).items():
+        if k == "action":
+            continue
+        k2 = ren.get(k, k)
+        if k2 is not None:
+            n[k2] = x
+    if kind == "Fire":
+        n.setdefault("gainedFunds", None)
+    for k, x in view(rest, w).items():
+        if k == "GameOver" and isinstance(x, dict):
+            x = {"action": "GameOver", **x}
+        n[k] = x
+    return out + [n]
+
+
+# -- The turn record --------------------------------------------------------------------------
+COUNTRIES = {1: ("os", "Orange Star"), 2: ("bm", "Blue Moon"), 3: ("ge", "Green Earth"), 4: ("yc", "Yellow Comet"),
+             5: ("bh", "Black Hole"), 6: ("rf", "Red Fire"), 7: ("gs", "Grey Sky"), 8: ("bd", "Brown Desert"),
+             9: ("ab", "Amber Blossom"), 10: ("js", "Jade Sun"), 16: ("ci", "Cobalt Ice"), 17: ("pc", "Pink Cosmos"),
+             19: ("tg", "Teal Galaxy"), 20: ("pl", "Purple Lightning"), 21: ("ar", "Acid Rain"), 22: ("wn", "White Nova"),
+             23: ("aa", "Azure Asteroid"), 24: ("ne", "Noir Eclipse"), 25: ("sc", "Silver Claw"), 26: ("uw", "Umber Wilds")}
+
+_TABLES = {}
+PRIVATE = {"password", "email", "uniq_id", "signature", "emailpress", "last_read", "last_read_broadcasts"}
+INCOME = {"City", "Base", "Airport", "Port", "HQ"}
+
+
+def _table(name):
+    """libaw's data/<name>.json (next to tools/, or vendored beside it)."""
+    if name not in _TABLES:
+        here = Path(__file__).resolve().parent
+        _TABLES[name] = {}
+        for p in (here.parent / "data" / f"{name}.json", here / f"{name}.json"):
+            if p.exists():
+                _TABLES[name] = json.loads(p.read_text())
+                break
+    return _TABLES[name]
+
+
+def co_names():
+    """{AWBW co_id: name}, from libaw's data/cos.json."""
+    return {int(c["id"]): n for n, c in _table("cos").items() if isinstance(c, dict) and c.get("id") is not None}
+
+
+def building_owner(terrain_id, players):
+    """The player owning a building, by its terrain (an "Orange Star City" is Orange Star's):
+    the zip's buildings carry no owner of their own."""
+    t = _table("terrain").get(str(terrain_id)) or {}
+    name = t.get("name") or ""
+    for p in players:
+        country = COUNTRIES.get(p.get("countries_id"), ("", ""))[1]
+        if country and name.startswith(country + " "):
+            return p["id"]
+    return None
+
+
+def terrain_grid(mp):
+    """The map's terrain as [x][y] ids, from AWBW's map_info JSON ("Terrain Map")."""
+    return mp["Terrain Map"]
+
+
+def _unit(u, cc):
+    o = {f"units_{k}": v for k, v in u.items() if k not in ("players_id",)}
+    o["units_id"] = u.get("id")
+    o["units_players_id"] = u.get("players_id")
+    o["countries_code"] = cc
+    return o
+
+
+def viewer_of(state, pid):
+    team = None
+    for p in lst(state.get("players")):
+        if p.get("id") == pid and state.get("team") == "Y":
+            team = p.get("team")
+    return Viewer(pid, team, state.get("fog") == "Y")
+
+
+def turn_record(state, actions, day, grid, names=None, current_pid=None):
+    """One replay-API turn record from a turn's start snapshot and its actions."""
+    current_pid = current_pid or state.get("turn")
+    names = names or {}
+    cos = co_names()
+    players = lst(state.get("players"))
+    cc = {p["id"]: COUNTRIES.get(p.get("countries_id"), ("", ""))[0] for p in players}
+    gplayers = {}
+    blds = lst(state.get("buildings"))
+    for p in players:
+        pid = p["id"]
+        country = COUNTRIES.get(p.get("countries_id"), ("", ""))
+        props = [b for b in blds if building_owner(b.get("terrain_id"), players) == pid]
+        paying = sum(1 for b in props if (_table("terrain").get(str(b.get("terrain_id"))) or {}).get("building") in INCOME)
+        co = next((c for c in _table("cos").values() if isinstance(c, dict) and c.get("id") == p.get("co_id")), {})
+        bonus = (co.get("d2d") or {}).get("PropertyFundIncrease") or 0
+        gplayers[str(pid)] = {
+            "users_username": names.get(pid) or names.get(str(pid)) or names.get(p.get("users_id")) or names.get(str(p.get("users_id"))),
+            "users_id": p.get("users_id"), "players_id": pid, "players_team": str(p.get("team") or pid),
+            "players_countries_id": p.get("countries_id"), "players_eliminated": p.get("eliminated"),
+            "players_co_id": p.get("co_id"), "co_name": cos.get(p.get("co_id")),
+            "players_co_power": p.get("co_power"), "players_co_power_on": p.get("co_power_on"),
+            "players_co_max_power": p.get("co_max_power"), "players_co_max_spower": p.get("co_max_spower"),
+            "co_max_power": p.get("co_max_power"), "co_max_spower": p.get("co_max_spower"),
+            "players_funds": p.get("funds"), "countries_code": country[0], "countries_name": country[1],
+            "players_order": p.get("order"), "players_income": paying * ((state.get("funds") or 1000) + bonus), "players_turn_clock": p.get("turn_clock"),
+            "players_turn_start": p.get("turn_start"), "numProperties": len(props),
+            "tags_co_id": p.get("tags_co_id"), "tags_co_power": p.get("tags_co_power"),
+            "tags_co_max_power": p.get("tags_co_max_power"), "tags_co_max_spower": p.get("tags_co_max_spower"),
+        }
+        if p.get("tags_co_id"):
+            gplayers[str(pid)]["tags_co_name"] = cos.get(p.get("tags_co_id"))
+    terrain = {}
+    # Buildings' tiles are left out of the terrain, as the replay API leaves them: they are in
+    # `buildings`, with their terrain as it is now (a captured city is its new owner's).
+    at = {(b.get("x"), b.get("y")) for b in blds}
+    for x, col in enumerate(grid):
+        terrain[str(x)] = {str(y): {"tiles_x": x, "tiles_y": y, "terrain_id": t} for y, t in enumerate(col) if (x, y) not in at}
+    buildings = {}
+    for b in blds:
+        x, y = b.get("x"), b.get("y")
+        owner = building_owner(b.get("terrain_id"), players)
+        buildings.setdefault(str(x), {})[str(y)] = {
+            "buildings_id": b.get("id"), "buildings_games_id": b.get("games_id"),
+            "buildings_players_id": owner if owner is not None else "",
+            "buildings_capture": b.get("capture"), "buildings_last_capture": b.get("last_capture"),
+            "buildings_x": x, "buildings_y": y, "terrain_id": b.get("terrain_id"),
+            "countries_code": cc.get(owner),
+        }
+    units = {}
+    for u in lst(state.get("units")):
+        units[str(u.get("id"))] = _unit(u, cc.get(u.get("players_id"), ""))
+    fog = state.get("fog") == "Y"
+    current = state.get("turn")
+    top = [{k: v for k, v in p.items() if k not in PRIVATE} for p in players]
+    return {
+        "actions": [x for a in actions for x in api_actions(a, viewer_of(state, current_pid))],
+        "day": day,
+        "gameState": {
+            # A fog game: the zip keeps no player's fog grid, so the record has none to check
+            # vision against ({"recorded": false}; libaw's checker skips it).
+            "fog_array": {"recorded": False} if fog else "",
+            "players": gplayers, "buildings": buildings, "terrain": terrain, "units": units,
+            "currentTurnPId": current,
+            "gameWeather": {"code": state.get("weather_code") or "C"},
+        },
+        "players": top,
+        "source": "awbw-zip",
+    }
+
+
+def game_info(state, last_actions=None):
+    """What a page needs to name the game: from the first snapshot (and the last turn's actions,
+    for the result)."""
+    over = game_over([(0, 0, last_actions)]) if last_actions else None
+    cos = co_names()
+    return {
+        "id": state.get("id"), "name": state.get("name"), "maps_id": state.get("maps_id"),
+        "fog": state.get("fog") == "Y", "team": state.get("team") == "Y",
+        "start_date": state.get("start_date"), "end_date": state.get("end_date"),
+        "players": [{"id": p["id"], "users_id": p.get("users_id"), "co": cos.get(p.get("co_id")),
+                     "tag_co": cos.get(p.get("tags_co_id")) if p.get("tags_co_id") else None,
+                     "country": COUNTRIES.get(p.get("countries_id"), ("", ""))[0], "team": p.get("team"),
+                     "order": p.get("order")} for p in lst(state.get("players"))],
+        "game_over": over,
+    }
+
+
+def game_over(turns):
+    """The GameOver of the record's last turn ({winners, losers, day, message, ...}), or None
+    while the game is still going."""
+    def find(v):
+        if isinstance(v, dict):
+            if isinstance(v.get("GameOver"), dict):
+                return view(v["GameOver"])
+            for x in v.values():
+                r = find(x)
+                if r:
+                    return r
+        elif isinstance(v, list):
+            for x in v:
+                r = find(x)
+                if r:
+                    return r
+        return None
+    return find(turns[-1][2]) if turns else None
+
+
+def finished(turns):
+    """Whether the record ends the game (its last turn carries a GameOver)."""
+    return game_over(turns) is not None
+
+
+def records(data, grid, names=None):
+    """The zip's turn records, in order: [(file name, record)]."""
+    gid, states, turns = read_zip(data)
+    # A game in progress has one more snapshot (the turn being played) than turns of actions.
+    if len(states) not in (len(turns), len(turns) + 1):
+        raise ValueError(f"{len(states)} snapshots but {len(turns)} turns of actions")
+    out = []
+    for i, (st, (pid, day, acts)) in enumerate(zip(states, turns)):
+        rec = turn_record(st, acts, day, grid, names, pid)
+        out.append((f"turn-{i:03d}-D{day}-pid{pid}.json", rec))
+    return out
+
+
+def main(argv):
+    if argv[:1] == ["--info"]:
+        gid, states, turns = read_zip(Path(argv[1]).read_bytes())
+        info = game_info(states[0], turns[-1][2] if turns else None)
+        info["turns"] = len(turns)
+        info["finished"] = finished(turns)
+        print(json.dumps(info, indent=1))
+        return 0
+    if len(argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    data = Path(argv[0]).read_bytes()
+    grid = terrain_grid(json.loads(Path(argv[1]).read_text()))
+    out = Path(argv[2])
+    out.mkdir(parents=True, exist_ok=True)
+    for name, rec in records(data, grid):
+        (out / name).write_text(json.dumps(rec))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

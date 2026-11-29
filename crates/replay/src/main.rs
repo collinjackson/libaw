@@ -1410,6 +1410,8 @@ fn grid_at(fa: &Value, x: usize, y: usize) -> u64 {
 fn check_vision(s: &State, v: &Value, r: &mut Report, c: &Ctx) {
     let fa = &v["gameState"]["fog_array"];
     if !fa.is_array() && !fa.is_object() { return; }
+    // A fog game whose record keeps no grid (one read from AWBW's replay zip: tools/awbw_zip.py).
+    if fa["recorded"] == Value::Bool(false) { return; }
     let ours = libaw::fog::vision(s, s.current);
     let w = s.width as usize;
     let (mut extra, mut missing, mut count_off) = (vec![], vec![], 0u64);
