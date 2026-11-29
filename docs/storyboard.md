@@ -29,7 +29,7 @@ Steps, in order:
 | `fire` | `attacker`, `defender`: each `{unit_id, at, hp, display_hp}` after the attack, or null when fog hides it. When the record hides the HP ("?": Sonja's units, seen by her opponents), `display_hp` is null and `hp` is `{lo: 1, hi: 100}`: the unit lives on with unknown HP, and viewers show "?" |
 | `capture` | `at`, `capture` (points left), `done`, `new_owner` |
 | `build` | `unit` (a full unit) |
-| `power` | `player`, `co`, `name`, `super` |
+| `power` | `player`, `co`, `name`, `super`, `weather` ("C", "R" or "S": the weather it set, for Olaf's and Drake's powers; it lasts until that player's next turn) |
 | `join` | `from`, `into`, `unit` (the joined unit) |
 | `load` | `unit_id` (the unit loaded), `transport_id` |
 | `unload` | `transport_id`, `unit_id` (the cargo), `to` (where it lands) |

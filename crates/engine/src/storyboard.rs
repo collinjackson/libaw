@@ -77,8 +77,15 @@ fn steps_of(a: &Value, out: &mut Vec<Value>) {
             let u = unit_from(&body["newUnit"]);
             out.push(json!({"type": "build", "unit": u}));
         }
-        "Power" => out.push(json!({"type": "power", "player": num(&body["playerId"]), "co": body["coName"],
-                                   "name": body["powerName"], "super": body["coPower"].as_str() == Some("S")})),
+        "Power" => {
+            let mut p = json!({"type": "power", "player": num(&body["playerId"]), "co": body["coName"],
+                               "name": body["powerName"], "super": body["coPower"].as_str() == Some("S")});
+            // The weather the power set (Olaf's snow, Drake's rain): "C", "R" or "S".
+            if let Some(w) = body["weatherReplace"]["weatherCode"].as_str().filter(|w| !w.is_empty()) {
+                p["weather"] = json!(&w[..1]);
+            }
+            out.push(p);
+        }
         "Join" => {
             let u = unit_from(&body["joinedUnit"]);
             out.push(json!({"type": "join", "from": num(&body["joinId"]), "into": u.id, "unit": u}));
@@ -138,6 +145,11 @@ pub fn game_of(turns: Vec<Value>) -> Value {
     json!({"format": GAME_FORMAT, "version": VERSION, "turns": turns})
 }
 
+/// The weather a power of the current player's CO sets, if any.
+fn power_weather_of(s: &State, kind: crate::data::Power) -> Option<char> {
+    s.player(s.current).and_then(|p| crate::co::instant(p.co, kind)).and_then(|e| e.weather)
+}
+
 /// The steps of one engine action, from the state before it and after it: a game the engine
 /// itself referees (bot exhibitions, self-play) gets the same storyboards as an AWBW record.
 /// Results (damage, captures) are read from `after`, so they are what happened, luck included.
@@ -155,8 +167,12 @@ pub fn steps_of_action(before: &State, a: &crate::actions::Action, after: &State
         Action::Power { kind } => {
             let co = before.player(before.current).map(|p| p.co.name()).unwrap_or("");
             let sup = *kind == crate::data::Power::Scop;
-            out.push(json!({"type": "power", "player": before.current, "co": co,
-                            "name": if sup { "Super CO Power" } else { "CO Power" }, "super": sup}));
+            let mut p = json!({"type": "power", "player": before.current, "co": co,
+                               "name": if sup { "Super CO Power" } else { "CO Power" }, "super": sup});
+            if power_weather_of(before, *kind).is_some() {
+                p["weather"] = json!(after.weather.to_string());
+            }
+            out.push(p);
         }
         Action::Build { at, .. } => {
             if let Some(u) = after.units.values().find(|u| (u.x, u.y) == *at && !before.units.contains_key(&u.id)) {

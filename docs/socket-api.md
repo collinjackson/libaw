@@ -59,7 +59,7 @@ seat with `format: "awbw"` and forwards each `turn` to the bot's `POST /act`.
 |---|---|---|
 | `hello` | `name`? | `welcome` {`protocol`: 1, `server`, `version`} |
 | `list` | | `games` {`games`: [summary]} |
-| `create` | `turn` (AWBW turn file) or `state` (libaw state); `seed`?, `max_days`?, `fog`?, `powers`?, `banned`? [unit names], `name`? (game id) | `created` {`game`, `players`, `awbw_format`, `spectator_key`, `seed` (only if you chose it)} |
+| `create` | `turn` (AWBW turn file) or `state` (libaw state); `seed`?, `max_days`?, `fog`?, `powers`?, `banned`? [unit names], `weather`? (the game's setting: `clear`, `rain`, `snow` or `random`; Random draws each day's weather from the game's seed, see `rules::base_weather`), `name`? (game id) | `created` {`game`, `players`, `awbw_format`, `spectator_key`, `seed` (only if you chose it)} |
 | `join` | `game`; `player` (id) or `seat` (index), else the first free seat; `token`? (to take a seat back); `format`?; `legal`? (`"summary"`: short `turn` messages, see below) | `joined` {`game`, `player`, `seat`, `token`, `format`, `info`}, then `state`, then `turn` if it's this player's |
 | `spectate` | `game`, `key` (the game's `spectator_key`, while it runs), `format`? | `joined` {`spectator`: true, `info`}, then `state` |
 | `state` | `game` | `state` |

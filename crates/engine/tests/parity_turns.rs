@@ -87,6 +87,80 @@ fn a_later_weather_power_takes_over_the_timer() {
 }
 
 #[test]
+fn a_snow_game_keeps_snowing_after_an_olaf_power_ends() {
+    use libaw::WeatherSetting;
+    let mut s = state();
+    let me = s.current;
+    let players = s.players.iter().filter(|p| !p.eliminated).count();
+    libaw::rules::set_weather_setting(&mut s, WeatherSetting::Snow, 0);
+    assert_eq!(s.weather, 'S', "a snow game starts snowing");
+    // Drake's rain in a snow game gives way to snow, not clear.
+    cast(&mut s, "Drake", "S");
+    assert_eq!(s.weather, 'R');
+    for _ in 1..players {
+        sim::end_turn(&mut s).unwrap();
+    }
+    sim::end_turn(&mut s).unwrap();
+    assert_eq!((s.current, s.weather), (me, 'S'));
+    cast(&mut s, "Olaf", "Y");
+    for _ in 0..players {
+        sim::end_turn(&mut s).unwrap();
+    }
+    assert_eq!((s.current, s.weather), (me, 'S'), "Olaf's snow ends in the game's own snow");
+    // And a rain game goes back to rain.
+    let mut s = state();
+    libaw::rules::set_weather_setting(&mut s, WeatherSetting::Rain, 0);
+    cast(&mut s, "Olaf", "Y");
+    assert_eq!(s.weather, 'S');
+    for _ in 0..players {
+        sim::end_turn(&mut s).unwrap();
+    }
+    assert_eq!(s.weather, 'R');
+}
+
+#[test]
+fn the_games_weather_sets_movement_costs() {
+    use libaw::WeatherSetting;
+    let mut s = state();
+    let mut u = with_co(&mut s, "Andy", "N");
+    let plain = terrain_named("Plain");
+    let costs = |s: &State, u: &Unit, kind: &str| {
+        let mut v = u.clone();
+        v.kind = kind.into();
+        libaw::rules::step_cost(s, &v, plain)
+    };
+    u.kind = "Infantry".into();
+    for (w, inf, tank) in [(WeatherSetting::Clear, 1, 1), (WeatherSetting::Rain, 1, 2), (WeatherSetting::Snow, 2, 2)] {
+        libaw::rules::set_weather_setting(&mut s, w, 0);
+        assert_eq!((costs(&s, &u, "Infantry"), costs(&s, &u, "Tank")), (Some(inf), Some(tank)), "{w:?}");
+        // It stays through the turns, not only at the start.
+        sim::end_turn(&mut s).unwrap();
+        sim::end_turn(&mut s).unwrap();
+        assert_eq!(s.weather, libaw::rules::base_weather(&s, s.day), "{w:?} after two turns");
+    }
+}
+
+#[test]
+fn random_weather_is_drawn_per_day_from_the_seed() {
+    use libaw::WeatherSetting;
+    let mut s = state();
+    libaw::rules::set_weather_setting(&mut s, WeatherSetting::Random, 7);
+    let days: Vec<char> = (1..=60).map(|d| libaw::rules::base_weather(&s, d)).collect();
+    for w in ['C', 'R', 'S'] {
+        assert!(days.contains(&w), "{w} in 60 days: {days:?}");
+    }
+    // The same on every player's turn of a day, and the seed is not in players' views.
+    let players = s.players.iter().filter(|p| !p.eliminated).count();
+    for _ in 0..players * 6 {
+        sim::end_turn(&mut s).unwrap();
+        assert_eq!(s.weather, libaw::rules::base_weather(&s, s.day), "day {}", s.day);
+    }
+    assert_eq!(fog::player_view(&s, s.current).weather_seed, 0);
+    let other = { let mut t = s.clone(); t.weather_seed = 8; (1..=60).map(|d| libaw::rules::base_weather(&t, d)).collect::<Vec<_>>() };
+    assert_ne!(days, other, "another seed, other weather");
+}
+
+#[test]
 fn transports_of_sami_and_sensei_move_one_further_and_no_more() {
     let mut s = state();
     for (co, power, want) in [("Andy", "N", 6), ("Sami", "N", 7), ("Sami", "Y", 7), ("Sami", "S", 7), ("Sensei", "N", 7)] {

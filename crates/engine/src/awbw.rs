@@ -174,6 +174,8 @@ pub fn state_from(turn: &Value) -> State {
         day: num(&turn["day"]) as u32,
         funds_per_property: 1000,
         move_override: BTreeMap::new(),
+        weather_setting: crate::state::WeatherSetting::Clear,
+        weather_seed: 0,
         weather: gs["gameWeather"]["code"].as_str().and_then(|c| c.chars().next()).unwrap_or('C'),
     };
     // Funds per property: the current player's income over its income properties.

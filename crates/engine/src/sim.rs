@@ -34,15 +34,20 @@ pub fn remove_unit(s: &mut State, id: UnitId) {
 /// Start of `next`'s turn: their power ends, then income, repairs/resupply on owned
 /// properties, fuel burn.
 pub fn start_turn(s: &mut State, next: PlayerId, day: u32) {
+    let new_day = day != s.day;
     s.current = next;
     s.day = day;
     // A power lasts until its owner's next turn, and so does weather it set (Olaf's snow,
     // Drake's rain), unless another player's active power has since set the same weather.
-    // It gives way to clear weather: the records don't carry a game's own weather setting.
+    // It gives way to the game's own weather (its setting; Clear for a state read from a
+    // record, which doesn't carry the setting). Random weather changes with each new day,
+    // except while a power holds the weather.
     let sets = |co: crate::data::Co, power: crate::data::Power| if power == crate::data::Power::None { None } else { co::instant(co, power).and_then(|e| e.weather) };
     let mine = s.player(next).and_then(|p| sets(p.co,p.power));
     if mine == Some(s.weather) && !s.players.iter().any(|p| p.id != next && sets(p.co,p.power) == Some(s.weather)) {
-        s.weather = 'C';
+        s.weather = base_weather(s, day);
+    } else if new_day && s.weather_setting == WeatherSetting::Random && !s.players.iter().any(|p| sets(p.co,p.power) == Some(s.weather)) {
+        s.weather = base_weather(s, day);
     }
     if let Some(p) = s.player_mut(next) {
         p.power = "N".into();

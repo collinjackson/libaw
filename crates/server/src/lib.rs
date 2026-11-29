@@ -444,6 +444,14 @@ impl Hub {
             getrandom::fill(&mut b).expect("OS random source");
             u64::from_le_bytes(b)
         });
+        // The game's weather setting ("clear", "rain", "snow", "random"); Random draws each
+        // day from the luck seed (hashed: the weather seed alone can't give the luck away).
+        if let Some(w) = msg["weather"].as_str() {
+            match libaw::WeatherSetting::from_name(w) {
+                Some(ws) => libaw::rules::set_weather_setting(&mut s, ws, seed.rotate_left(29) ^ 0x5745_4154_4845_5221),
+                None => return vec![err(conn, msg, format!("weather: {w}? (clear, rain, snow or random)"))],
+            }
+        }
         self.next_game += 1;
         let id = msg["name"].as_str().filter(|n| !n.is_empty() && !self.games.contains_key(*n))
             .map(String::from).unwrap_or_else(|| format!("g{}", self.next_game));

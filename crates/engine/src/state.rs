@@ -116,6 +116,15 @@ pub struct State {
     pub funds_per_property: i64,
     /// Weather for this turn: 'C' clear, 'R' rain, 'S' snow.
     pub weather: char,
+    /// The game's weather setting (AWBW's "Weather" option): what each day's weather is when no
+    /// CO power has set it, and what power weather gives way to. The records don't carry it, so
+    /// a state read from one is Clear and the replay checker takes the weather from the record.
+    /// `rules::set_weather_setting` sets it and today's weather with it.
+    #[serde(default)]
+    pub weather_setting: WeatherSetting,
+    /// Seed for Random weather (`rules::base_weather`). Hidden from players' views, like luck.
+    #[serde(default)]
+    pub weather_seed: u64,
     /// Movement points set by a CO power this turn (AWBW records them on the Power action).
     pub move_override: BTreeMap<UnitId, u32>,
     /// Whether players may activate CO powers. Off by default ("No CO" play: Carson's bots
@@ -160,6 +169,31 @@ pub struct State {
     /// use `rules::league_capture_limit`. The records don't carry the setting.
     #[serde(default)]
     pub capture_limit: Option<u32>,
+}
+
+/// A game's weather setting, as AWBW's game options name them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeatherSetting {
+    #[default]
+    Clear,
+    Rain,
+    Snow,
+    /// A new weather each day (`rules::base_weather`).
+    Random,
+}
+
+impl WeatherSetting {
+    /// "clear", "rain", "snow", "random" (any case), or AWBW's codes "C", "R", "S".
+    pub fn from_name(n: &str) -> Option<Self> {
+        match n.to_ascii_lowercase().as_str() {
+            "clear" | "c" => Some(Self::Clear),
+            "rain" | "r" => Some(Self::Rain),
+            "snow" | "s" => Some(Self::Snow),
+            "random" => Some(Self::Random),
+            _ => None,
+        }
+    }
 }
 
 pub fn default_unit_limit() -> Option<u32> {

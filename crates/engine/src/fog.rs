@@ -129,6 +129,7 @@ pub fn trap(s: &State, u: &Unit, path: &[(u16, u16)]) -> Option<usize> {
 /// gone too (`concealed`), and an enemy Sonja's units don't show their HP. Bots plan on this.
 pub fn player_view(s: &State, pid: PlayerId) -> State {
     let mut v = s.clone();
+    v.weather_seed = 0; // tomorrow's Random weather is the server's to draw
     // An enemy Sonja's units show "?" for HP: anything from 0.1 to 10.
     let sonja: Vec<PlayerId> = s.players.iter().filter(|p| p.co == "Sonja" && !s.allied(p.id, pid)).map(|p| p.id).collect();
     for u in v.units.values_mut().filter(|u| sonja.contains(&u.owner)) {

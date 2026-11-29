@@ -209,6 +209,12 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
     if let Ok(v) = std::env::var("MATCH_UNIT_LIMIT") {
         s.unit_limit = if v == "league" { Some(libaw::rules::LEAGUE_UNIT_LIMIT) } else { v.parse().ok() };
     }
+    // MATCH_WEATHER: the game's weather setting (clear, rain, snow, random; Random draws each
+    // day from the game's seed). Default: the map's start, clear.
+    if let Ok(v) = std::env::var("MATCH_WEATHER") {
+        let w = libaw::WeatherSetting::from_name(v.trim()).unwrap_or_else(|| panic!("MATCH_WEATHER: {v}?"));
+        libaw::rules::set_weather_setting(&mut s, w, seed ^ 0x5745_4154_4845_5221);
+    }
     for u in s.units.values_mut() {
         u.hp = Hp::exact(u.hp.hi);
     }

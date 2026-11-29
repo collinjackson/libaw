@@ -25,6 +25,44 @@ pub fn felt_weather(weather: char, co: impl crate::data::AsCo) -> char {
     }
 }
 
+/// The weather `day` has by the game's setting, when no CO power has set it. Random is libaw's
+/// own: AWBW's guide says only that random weather "alternates wildly between clear, snowy, and
+/// rainy weather" and documents no odds, so each day is drawn from `weather_seed` and the day
+/// (clear 60%, rain 20%, snow 20%), the same for every player that day and the same in every
+/// replay of the game.
+pub fn base_weather(s: &State, day: u32) -> char {
+    use crate::state::WeatherSetting as W;
+    match s.weather_setting {
+        W::Clear => 'C',
+        W::Rain => 'R',
+        W::Snow => 'S',
+        W::Random => {
+            // splitmix64 of (seed, day)
+            let mut z = s.weather_seed ^ (day as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            match z % 10 {
+                0 | 1 => 'R',
+                2 | 3 => 'S',
+                _ => 'C',
+            }
+        }
+    }
+}
+
+/// Set a game's weather setting, and today's weather with it (a new game starts in its
+/// setting's weather; the weather of a power in play is kept until the power ends).
+pub fn set_weather_setting(s: &mut State, setting: crate::state::WeatherSetting, seed: u64) {
+    s.weather_setting = setting;
+    s.weather_seed = seed;
+    let held = s.players.iter().any(|p| p.power != crate::data::Power::None
+        && crate::co::instant(p.co, p.power).and_then(|e| e.weather) == Some(s.weather));
+    if !held {
+        s.weather = base_weather(s, s.day);
+    }
+}
+
 /// Movement cost in weather, from AWBW's terrain chart (terrain.php). Impassable stays
 /// impassable; only listed cells change.
 pub fn move_cost_in(terrain: u16, move_type: M, weather: char) -> Option<u8> {

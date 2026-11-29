@@ -40,7 +40,8 @@ pub fn start(turn_file: &str) -> String {
     done(&s, json!({"header": log_header(&s, "")}))
 }
 
-/// A new game with chosen COs: `opts` is {"cos": [first player's, second's], "powers": bool}.
+/// A new game with chosen COs: `opts` is {"cos": [first player's, second's], "powers": bool,
+/// "weather"?: "clear" | "rain" | "snow" | "random"}.
 /// "No CO" (or an unknown name) plays without a CO; powers need `powers` and a CO.
 #[wasm_bindgen]
 pub fn start_with(turn_file: &str, opts: &str) -> String {
@@ -61,6 +62,10 @@ pub fn start_with(turn_file: &str, opts: &str) -> String {
         }
     }
     s.powers = o["powers"].as_bool().unwrap_or(true);
+    // "weather": the game's setting ("clear", "rain", "snow", "random"); "weather_seed" for Random.
+    if let Some(w) = o["weather"].as_str().and_then(libaw::WeatherSetting::from_name) {
+        libaw::rules::set_weather_setting(&mut s, w, o["weather_seed"].as_u64().unwrap_or(0));
+    }
     done(&s, json!({"header": log_header(&s, "")}))
 }
 
