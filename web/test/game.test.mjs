@@ -43,6 +43,15 @@ assert.deepEqual(viewers(duel, {}).map((v) => v.id), ['all', '1', '2']);
   assert.deepEqual(eco.map((p) => [p.id, p.name, p.funds, p.income]), [[1, 'one', 3400, 2000], [2, 'Player 2', 5000, 0]]);
 }
 
+// One player on two seats (game 1548776 has two such): each seat's chip says which by CO and army.
+{
+  const start = { width: 1, height: 1, terrain: [1], buildings: [], players: [{ id: 1, co: 'Eagle', team: 'B' }, { id: 2, co: 'Max', team: 'A' }, { id: 3, co: 'Eagle', team: 'B' }] };
+  const turn = { player: 2, names: { 1: 'ridi', 2: 'max', 3: 'ridi' }, countries: { 1: 'ge', 3: 'bh' }, start, steps: [] };
+  const eco = economy(turn, [], start, { units: {}, cos: {}, tmap: {} });
+  assert.deepEqual(eco.map((p) => p.name), ['ridi (Eagle, GE)', 'max', 'ridi (Eagle, BH)']);
+  assert.equal(new Set(eco.map((p) => p.name)).size, 3);
+}
+
 assert.deepEqual([...visibleSet([0, 1, 2, 0], 2)], ['1,0', '0,1']);
 
 // A player's view by the engine: an enemy's hidden Stealth out of sight is gone, an enemy

@@ -87,15 +87,24 @@ export function economy(sb, steps, state, { units, cos, tmap }) {
     const kind = tmap[b.terrain]?.building ?? tmap[state.terrain[y * state.width + x]]?.building;
     if (b.owner != null && INCOME.has(kind)) props.set(b.owner, (props.get(b.owner) ?? 0) + 1);
   }
-  const per = sb.start.funds_per_property ?? 1000;
+  const per = sb.start.funds_per_property ?? 1000, label = seatNames(sb.start, sb.names ?? {}, sb.countries ?? {});
   return sb.start.players.map((p) => {
     const d2d = cos?.[p.co]?.d2d ?? {};
     let funds = p.funds ?? 0;
     if (p.id === sb.player)
       for (const st of steps) if (st.type === 'build') funds -= (units[st.unit.kind]?.cost ?? 0) * (d2d.UnitPriceMultiplier ?? 1);
     const income = p.eliminated ? 0 : (props.get(p.id) ?? 0) * (per + (d2d.PropertyFundIncrease ?? 0));
-    return { id: p.id, name: sb.names?.[p.id] ?? `Player ${p.id}`, team: p.team, co: p.co, funds: Math.round(funds), income, eliminated: !!p.eliminated };
+    return { id: p.id, name: label[p.id], team: p.team, co: p.co, funds: Math.round(funds), income, eliminated: !!p.eliminated };
   });
+}
+
+/** Each seat's name: the player's, and where one player holds two seats (AWBW allows it), their
+ *  CO and army too, so the two can be told apart. {id: label}. */
+export function seatNames(start, names = {}, countries = {}) {
+  const name = (p) => names[p.id] ?? `Player ${p.id}`;
+  const twice = (p) => start.players.filter((o) => name(o) === name(p)).length > 1;
+  return Object.fromEntries(start.players.map((p) => [p.id,
+    twice(p) ? `${name(p)} (${[p.co, countries[p.id]?.toUpperCase()].filter(Boolean).join(', ')})` : name(p)]));
 }
 
 /** A team game: some team has more than one player. */
@@ -114,10 +123,8 @@ export function viewers(start, names = {}, countries = {}) {
     const teams = [...new Set(start.players.map((p) => p.team))].sort();
     for (const t of teams) out.push({ id: `team:${t}`, label: `Team ${t}`, pid: start.players.find((p) => p.team === t).id, team: t });
   }
-  // One name on two seats (a player in two armies) says which by CO and army.
-  const name = (p) => names[p.id] ?? `Player ${p.id}`;
-  const twice = (p) => start.players.filter((o) => name(o) === name(p)).length > 1;
-  for (const p of start.players) out.push({ id: String(p.id), label: twice(p) ? `${name(p)} (${[p.co, countries[p.id]?.toUpperCase()].filter(Boolean).join(', ')})` : name(p), pid: p.id, team: p.team });
+  const label = seatNames(start, names, countries);
+  for (const p of start.players) out.push({ id: String(p.id), label: label[p.id], pid: p.id, team: p.team });
   return out;
 }
 
