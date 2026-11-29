@@ -61,6 +61,7 @@
 //   speakers: {"<shot's last step>": CO name}  the line is that CO's: the portrait shows
 // ?sb=URL, &art=libaw|awbw, &anim=0, &water=URL (AWBW art's sea and shoal tiles), &face=sides,
 // &portraits=0 (no CO portraits; they're AWBW's, linked), &autoplay=1, &fill=1 (fill the window's height),
+// &loop=1 (no Replay button at the end: the host decides what plays next),
 // &capture=1 (window.__replay.renderAt(t) for web/capture.mjs, which makes the video).
 // For a page that hosts it: window.__reel {play(), pause(), restart(), playing}, and a message
 // {type: 'libaw:reel', state: 'end'} to the parent when it finishes.
@@ -175,7 +176,7 @@ function play(from = lastT >= rp.duration ? 0 : lastT) {
     if (!on) return;
     const t = (now - t0) / 1000;
     if (t >= rp.duration) {
-      renderAt(rp.duration); stop = null; $('again').hidden = false;
+      renderAt(rp.duration); stop = null; $('again').hidden = q.get('loop') === '1';   // loop=1: the host moves on, no button
       parent?.postMessage({ type: 'libaw:reel', state: 'end' }, '*');
       return;
     }
