@@ -12,7 +12,7 @@
 // cues too, they're written to OUT.cues.json.
 //
 // Serve the repo root first (python3 -m http.server 8000 --bind 127.0.0.1).
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -70,10 +70,17 @@ if (cues) writeFileSync(`${out}.cues.json`, JSON.stringify(cues));
 const dir = mkdtempSync(join(tmpdir(), 'libaw-capture-'));
 const n = Math.max(1, Math.ceil(duration * fps));
 // Page k records frames k, k + pages, k + 2 * pages, ...
+// A page that sets window.__replay.frameKey() (a key for what renderAt drew) gets a frame whose key
+// matches that page's last one copied from it, not screenshot again (a held caption, a still camera).
+let reused = 0;
 async function record(page, k) {
   const screen = await page.$('#screen');
+  let lastKey = null, lastFile = null;
   for (let f = k; f <= n; f += pages) {
     await page.evaluate((t) => window.__replay.renderAt(t), Math.min(duration, f / fps));
+    const file = join(dir, `f${String(f).padStart(5, '0')}.png`);
+    const key = await page.evaluate(() => window.__replay.frameKey?.() ?? null);
+    if (key != null && key === lastKey && lastFile) { copyFileSync(lastFile, file); reused++; continue; }
     // Sprites from an art set's site: let any image not seen before finish before the shot (each
     // sprite once a page, not once a frame: on a slow machine the per-frame wait dominated).
     await page.evaluate(() => {
@@ -83,7 +90,8 @@ async function record(page, k) {
       fresh.forEach((src) => seen.add(src));
       return Promise.all(fresh.map((src) => new Promise((ok) => { const i = new Image(); i.onload = i.onerror = ok; i.src = src; })));
     });
-    writeFileSync(join(dir, `f${String(f).padStart(5, '0')}.png`), await screen.screenshot({ optimizeForSpeed: true }));
+    writeFileSync(file, await screen.screenshot({ optimizeForSpeed: true }));
+    lastKey = key; lastFile = file;
   }
 }
 const others = await Promise.all(Array.from({ length: Math.min(pages, n + 1) - 1 }, open));
@@ -104,4 +112,4 @@ if (wantMp4) {
 }
 rmSync(dir, { recursive: true, force: true });
 const secs = (a, b) => Math.round((b - a) / 100) / 10;
-console.log(JSON.stringify({ frames: n + 1, duration, seconds: { load: secs(t0, tLoaded), frames: secs(tLoaded, tFrames), encode: secs(tFrames, Date.now()) }, gif: wantGif ? `${out}.gif` : null, mp4: wantMp4 ? `${out}.mp4` : null }));
+console.log(JSON.stringify({ frames: n + 1, reused, duration, seconds: { load: secs(t0, tLoaded), frames: secs(tLoaded, tFrames), encode: secs(tFrames, Date.now()) }, gif: wantGif ? `${out}.gif` : null, mp4: wantMp4 ? `${out}.mp4` : null }));
