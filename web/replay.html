@@ -427,18 +427,35 @@ if (G) {
   const span = (j) => { const sh = rp.shots[j]; return [rp.tl.segs.find((g) => g.shot === sh)?.t0 ?? 0, rp.tl.segs.findLast((g) => g.shot === sh)?.t1 ?? 0]; };
   const stopClock = () => { if (clock) { clock.stop(); clock = null; } };
   const gapText = (n) => `${n} turn${n === 1 ? '' : 's'} missing from the record`;
-  G.stop = () => { stopClock(); if (G.playing) { G.playing = false; $('g-play').textContent = 'Play'; } };
+  // Steps pressed while an action plays wait their turn here (places, each one action on from the
+  // one before it): fast clicks stack rather than skip, and the queue plays faster as it grows.
+  // A cut (G.go: the slider, back, a jump) empties it. G.rate: the playback rate right now.
+  G.queue = [];
+  G.rate = G.speed;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  // How much faster an action plays: as it is when pressed alone; one pressed while another
+  // played (queued) at 1.5x, and 0.75x more for each still waiting behind it, to 3x (2x with
+  // reduced motion); a turn step's own pace (fast) if that's more. An action keeps the fastest
+  // pace it has had, so the queue never slows partway through one.
+  const boost = (p) => (p.peak = Math.max(p.peak ?? 1, p.fast ?? 1,
+    Math.min(calm.matches ? 2 : 3, (p.queued ? 1.5 : 1) + 0.75 * G.queue.length)));
+  G.stop = () => { stopClock(); G.queue.length = 0; G.rate = G.speed; if (rp) rp.trail = 0; if (G.playing) { G.playing = false; $('g-play').textContent = 'Play'; } };
   // Real time from t `from` to `until` on this turn's timeline, then done(); the place (actions
-  // done) follows the clock.
-  function run(from, until, done, { track = false } = {}) {
+  // done) follows the clock. rate(): the playback rate, asked each frame (G.speed by default).
+  function run(from, until, done, { track = false, rate = null } = {}) {
     stopClock();
-    const t0 = performance.now(), me = {};
+    let last = performance.now(), t = from;
+    const me = {};
     me.stop = () => { me.stopped = true; };
     clock = me;
     const tick = (now) => {
       if (me.stopped) return;
-      const t = from + ((now - t0) / 1000) * G.speed;
-      if (t >= until) { clock = null; G.mid = null; done(); return; }
+      const r = rate ? rate() : G.speed;
+      t += Math.max(0, (now - last) / 1000) * r; last = now;
+      G.rate = r;
+      // A faint trail behind a moving unit once the queue speeds things up (none with reduced motion).
+      rp.trail = calm.matches ? 0 : Math.max(0, Math.min(1, (r / G.speed - 1.3) / 1.2));
+      if (t >= until) { clock = null; G.mid = null; rp.trail = 0; G.rate = G.speed; done(); return; }
       renderAt(t);
       G.mid = { t };
       if (track) {   // playing: the place follows the clock
@@ -457,7 +474,66 @@ if (G) {
     await r.board.measureArt(r.states);
     if (r.ghost) ghostRanges(r).catch(() => null);
   }
-  /** Go to place p ({turn, k}); animate: play the action that gets there (one step forward). */
+  /** Plays the queue's next place: an action of the turn shown (from where a paused one stopped),
+   *  or the next turn's start, held a moment. One at a time; a cut (seq) ends it. */
+  async function pump() {
+    if (clock || G.pumping) return;
+    const p = G.queue[0];
+    if (!p) { G.rate = G.speed; return; }
+    const my = seq;
+    if (p.turn !== G.at.turn) {
+      G.pumping = true;
+      await loadTurn(p.turn);
+      G.pumping = false;
+      if (my !== seq) return;
+      G.queue.shift();
+      G.at = { turn: p.turn, k: 0 }; G.mid = null; G.show();
+      // The new turn's start (income, repairs) for a moment, shorter as the queue grows.
+      const me = { stop() { clearTimeout(me.timer); } };
+      me.timer = setTimeout(() => { if (clock === me) { clock = null; pump(); } }, 500 / (G.speed * boost(p)));
+      clock = me;
+      return;
+    }
+    G.queue.shift();
+    const [a, b] = span(p.k - 1), mid = G.mid;
+    G.at = { turn: p.turn, k: p.k };
+    G.ui();
+    run(mid && mid.t > a && mid.t < b ? mid.t : a, b, () => { G.show(); pump(); }, { rate: () => G.speed * boost(p) });
+  }
+  /** Where the queue ends (the place the board is headed for), after taking over from Play or an
+   *  action left partway: the action under way finishes first. */
+  function tail() {
+    if (G.playing) {   // Play hands over: the action it's on plays out, then the steps queue after it
+      const at = G.at, mid = G.mid;
+      G.stop(); G.mid = mid;
+      if (mid && at.k < game.size(at.turn)) G.queue.push({ turn: at.turn, k: at.k + 1 });
+      else G.mid = null;
+    } else if (!clock && !G.pumping && !G.queue.length && G.mid) G.queue.push({ ...G.at });   // paused partway
+    return G.queue.at(-1) ?? G.at;
+  }
+  const busy = () => !!(clock || G.pumping || G.queue.length);
+  /** One action on, played: queued behind any still playing. */
+  G.step = () => {
+    const queued = busy(), from = tail(), p = game.next(from);
+    if (game.index(p) !== game.index(from)) G.queue.push({ ...p, queued });
+    pump();
+  };
+  /** The turn's remaining actions, played quickly, to its end; at a turn's end, the next turn's
+   *  start (as AWBW's turn forward). Queued like steps; with the queue already past the next turn,
+   *  a cut (a jump of several turns). */
+  G.nextTurn = () => {
+    const from = tail();
+    if (from.turn > G.at.turn + 1) return G.go(game.nextTurn(from));
+    const n = game.size(from.turn);
+    if (from.k >= n) { const p = game.next(from); if (game.index(p) !== game.index(from)) G.queue.push({ ...p, queued: true }); }
+    else {
+      const fast = Math.min(6, Math.max(2.5, 0.2 * (n - from.k)));   // a long turn plays faster, within reason
+      for (let k = from.k + 1; k <= n; k++) G.queue.push({ turn: from.turn, k, fast });
+    }
+    pump();
+  };
+  /** Go to place p ({turn, k}): a cut (the queue is dropped); animate: play the action that gets
+   *  there (one step forward). */
   G.go = async (p, { animate = false } = {}) => {
     G.stop();
     p = game.clamp(p);
@@ -471,13 +547,12 @@ if (G) {
     } else G.show();
   };
   G.show = () => { renderStill(G.at.k); G.ui(); };
-  G.next = () => {
-    // Partway through an action, it plays to its end; while playing, a step skips ahead.
-    return G.go(game.next(G.at), { animate: !G.playing });
-  };
-  G.prev = () => G.go(G.mid ? G.at : game.prev(G.at));
+  G.next = () => G.step();
+  // Back a step: from partway through an action, to the place before it.
+  G.prev = () => G.go(game.prev(G.at));
   G.play = () => {
     if (G.playing) { G.stop(); G.ui(); return; }
+    G.queue.length = 0;
     G.playing = true; $('g-play').textContent = 'Pause';
     const { turn, k } = G.at;
     if (k >= game.size(turn)) {   // at a turn's end: on to the next turn's start (its income, repairs), a moment there, then on
@@ -593,7 +668,7 @@ if (G) {
     return {
       turn, k, turns: N, actions: game.size(turn), index: game.index({ turn, k }), total: game.total, day: sb.day,
       player: sb.player, name: name(sb.player), team: me?.team ?? null, colour: colour(sb.player), gap: sb.gap ?? 0,
-      weather: wx.code !== 'C' ? wx.name : null, viewer: G.viewer.id, playing: G.playing, speed: G.speed, fog: !!sb.start.fog,
+      weather: wx.code !== 'C' ? wx.name : null, viewer: G.viewer.id, playing: G.playing, speed: G.speed, rate: G.rate, queued: G.queue.length, fog: !!sb.start.fog,
       players: eco.map((p) => ({ id: p.id, name: p.name, co: p.co, team: p.team ?? null, colour: colour(p.id), now: p.id === sb.player,
         out: !!p.eliminated, funds: fogged(p) ? null : p.funds, income: fogged(p) ? null : p.income })),
     };
@@ -642,15 +717,16 @@ if (G) {
   $('g-view').onchange = () => G.setView($('g-view').value);
   $('g-fog').onchange = () => { G.fog = $('g-fog').checked; G.setView(G.viewer.id); };
   $('g-speed').onchange = () => {
-    const was = G.playing; G.stop();
-    G.speed = Number($('g-speed').value);
+    const was = G.playing;
+    if (was) G.stop();
+    G.speed = Number($('g-speed').value);   // a queue playing takes it up at once (its rate is asked each frame)
     if (was) G.play(); else G.ui();
   };
   addEventListener('resize', () => { clearTimeout(G.resized); G.resized = setTimeout(() => timeline(), 200); });
   $('g-start').onclick = () => G.go(game.first());
   $('g-end').onclick = () => G.go(game.last());
   $('g-prevturn').onclick = () => G.go(game.prevTurn(G.at));
-  $('g-nextturn').onclick = () => G.go(game.nextTurn(G.at));
+  $('g-nextturn').onclick = () => G.nextTurn();
   $('g-prev').onclick = () => G.prev();
   $('g-next').onclick = () => G.next();
   $('g-play').onclick = () => G.play();
@@ -660,7 +736,7 @@ if (G) {
     const t = e.target, tag = t?.tagName;
     if ((tag === 'SELECT' || (tag === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox') || tag === 'TEXTAREA')) return;
     const k = e.key;
-    if (k === 'ArrowRight') e.shiftKey ? G.go(game.nextTurn(G.at)) : G.next();
+    if (k === 'ArrowRight') e.shiftKey ? G.nextTurn() : G.next();
     else if (k === 'ArrowLeft') e.shiftKey ? G.go(game.prevTurn(G.at)) : G.prev();
     else if (k === 'Home') G.go(game.first());
     else if (k === 'End') G.go(game.last());

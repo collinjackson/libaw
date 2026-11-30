@@ -27,6 +27,10 @@ const art = awbwArt({ 1: 'ge', 2: 'yc' });
 assert.equal(art.facing({ owner: 1 }), 'right');
 assert.equal(art.facing({ owner: 2 }), 'left');
 assert.equal(art.facing({ owner: 3 }), null);
+// Drawn for a mirrored seat: AWBW's way still (the art undoes the mirror); with sides, mirrored.
+assert.equal(art.facing({ owner: 2 }, true), 'left');
+assert.equal(awbwArt({ 1: 'ge', 2: 'yc' }, { sides: true }).facing({ owner: 2 }, true), 'left');
+assert.equal(awbwArt({ 1: 'ge', 2: 'yc' }, { sides: true }).facing({ owner: 1 }, false), 'right');
 console.log('art ok');
 
 // Joined seas and shoals, AWBW's names. A map:  P = plain (1), S = sea (28), H = shoal (29).

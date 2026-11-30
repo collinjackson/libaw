@@ -188,11 +188,12 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
         if (h !== img._href) { img.setAttribute('href', h); img._href = h; }
       }
     },
-    /** Which way u's sprite faces as drawn with flip false ('left' or 'right'), or null when this
-     *  art set has no sprite for it. libaw's own sprites face right. */
-    facing(u) {
+    /** Which way u's sprite faces as drawn ('left' or 'right'), with the board's mirror for its
+     *  seat (flip) or without, or null when this art set has no sprite for it. libaw's own sprites
+     *  face right. Without sides the art undoes the board's mirror, so flip changes nothing. */
+    facing(u, flip = false) {
       const code = countries?.[u.owner];
-      return code ? (sides ? 'right' : awbwFacing(code)) : null;
+      return code ? (sides ? (flip ? 'left' : 'right') : awbwFacing(code)) : null;
     },
     unit(u, parent, { x, y, size, flip }) {
       const code = countries?.[u.owner];

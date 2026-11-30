@@ -36,6 +36,20 @@ export function blastSize(kind) {
   return HEAVY.has(kind) ? 'heavy' : CHUNKY.has(kind) ? 'chunky' : GUNS.has(kind) ? 'guns' : 'plain';
 }
 
+/** Which way a unit moving along path faces at fraction f of it, as AWBW turns its sprite: the
+ *  way of the tile-to-tile step it's on, or, on a step up or down, of the last sideways step
+ *  before it ('left' or 'right'); null when it hasn't gone sideways yet (it keeps its army's way).
+ *  AWBW turns it back to its army's way when it stops. */
+export function faceAlong(path, f) {
+  const n = (path?.length ?? 0) - 1;
+  if (n < 1) return null;
+  for (let i = Math.min(n - 1, Math.max(0, Math.floor(f * n))); i >= 0; i--) {
+    const dx = path[i + 1][0] - path[i][0];
+    if (dx) return dx > 0 ? 'right' : 'left';
+  }
+  return null;
+}
+
 export class Replay {
   /** opts: {data: {units, terrain, tmap}, art, shots: which to play (default all, in order),
    *  camera: zoom to each shot, aspect: the camera box's height / width (0.72; 1 for a square
@@ -81,6 +95,8 @@ export class Replay {
     this.overlays = overlays;
     this.onShot = onShot;
     this.lastShot = null;
+    // A moving unit's fading trail (0: none, up to 1), for a page playing actions fast.
+    this.trail = 0;
   }
 
   /** Another storyboard on the same board (a game followed live: the same turn with more steps, or
@@ -190,7 +206,7 @@ export class Replay {
     const { seg, p } = at;
     const st = this.sb.steps[seg.step];
     const before = this.states[seg.step], after = this.states[seg.step + 1];
-    let state = after, fx = null, under = null, marks = this.marks ?? {}, arrow = null;
+    let state = after, fx = null, under = null, marks = this.marks ?? {}, arrow = null, trail = null;
     const overlay = this.overlays[seg.phase];
     if (seg.ghost) {
       ({ state, marks, arrow, fx } = this.ghostFrame(seg, p, st, before, after, marks));
@@ -200,8 +216,9 @@ export class Replay {
     } else if (seg.phase === 'move') {
       const u0 = before.units[st.unit_id];
       if (u0) {
-        const [x, y] = alongPath(st.path, ease(p));
-        state = { ...before, units: { ...before.units, [st.unit_id]: { ...u0, x, y, moved: false } } };
+        const f = ease(p), [x, y] = alongPath(st.path, f);
+        state = { ...before, units: { ...before.units, [st.unit_id]: { ...u0, x, y, moved: false, face: p < 1 ? faceAlong(st.path, f) : null } } };
+        if (this.trail > 0 && p < 1) trail = [st.unit_id, st.path, f];
       } else state = before;
       if (this.ghost) arrow = [st.path, ease(p), 1];
     } else if (seg.phase === 'fire') {
@@ -223,7 +240,10 @@ export class Replay {
       // The cargo rolls out of the transport onto its tile.
       const t = before.units[st.transport_id], u0 = after.units[st.unit_id];
       state = after;
-      if (u0 && t) { const f = ease(p); state = { ...after, units: { ...after.units, [st.unit_id]: { ...u0, x: t.x + (st.to[0] - t.x) * f, y: t.y + (st.to[1] - t.y) * f, moved: p >= 1 } } }; }
+      if (u0 && t) {
+        const f = ease(p), dx = st.to[0] - t.x;
+        state = { ...after, units: { ...after.units, [st.unit_id]: { ...u0, x: t.x + dx * f, y: t.y + (st.to[1] - t.y) * f, moved: p >= 1, face: p < 1 && dx ? (dx > 0 ? 'right' : 'left') : null } } };
+      }
     } else if (seg.phase === 'explode' || seg.phase === 'launch') {
       state = p < 0.35 ? before : after;
       fx = () => this.areaFx(st, before, p);
@@ -237,6 +257,7 @@ export class Replay {
     if (this.view && seg.phase !== 'power' && !v.seen([...(seg.shot?.tiles ?? []), ...(seg.shot?.focus ? [seg.shot.focus] : [])])) fx = arrow = under = null;
     this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks, visible: v.visible });
     if (arrow) this.arrow(...arrow);
+    if (trail && v.seen([alongPath(trail[1], trail[2]).map(Math.round)])) this.trailFx(...trail);
     if (under) under();
     this.clearFx();   // the fx layer, then pops over it (captures, repairs: over everything)
     this.shake = 0;
@@ -304,6 +325,20 @@ export class Replay {
       pos = ghostRest(seg, st) ?? pos;
     }
     return pos ? { at: pos, p: 1, press: false } : null;
+  }
+
+  /** A short fading trail behind a moving unit (fraction f along its path): a few faint copies of
+   *  its sprite where it just was, under the units, fainter further back. At this.trail (0 to 1). */
+  trailFx(id, path, f) {
+    const e = this.board._units?.get(id), layer = this.board.layers?.arrows, n = path.length - 1;
+    if (!e || !layer || n < 1) return;
+    for (let j = 3; j >= 1; j--) {
+      const g = f - (j * 0.3) / n;   // a third of a tile apart
+      if (g <= 0) continue;
+      const [x, y] = alongPath(path, g);
+      const c = el('g', { class: `${e.cls ?? 'unit'} fx-trail`, transform: `translate(${x * TILE} ${y * TILE})`, opacity: (this.trail * 0.3 * (4 - j) / 3).toFixed(3) }, layer);
+      c.appendChild(e.spr.cloneNode(true));
+    }
   }
 
   /** A target cursor (four corner brackets) closing in on tile [x, y]; pressed, they close tight. */

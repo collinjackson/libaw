@@ -184,3 +184,30 @@ console.log('board ok');
   assert.equal(rp.board.layers.fog.childNodes.length, 0);
 }
 console.log('game navigation and views ok');
+
+// Facing on the move (as AWBW turns a moving sprite): the way of the step the unit is on, an up
+// or down step keeping the last sideways one; none before any (its army's way), and back after.
+{
+  const { faceAlong } = await import('../js/replay.js');
+  const path = [[2, 2], [2, 1], [1, 1], [1, 0], [2, 0]];
+  assert.equal(faceAlong(path, 0.1), null, 'up first: its own way');
+  assert.equal(faceAlong(path, 0.3), 'left');
+  assert.equal(faceAlong(path, 0.6), 'left', 'up again: still left');
+  assert.equal(faceAlong(path, 0.9), 'right');
+  assert.equal(faceAlong([[0, 0]], 0.5), null);
+  // The board turns the sprite only when the facing differs from the way it's drawn for its seat.
+  const fb = new Board(new Node('svg'), tmap);
+  const one = (u) => ({ ...state([]), units: { 3: { id: 3, x: 0, y: 0, hp: { lo: 100, hi: 100 }, moved: false, cargo: [], owner: 1, kind: 'Tank', ...u } } });
+  const turned = () => fb.layers.units.childNodes[0].all((n) => /scale\(-1 1\)/.test(n.attrs.transform ?? '')).length;
+  fb.draw(one({}), { order });
+  assert.equal(turned(), 0);
+  fb.draw(one({ face: 'right' }), { order });
+  assert.equal(turned(), 0, 'seat 1 already faces right');
+  fb.draw(one({ face: 'left' }), { order });
+  assert.equal(turned(), 1, 'moving left: turned');
+  fb.draw(one({ owner: 2 }), { order });
+  assert.equal(turned(), 1, 'seat 2: mirrored');
+  fb.draw(one({ owner: 2, face: 'right' }), { order });
+  assert.equal(turned(), 2, 'seat 2 moving right: mirrored and turned');
+  console.log('facing ok');
+}

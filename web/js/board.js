@@ -347,6 +347,12 @@ export class Board {
     }
   }
 
+  /** Which way u's sprite faces as drawn for its seat ('left' or 'right'): the art's, else libaw's
+   *  own sprites (drawn facing right, mirrored for odd seats). */
+  facing(u, flip) {
+    return this.art?.facing?.(u, flip) ?? (flip ? 'left' : 'right');
+  }
+
   /** The units, kept by id: each a group placed by its transform, holding its sprite (drawn at the
    *  origin) and its corner marks (HP, status badge), each redrawn only when what it shows changes. */
   drawUnits(state, { order, selected, mirrorOdd, cls }) {
@@ -366,12 +372,17 @@ export class Board {
       const tr = `translate(${e.x} ${e.y})`;
       if (e.tr !== tr) e.g.setAttribute('transform', (e.tr = tr));
       const flip = mirrorOdd && order.indexOf(u.owner) % 2 === 1;
-      const ssig = `${u.kind}|${u.owner}|${flip}`;
+      // A unit on the move faces the way it goes (u.face: 'left' or 'right', set by the replay for
+      // the frame), as AWBW turns its sprite; otherwise it faces its army's way.
+      const turn = !!u.face && u.face !== this.facing(u, flip);
+      const ssig = `${u.kind}|${u.owner}|${flip}|${turn}`;
       if (e.ssig !== ssig) {
         e.ssig = ssig;
         e.spr.replaceChildren();
         const sid = `u-${u.kind.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-        const at = flip ? el('g', { transform: `translate(${TILE} 0) scale(-1 1)` }, e.spr) : e.spr;
+        const mir = (parent) => el('g', { transform: `translate(${TILE} 0) scale(-1 1)` }, parent);
+        const outer = turn ? mir(e.spr) : e.spr;
+        const at = flip ? mir(outer) : outer;
         if (!this.art?.unit?.(u, at, { x: 0, y: 0, size: TILE, flip })) use(sid, 0, 0, at);
       }
       const hp = displayHp(u), unknown = hpUnknown(u);

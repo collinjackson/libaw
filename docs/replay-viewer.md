@@ -105,9 +105,19 @@ takes turn storyboards in order instead, and `sb=` a game storyboard too.
 
 - **Moving:** ← and → step one action (→ plays it), Shift+← and Shift+→ a whole turn (← goes to
   the turn's start first), Home and End the game's start and end, Space plays and pauses; the
-  buttons do the same. Play runs through the turns at the chosen speed (0.5× to 8×). Going back
-  draws the board from the turn's own start (each turn in a game storyboard carries its board),
-  so any place is reached the same way from either side.
+  buttons do the same. Play runs through the turns at the chosen speed (0.5× to 8×).
+  Shift+→ plays the rest of the turn quickly (2.5× to 6×, faster for a long turn) to its end, as
+  AWBW's turn forward does; at a turn's end it goes on to the next turn's start. A → pressed
+  while an action plays queues: every action is still played, a queued one at 1.5×, 0.75× faster
+  for each waiting behind it, up to 3× (2× with reduced motion), and a moving unit leaves a faint
+  trail while the queue runs fast (none with reduced motion). The ghost's cursor is part of each
+  action, so it keeps pace. The timeline, ←, Home, End and a Shift+→ more than a turn ahead cut
+  to the place and drop the queue. `__game.info()` has `rate` (the pace now) and `queued`.
+  Going back draws the board from the turn's own start (each turn in a game storyboard carries
+  its board), so any place is reached the same way from either side.
+- **Facing:** a moving unit faces the way it goes, as AWBW turns its sprite: left or right by
+  each step of its path, a step up or down keeping the last sideways one; once it stops it faces
+  its army's way again (AWBW's own up and down movement sprites aren't used).
 - **Timeline:** one segment per turn in its player's colour, as long as the turn has actions,
   with the days marked; drag it to any action of any turn.
 - **Header:** the day, the player to move (and their team), the turn and action, and each
