@@ -36,14 +36,14 @@ Where libaw's rules and data come from, under what terms, and what each is used 
     module; no code copied.
 - **[openskill.py](https://github.com/vivekjoshy/openskill.py)** (PyPI `openskill`, 6.2.0, checked
   2026-11-28).
-  - Terms: MIT (the repo's LICENSE; PyPI's licence field says MIT; no runtime dependencies).
+  - Terms: MIT (the repo's LICENSE; PyPI's license field says MIT; no runtime dependencies).
   - Used for: the bot exhibition's team-aware ratings (Plackett-Luce), as a library.
 - **[Improved AWBW Music Player](https://greasyfork.org/en/scripts/518170-improved-awbw-music-player)**
   by DeveloperJose and _twiggy (source https://github.com/DeveloperJose/Typescript-AWBW-User-Scripts;
   its README, file listing and `music_player/resources.ts` read 2026-11-28).
   - Terms: the code is MIT (Greasy Fork listing and `@license` header). The audio it loads from
     https://josegperez.com/music/ is the games' own, ripped (Nintendo / Intelligent Systems), and
-    not covered by that licence.
+    not covered by that license.
   - Used for: FlakIntelligence's recap and reel soundtracks (`service/sound.py`, private). These
     use its effect names and its rules for which unit makes which sound and which CO gets which
     theme. Each file is fetched once into the service's private cache and archive, and never
@@ -72,7 +72,7 @@ Not used, by rule: `carsonhu/awbw-ai` (clean room, see
 license).
 - **[awbw-functional-tests](https://github.com/advancewarsbyweb/awbw-functional-tests)** (AWBW's
   public Cypress suite, checked 2026-11-29).
-  - Terms: no licence. There's no LICENSE file, `package.json` has no `license` field, and GitHub
+  - Terms: no license. There's no LICENSE file, `package.json` has no `license` field, and GitHub
     reports none, so only GitHub's terms apply: it can be viewed and forked, and contributions go
     in by pull request. Nothing from it is copied into libaw.
   - Used for: contributing tests of rules libaw found in the replays (transports, missile aim).
