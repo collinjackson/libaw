@@ -362,22 +362,22 @@ export class Replay {
     x = Math.max(bx + 2, Math.min(x, bx + bw - w - 2));
     const y = Math.max(by + 2, Math.min(ty * TILE - 2, by + bh - h - 2));
     const pressed = p > 1 - (seg.press ?? 0) / Math.max(1e-6, seg.dur);
-    const G = el('g', { class: 'fx-menu', style: 'filter: drop-shadow(0 2px 4px rgba(0,0,0,.55))' }, this.fxLayer);
-    el('rect', { x, y, width: w, height: h, rx: 7, fill: '#151b27', 'fill-opacity': 0.95, stroke: '#3a4458', 'stroke-width': 1 }, G);
+    const G = el('g', { class: 'fx-menu', style: 'filter: drop-shadow(0 2px 4px var(--ov-drop, rgba(0,0,0,.55)))' }, this.fxLayer);
+    el('rect', { class: 'ov-panel', x, y, width: w, height: h, rx: 7, fill: '#151b27', 'fill-opacity': 0.95, stroke: '#3a4458', 'stroke-width': 1 }, G);
     const arrowAt = (yy, up) => el('path', { d: up ? `M ${x + w / 2 - 5} ${yy + 6} L ${x + w / 2} ${yy + 1} L ${x + w / 2 + 5} ${yy + 6} Z`
-      : `M ${x + w / 2 - 5} ${yy + 1} L ${x + w / 2} ${yy + 6} L ${x + w / 2 + 5} ${yy + 1} Z`, fill: '#8a93a8' }, G);
+      : `M ${x + w / 2 - 5} ${yy + 1} L ${x + w / 2} ${yy + 6} L ${x + w / 2 + 5} ${yy + 1} Z`, class: 'ov-arrow', fill: '#8a93a8' }, G);
     if (more[0]) arrowAt(y + 2, true);
     let ry = y + PAD + (more[0] ? 8 : 0);
     shown.forEach((it, j) => {
       const on = from + j === ci, dy = on && pressed ? 1 : 0;
-      if (on) el('rect', { x: x + 3, y: ry + 1, width: w - 6, height: RH - 2, rx: 5, fill: pressed ? '#b5821c' : '#f2b53a' }, G);
+      if (on) el('rect', { class: pressed ? 'ov-pick pressed' : 'ov-pick', x: x + 3, y: ry + 1, width: w - 6, height: RH - 2, rx: 5, fill: pressed ? '#b5821c' : '#f2b53a' }, G);
       const row = el('g', { opacity: it.off && !on ? 0.42 : 1, transform: `translate(0 ${dy})` }, G);
       let lx = x + PAD + 8;
       if (it.kind) { this.menuIcon(it.kind, m.owner ?? this.sb.player, lx - 2, ry + 2, RH - 4, row); lx += 24; }
-      const tx_ = el('text', { x: lx, y: ry + RH / 2 + 4.5, fill: on ? '#1d1606' : '#eef1f7', style: 'font: 700 13px system-ui, sans-serif' }, row);
+      const tx_ = el('text', { class: on ? 'ov-pick-ink' : 'ov-ink', x: lx, y: ry + RH / 2 + 4.5, fill: on ? '#1d1606' : '#eef1f7', style: 'font: 700 13px system-ui, sans-serif' }, row);
       tx_.textContent = it.label;
       if (it.cost != null) {
-        const c = el('text', { x: x + w - PAD - 8, y: ry + RH / 2 + 4.5, fill: on ? '#3b2c00' : '#aab2c3', 'text-anchor': 'end', style: 'font: 600 12px system-ui, sans-serif; font-variant-numeric: tabular-nums' }, row);
+        const c = el('text', { class: on ? 'ov-pick-dim' : 'ov-dim', x: x + w - PAD - 8, y: ry + RH / 2 + 4.5, fill: on ? '#3b2c00' : '#aab2c3', 'text-anchor': 'end', style: 'font: 600 12px system-ui, sans-serif; font-variant-numeric: tabular-nums' }, row);
         c.textContent = it.cost.toLocaleString('en-US');
       }
       ry += RH;
@@ -408,14 +408,14 @@ export class Replay {
     if (y < by + 2) y = (ty + 1) * TILE + 8;
     y = Math.min(y, by + bh - h - 2);
     const x = Math.max(bx + 2, Math.min((tx + 0.5) * TILE - w / 2, bx + bw - w - 2));
-    const G = el('g', { class: 'fx-damage', style: 'filter: drop-shadow(0 2px 4px rgba(0,0,0,.55))' }, this.fxLayer);
-    el('rect', { x, y, width: w, height: h, rx: 7, fill: '#151b27', 'fill-opacity': 0.95, stroke: '#3a4458', 'stroke-width': 1 }, G);
-    const line = (yy, label, value, colour) => {
-      el('text', { x: x + 9, y: yy, fill: '#aab2c3', style: 'font: 600 11px system-ui, sans-serif' }, G).textContent = label;
-      el('text', { x: x + w - 9, y: yy, fill: colour, 'text-anchor': 'end', style: 'font: 800 14px system-ui, sans-serif; font-variant-numeric: tabular-nums' }, G).textContent = value;
+    const G = el('g', { class: 'fx-damage', style: 'filter: drop-shadow(0 2px 4px var(--ov-drop, rgba(0,0,0,.55)))' }, this.fxLayer);
+    el('rect', { class: 'ov-panel', x, y, width: w, height: h, rx: 7, fill: '#151b27', 'fill-opacity': 0.95, stroke: '#3a4458', 'stroke-width': 1 }, G);
+    const line = (yy, label, value, colour, cls) => {
+      el('text', { class: 'ov-dim', x: x + 9, y: yy, fill: '#aab2c3', style: 'font: 600 11px system-ui, sans-serif' }, G).textContent = label;
+      el('text', { class: cls, x: x + w - 9, y: yy, fill: colour, 'text-anchor': 'end', style: 'font: 800 14px system-ui, sans-serif; font-variant-numeric: tabular-nums' }, G).textContent = value;
     };
-    line(y + 22, 'Damage', range(d.dmg), '#ffd25e');
-    if (counter) line(y + 40, 'Counter', range(d.counter), '#ff8a6a');
+    line(y + 22, 'Damage', range(d.dmg), '#ffd25e', 'ov-dmg');
+    if (counter) line(y + 40, 'Counter', range(d.counter), '#ff8a6a', 'ov-counter');
   }
 
   /** Black Bomb and missile silo: a blast over the area, every unit in it hit (never killed). */

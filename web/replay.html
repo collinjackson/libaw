@@ -5,18 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>libaw replay</title>
 <link rel="stylesheet" href="style.css">
+<script src="js/theme.js"></script>
 <style>
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px system-ui, sans-serif; }
   .stage { max-width: 960px; margin: 16px auto; padding: 0 16px; }
-  .screen { position: relative; overflow: hidden; border-radius: 12px; background: #10141c; }
+  .screen { position: relative; overflow: hidden; border-radius: 12px; background: var(--screen); }
   .screen svg { display: block; width: 100%; height: auto; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  .tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 4px)); background: rgba(16, 20, 28, .92);
-    color: #f7f8fa; font: 600 12px system-ui, sans-serif; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+  .tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 4px)); background: var(--ov-bg);
+    color: var(--ov-ink); box-shadow: var(--ov-shadow); font: 600 12px system-ui, sans-serif; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
   .tip[hidden] { display: none; }
   .tip { display: flex; align-items: center; gap: .35em; }
   .screen .tip svg.ico { width: auto !important; height: auto !important; display: block; flex: none; image-rendering: pixelated; }
-  .tip .dim { color: #9aa3b2; font-weight: 500; }
-  .tip .stars { color: #f2c94c; letter-spacing: -1px; }
+  .tip .dim { color: var(--ov-dim); font-weight: 500; }
+  .tip .stars { color: var(--ov-stars); letter-spacing: -1px; }
   .controls { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
   .controls input[type=range] { flex: 1; min-width: 120px; }
   .fx-hit { fill: #fff6b0; stroke: #ffb020; stroke-width: 3; }
@@ -40,8 +41,8 @@
   body.capture .stage { margin: 0; padding: 0; max-width: none; } body.capture .controls, body.capture .meta { display: none; }
   body.capture .screen { border-radius: 0; }
   .screen.zoomed svg { touch-action: none; }
-  .fit { position: absolute; right: 8px; bottom: 8px; z-index: 2; font: 700 13px system-ui, sans-serif; color: #f7f8fa; background: rgba(16, 20, 28, .86);
-    border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .fit { position: absolute; right: 8px; bottom: 8px; z-index: 2; font: 700 13px system-ui, sans-serif; color: var(--ov-ink); background: var(--ov-btn);
+    border: 1px solid var(--ov-btn-line); box-shadow: var(--ov-shadow); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
   .fit[hidden] { display: none; }
   /* A whole game (?game=): the header, the action and turn controls, the timeline. */
   .gamebar { margin: 0 0 8px; color: var(--text); }
@@ -131,6 +132,8 @@ import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOUR
 // &ghostpace=K (the ghost's segments K times as long: 0.5 twice as fast, 0 none),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
+// &theme=light|dark|auto (js/theme.js: the chrome's colours; auto follows the system, dark with capture=1;
+// a host's postMessage({type: 'libaw-theme', theme}) switches it in place).
 // A whole game: ?game=URL of a game storyboard (awbw-replay --game-storyboard GAME_DIR; ?sb= takes
 // one too), or ?sbs=URL,URL,... of turn storyboards in order; &turn=N (1-based) &step=K (actions
 // done) for a moment in it, &view=all|team:A|PLAYER (id or name) for whose fog, &fog=1 for fog

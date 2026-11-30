@@ -42,6 +42,7 @@ URL options:
 | `art=libaw` or `art=awbw` | Which sprites to draw (default `libaw`). |
 | `camera=1` | Start with "Follow the action" on. |
 | `capture=1` | Hide the controls, for recording. |
+| `theme=light`, `dark`, `auto` | The viewer's chrome (tile tips, the ghost's menus and damage boxes, the weather badge, the header, controls and a reel's captions): `auto`, the default, follows the system's `prefers-color-scheme`; with `capture=1` the default is `dark`, so recordings keep their look. The map, sprites and army colours never change. A host page switches it without a reload: `frame.contentWindow.postMessage({type: 'libaw-theme', theme: 'light'}, '*')`. Its colours are CSS variables (`--ov-*`, `--screen`) in `web/style.css`. |
 | `tip=0` | No tile tip: hovering or tapping a tile doesn't show its unit and terrain. |
 | `ghost=1` | Act out each step first, as the player's cursor and menus would (below). |
 | `damage=1` | With the ghost, show the damage box (damage and counter ranges) while the cursor is on an attack's target. Off by default: it's only up for a moment. |

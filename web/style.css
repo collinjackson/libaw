@@ -4,17 +4,43 @@
   --ink: #1f2430;
   --move: rgba(51, 102, 255, .38); --attack: rgba(229, 72, 77, .45); --pick: rgba(255, 196, 0, .55);
   --shadow: 0 1px 2px rgba(20, 24, 40, .06), 0 4px 16px rgba(20, 24, 40, .06);
+  /* The viewer's chrome over the map (replay.html, reel.html): tile tips, the ghost's menus and
+     damage boxes, the weather badge, Fit, the reel's tag and captions. Light: a near-white panel,
+     dark ink, a soft shadow; dark: today's near-black panels. The map, sprites and armies never change. */
+  --screen: #e6e9ef; --ov-bg: rgba(251, 252, 254, .96); --ov-fill: #fbfcfe; --ov-ink: #141923; --ov-dim: #4a5263;
+  --ov-line: #b9c0cc; --ov-arrow: #5d6577; --ov-shadow: 0 1px 4px rgba(20, 24, 40, .28); --ov-drop: rgba(20, 24, 40, .35);
+  --ov-stars: #8a5c00; --ov-dmg: #8a5200; --ov-counter: #b3261e; --ov-pick: #f2b53a; --ov-press: #d99a24;
+  --ov-pick-ink: #1d1606; --ov-pick-dim: #3b2c00; --ov-badge: rgba(251, 252, 254, .9); --ov-badge-line: rgba(20, 24, 40, .3);
+  --ov-cap: rgba(251, 252, 254, .95); --ov-who-mix: 55%;
+  --ov-text: #141923; --ov-sub: #4a5263; --ov-wx-ink: #141923;
+  --ov-tag: rgba(251, 252, 254, .95); --ov-tag-dim: #4a5263; --ov-btn: rgba(251, 252, 254, .94); --ov-btn-line: rgba(20, 24, 40, .25);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12151c; --panel: #1b1f29; --text: #e8ebf2; --muted: #98a0b3; --line: #2b3140;
-    --accent: #6d8dff; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25); color-scheme: dark;
+    --accent: #6d8dff; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    --screen: #10141c; --ov-bg: rgba(16, 20, 28, .92); --ov-fill: #151b27; --ov-ink: #f7f8fa; --ov-dim: #9aa3b2;
+    --ov-line: #3a4458; --ov-arrow: #8a93a8; --ov-shadow: none; --ov-drop: rgba(0, 0, 0, .55);
+    --ov-stars: #f2c94c; --ov-dmg: #ffd25e; --ov-counter: #ff8a6a; --ov-pick: #f2b53a; --ov-press: #b5821c;
+    --ov-pick-ink: #1d1606; --ov-pick-dim: #3b2c00; --ov-badge: rgba(16, 20, 28, .78); --ov-badge-line: rgba(255, 255, 255, .35);
+    --ov-cap: rgba(10, 12, 18, .86); --ov-who-mix: 100%;
+    --ov-text: #eef1f7; --ov-sub: #aab2c3; --ov-wx-ink: #f4f7fb;
+    --ov-tag: rgba(10, 12, 18, .82); --ov-tag-dim: #b8c0cc; --ov-btn: rgba(16, 20, 28, .86); --ov-btn-line: rgba(255, 255, 255, .25);
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #12151c; --panel: #1b1f29; --text: #e8ebf2; --muted: #98a0b3; --line: #2b3140;
-  --accent: #6d8dff; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25); color-scheme: dark;
+  --accent: #6d8dff; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  --screen: #10141c; --ov-bg: rgba(16, 20, 28, .92); --ov-fill: #151b27; --ov-ink: #f7f8fa; --ov-dim: #9aa3b2;
+  --ov-line: #3a4458; --ov-arrow: #8a93a8; --ov-shadow: none; --ov-drop: rgba(0, 0, 0, .55);
+  --ov-stars: #f2c94c; --ov-dmg: #ffd25e; --ov-counter: #ff8a6a; --ov-pick: #f2b53a; --ov-press: #b5821c;
+  --ov-pick-ink: #1d1606; --ov-pick-dim: #3b2c00; --ov-badge: rgba(16, 20, 28, .78); --ov-badge-line: rgba(255, 255, 255, .35);
+  --ov-cap: rgba(10, 12, 18, .86); --ov-who-mix: 100%;
+  --ov-text: #eef1f7; --ov-sub: #aab2c3; --ov-wx-ink: #f4f7fb;
+  --ov-tag: rgba(10, 12, 18, .82); --ov-tag-dim: #b8c0cc; --ov-btn: rgba(16, 20, 28, .86); --ov-btn-line: rgba(255, 255, 255, .25);
+  color-scheme: dark;
 }
 
 /* Army colours by turn order (sprites read --team / --team-dark / --team-light). */
@@ -128,3 +154,13 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 .menu .cost { color: var(--muted); font-variant-numeric: tabular-nums; }
 .menu .hd { font-size: 11px; color: var(--muted); padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: .5px; }
 .banner { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 10px; font-weight: 600; box-shadow: var(--shadow); }
+
+/* The viewer's chrome drawn in the board's SVG (replay.js, board.js): their attributes hold the dark
+   look for an SVG shown without this sheet; these rules follow the theme. */
+.ov-panel { fill: var(--ov-fill); stroke: var(--ov-line); }
+.ov-arrow { fill: var(--ov-arrow); }
+.ov-pick { fill: var(--ov-pick); } .ov-pick.pressed { fill: var(--ov-press); }
+.ov-ink { fill: var(--ov-text); } .ov-dim { fill: var(--ov-sub); }
+.ov-pick-ink { fill: var(--ov-pick-ink); } .ov-pick-dim { fill: var(--ov-pick-dim); }
+.ov-dmg { fill: var(--ov-dmg); } .ov-counter { fill: var(--ov-counter); }
+.wx-badge rect { fill: var(--ov-badge); stroke: var(--ov-badge-line); } .wx-badge text { fill: var(--ov-wx-ink); }
