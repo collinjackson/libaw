@@ -209,5 +209,21 @@ console.log('game navigation and views ok');
   assert.equal(turned(), 1, 'seat 2: mirrored');
   fb.draw(one({ owner: 2, face: 'right' }), { order });
   assert.equal(turned(), 2, 'seat 2 moving right: mirrored and turned');
+  // With AWBW art a moving unit is drawn with its movement sprite for the step's way, up and
+  // down included (terrain/aw2/movement/); without, u.move is ignored.
+  const { moveAlong } = await import('../js/replay.js');
+  assert.equal(moveAlong(path, 0.1), 'up');
+  assert.equal(moveAlong(path, 0.3), 'left');
+  assert.equal(moveAlong(path, 0.9), 'right');
+  assert.equal(moveAlong([[1, 1], [1, 2]], 0.5), 'down');
+  assert.equal(moveAlong([[0, 0]], 0.5), null);
+  fb.draw(one({ move: 'up', face: null }), { order });
+  assert.equal(turned(), 0, 'no AWBW art: move ignored');
+  const calls = [];
+  fb.art = { facing: () => 'right', unit: () => true, moving: (u, at, o) => { calls.push(o.dir); return true; } };
+  fb.draw(one({ move: 'down', face: 'left' }), { order });
+  assert.deepEqual(calls, ['down'], 'movement sprite drawn, not the turned standing one');
+  assert.equal(turned(), 0);
+  fb.art = null;
   console.log('facing ok');
 }

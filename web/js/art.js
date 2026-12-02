@@ -195,6 +195,28 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       const code = countries?.[u.owner];
       return code ? (sides ? (flip ? 'left' : 'right') : awbwFacing(code)) : null;
     },
+    /** A moving unit, drawn as AWBW draws it: its movement sprite for the way it's going (dir:
+     *  'left', 'right', 'up', 'down'; the side sprite faces right and is mirrored for left), so
+     *  on screen it faces that way whatever its army or seat. false when there's none to draw
+     *  (a recording's src has no movement frames; the board then turns the standing sprite). */
+    moving(u, parent, { x, y, size, flip, dir }) {
+      const code = countries?.[u.owner];
+      if (!code || !dir || src) return false;
+      const name = `${code}${awbwUnitName(u.kind).replace(/\./g, '')}_m${dir === 'left' || dir === 'right' ? 'side' : dir}`;
+      if (missing.has(name)) return false;
+      // The board mirrors odd seats (flip); undo that, then mirror the side sprite for left.
+      const mirror = flip !== (dir === 'left');
+      const g = mirror ? document.createElementNS(SVGNS, 'g') : parent;
+      if (mirror) { g.setAttribute('transform', `translate(${2 * x + size} 0) scale(-1 1)`); parent.appendChild(g); }
+      const img = document.createElementNS(SVGNS, 'image');
+      for (const [k, v] of Object.entries({ x, y, width: size, height: size, preserveAspectRatio: 'xMidYMax meet' })) img.setAttribute(k, v);
+      img.setAttribute('href', `${AWBW_SITE}terrain/aw2/movement/${code}/${name}.gif`);
+      img.style.imageRendering = 'pixelated';
+      // No such sprite: remember it and show the standing one.
+      img.addEventListener('error', () => { missing.add(name); img.setAttribute('href', href(`${code}${awbwUnitName(u.kind)}`)); }, { once: true });
+      g.appendChild(img);
+      return true;
+    },
     unit(u, parent, { x, y, size, flip }) {
       const code = countries?.[u.owner];
       if (!code || missing.has(`${code}${awbwUnitName(u.kind)}`)) return false;

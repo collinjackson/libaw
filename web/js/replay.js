@@ -50,6 +50,18 @@ export function faceAlong(path, f) {
   return null;
 }
 
+/** The way a unit moving along path is going at fraction f of it: 'left', 'right', 'up' or 'down',
+ *  by the tile-to-tile step it's on; null before it moves. AWBW draws a moving unit with its
+ *  movement sprite for that way (terrain/aw2/movement/: _mside, mirrored for left, _mup, _mdown;
+ *  every unit has all three), then its standing sprite, facing its army's way, once it stops. */
+export function moveAlong(path, f) {
+  const n = (path?.length ?? 0) - 1;
+  if (n < 1) return null;
+  const i = Math.min(n - 1, Math.max(0, Math.floor(f * n)));
+  const dx = path[i + 1][0] - path[i][0], dy = path[i + 1][1] - path[i][1];
+  return dx ? (dx > 0 ? 'right' : 'left') : dy ? (dy > 0 ? 'down' : 'up') : null;
+}
+
 export class Replay {
   /** opts: {data: {units, terrain, tmap}, art, shots: which to play (default all, in order),
    *  camera: zoom to each shot, aspect: the camera box's height / width (0.72; 1 for a square
@@ -217,7 +229,7 @@ export class Replay {
       const u0 = before.units[st.unit_id];
       if (u0) {
         const f = ease(p), [x, y] = alongPath(st.path, f);
-        state = { ...before, units: { ...before.units, [st.unit_id]: { ...u0, x, y, moved: false, face: p < 1 ? faceAlong(st.path, f) : null } } };
+        state = { ...before, units: { ...before.units, [st.unit_id]: { ...u0, x, y, moved: false, face: p < 1 ? faceAlong(st.path, f) : null, move: p < 1 ? moveAlong(st.path, f) : null } } };
         if (this.trail > 0 && p < 1) trail = [st.unit_id, st.path, f];
       } else state = before;
       if (this.ghost) arrow = [st.path, ease(p), 1];
@@ -242,7 +254,8 @@ export class Replay {
       state = after;
       if (u0 && t) {
         const f = ease(p), dx = st.to[0] - t.x;
-        state = { ...after, units: { ...after.units, [st.unit_id]: { ...u0, x: t.x + dx * f, y: t.y + (st.to[1] - t.y) * f, moved: p >= 1, face: p < 1 && dx ? (dx > 0 ? 'right' : 'left') : null } } };
+        state = { ...after, units: { ...after.units, [st.unit_id]: { ...u0, x: t.x + dx * f, y: t.y + (st.to[1] - t.y) * f, moved: p >= 1, face: p < 1 && dx ? (dx > 0 ? 'right' : 'left') : null,
+          move: p < 1 ? (dx ? (dx > 0 ? 'right' : 'left') : st.to[1] !== t.y ? (st.to[1] > t.y ? 'down' : 'up') : null) : null } } };
       }
     } else if (seg.phase === 'explode' || seg.phase === 'launch') {
       state = p < 0.35 ? before : after;

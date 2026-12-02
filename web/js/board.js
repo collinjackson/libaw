@@ -374,8 +374,11 @@ export class Board {
       const flip = mirrorOdd && order.indexOf(u.owner) % 2 === 1;
       // A unit on the move faces the way it goes (u.face: 'left' or 'right', set by the replay for
       // the frame), as AWBW turns its sprite; otherwise it faces its army's way.
-      const turn = !!u.face && u.face !== this.facing(u, flip);
-      const ssig = `${u.kind}|${u.owner}|${flip}|${turn}`;
+      // With AWBW art, u.move picks its movement sprite (up and down too); without, the standing
+      // sprite turns to u.face.
+      const move = u.move && this.art?.moving ? u.move : null;
+      const turn = !move && !!u.face && u.face !== this.facing(u, flip);
+      const ssig = `${u.kind}|${u.owner}|${flip}|${turn}|${move}`;
       if (e.ssig !== ssig) {
         e.ssig = ssig;
         e.spr.replaceChildren();
@@ -383,7 +386,8 @@ export class Board {
         const mir = (parent) => el('g', { transform: `translate(${TILE} 0) scale(-1 1)` }, parent);
         const outer = turn ? mir(e.spr) : e.spr;
         const at = flip ? mir(outer) : outer;
-        if (!this.art?.unit?.(u, at, { x: 0, y: 0, size: TILE, flip })) use(sid, 0, 0, at);
+        if (!(move && this.art.moving(u, at, { x: 0, y: 0, size: TILE, flip, dir: move }))
+            && !this.art?.unit?.(u, at, { x: 0, y: 0, size: TILE, flip })) use(sid, 0, 0, at);
       }
       const hp = displayHp(u), unknown = hpUnknown(u);
       // One status badge in the bottom-left corner, as AWBW shows it: capturing, loaded, hidden
