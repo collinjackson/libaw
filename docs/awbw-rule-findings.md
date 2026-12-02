@@ -152,7 +152,7 @@ Left for the engine's author: each needs new machinery rather than a corrected r
 |---|---|---|
 | B17 | Teleport tiles: every unit crosses them for 0 movement and 0 fuel in any weather, a path may jump along a chain of them, nothing may stop or be dropped on one, and they are never visible in fog. No league map has them. Team game 1627506 has them: 108 of its fog-map misses are Teleport tiles the engine shows. | Treated like plains |
 | B21 | The Black Bomb can explode: 5 HP to every uncarried unit within 3 tiles, own included, floor 0.1, and the bomb is gone. Banned by default. | No such action |
-| B22 | Optional game settings: lab units (buildable only while the player owns a lab), a day limit (most properties wins), starting funds. | Not modelled |
+| B22 | Optional game settings: lab units (buildable only while the player owns a lab), a day limit (most properties wins), starting funds. | Lab units modelled (2026-12-01): `State::lab_units`, default none; the generator offers a lab unit only to a player owning a Lab, the simulator applies a recorded build either way. Evidence: the league list pages show a "Lab:" restriction beside "Banned:" for each game, "None" in all 1160; recorded custom games build Mega Tanks and Piperunners with no Lab owned (team game 1759895 from day 3, its one Lab neutral at every one of them; 131 builds in 43 games on maps without Labs). Live game 1771266 locks Mega Tank and Piperunner. Not settled: whether a teammate's Lab counts (the engine requires one's own). Day limit and starting funds: not modelled |
 
 ## Checked and matching
 

@@ -169,6 +169,13 @@ pub fn is_urban_property(terrain: u16) -> bool {
     matches!(tables().tile(terrain).building, Some(B::City | B::Base | B::Airport | B::Port | B::HQ | B::ComTower | B::Lab))
 }
 
+/// Whether `pid` may build `kind` under the game's lab-unit setting (`State::lab_units`): a
+/// lab unit needs a Lab of the player's own.
+pub fn lab_allows(s: &State, pid: PlayerId, kind: crate::data::UnitType) -> bool {
+    !s.lab_units.contains(&kind)
+        || s.buildings.values().any(|b| b.owner == Some(pid) && tables().tile(b.terrain).building == Some(B::Lab))
+}
+
 /// A league game's capture limit: 70% of the map's income properties, rounded down (what
 /// the public pages of seven recorded league games show).
 /// AWBW's league games (and its default for new games): 50 units a player.

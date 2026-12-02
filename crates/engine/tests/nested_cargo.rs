@@ -15,7 +15,7 @@ fn a_lost_lander_takes_its_apc_and_the_apcs_infantry() {
     let mut s = State {
         width: 3, height: 1, terrain: vec![28; 3], buildings: BTreeMap::new(), units: BTreeMap::new(), players: vec![p(1), p(2)],
         current: 2, day: 5, funds_per_property: 1000, weather: 'C', weather_setting: Default::default(), weather_seed: 0, move_override: BTreeMap::new(), powers: false,
-        seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], unit_limit: None, capture_limit: None,
+        seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], unit_limit: None, capture_limit: None,
     };
     s.units.insert(1, unit(1, "Lander", None, vec![2]));
     s.units.insert(2, unit(2, "APC", Some(1), vec![3]));

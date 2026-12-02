@@ -313,6 +313,7 @@ pub fn builds(s: &State) -> Vec<(Pos, U)> {
         for (name, info) in tables().units() {
             if classes.contains(&info.move_type)
                 && !s.banned.contains(&name)
+                && crate::rules::lab_allows(s, me, name)
                 && co::price(info.cost as i64, &p.co, &p.power) <= p.funds
             {
                 out.push((pos, name));
@@ -336,13 +337,13 @@ fn build_classes(terrain: u16, p: &crate::state::Player) -> &'static [M] {
 }
 
 /// The build menu of the building at `at` as its owner sees it: every unit it makes (none
-/// banned), cheapest first, at the owner's CO's price, whether or not they can afford it.
+/// banned, no lab unit without a Lab), cheapest first, at the owner's CO's price, whether or not they can afford it.
 pub fn build_menu(s: &State, at: Pos) -> Vec<(U, i64)> {
     let Some(b) = s.buildings.get(&at) else { return vec![] };
     let Some(p) = b.owner.and_then(|o| s.player(o)) else { return vec![] };
     let classes = build_classes(b.terrain, p);
     let mut out: Vec<(U, i64)> = tables().units()
-        .filter(|(name, info)| classes.contains(&info.move_type) && !s.banned.contains(name))
+        .filter(|(name, info)| classes.contains(&info.move_type) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name))
         .map(|(name, info)| (name, co::price(info.cost as i64, &p.co, &p.power)))
         .collect();
     out.sort_by_key(|&(name, cost)| (cost, tables().unit(name).cost));

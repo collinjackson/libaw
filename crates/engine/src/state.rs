@@ -157,6 +157,15 @@ pub struct State {
     /// generator leaves them out; the simulator applies a recorded build either way.
     #[serde(default = "default_bans")]
     pub banned: Vec<crate::data::UnitType>,
+    /// Lab units: units a player may build only while owning a Lab (AWBW's per-game "Lab"
+    /// restriction, listed beside the bans in a game's settings; a game on a map with Labs may
+    /// name Mega Tank and Piperunner, as live game 1771266 does). Default none, as in every league
+    /// game: the league list pages show "Lab: None" for all 1160 games on them, and recorded
+    /// custom games build both kinds with no Lab owned (team game 1759895: Piperunners and Mega
+    /// Tanks from day 3 while its one Lab stayed neutral). The records don't carry the setting.
+    /// The generator leaves them out; the simulator applies a recorded build either way.
+    #[serde(default)]
+    pub lab_units: Vec<crate::data::UnitType>,
     /// Units a player may have at most, carried ones included: at the limit the generator
     /// offers no builds and Sensei's powers spawn no further (the simulator applies a
     /// recorded build either way). The records don't carry the setting, and AWBW's custom

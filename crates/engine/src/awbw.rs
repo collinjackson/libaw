@@ -187,6 +187,7 @@ pub fn state_from(turn: &Value) -> State {
         seams: false,
         dives: false,
         banned: crate::state::default_bans(),
+        lab_units: vec![],
         unit_limit: crate::state::default_unit_limit(),
         capture_limit: None,
         deletes: false,
