@@ -69,7 +69,7 @@ impl Agent {
                 Ok(v)
             }
             Agent::Http { url, bot, agent } => {
-                let body = json!({"player_id": s.current, "seed": seed, "game": game, "bot": bot, "powers": s.powers, "banned": s.banned, "state": to_turn_json(s, template)});
+                let body = json!({"player_id": s.current, "seed": seed, "game": game, "bot": bot, "powers": s.powers, "dives": s.dives, "banned": s.banned, "state": to_turn_json(s, template)});
                 let mut r = agent.post(format!("{url}/act")).send_json(&body).map_err(|e| format!("http: {e}"))?;
                 r.body_mut().read_json::<Value>().map_err(|e| format!("bad json: {e}"))
             }
@@ -195,6 +195,12 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
     }
     if std::env::var("MATCH_POWERS").is_ok() {
         s.powers = true;
+    }
+    // MATCH_DIVES=1: Subs dive and Stealths hide, as on AWBW (default off: contract v1 has no
+    // dives). Bots are told through the request's "dives" field; dived units out of a seat's
+    // sight are already left out of its view (fog::player_view).
+    if std::env::var("MATCH_DIVES").is_ok() {
+        s.dives = true;
     }
     // MATCH_CO=Name: every player plays that CO (a mirror match, for self-play on one CO).
     if let Ok(v) = std::env::var("MATCH_CO") {
