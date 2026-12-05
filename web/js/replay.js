@@ -80,7 +80,10 @@ export class Replay {
    *  on. ghostEngine(wasm module) fills in what needs libaw's engine (ranges, menus, damage); without
    *  it the ghost still plays, showing less. ghostPace scales the ghost's segments (0: none), for a
    *  page that's behind; setGhostPace changes it while playing. */
-  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false, view = null } = {}) {
+  /** overlap: seconds between the starts of moves that may run at once (story.timeline's overlap;
+   *  0, the default, plays one shot at a time). Shots then hold only briefly. Not with the ghost,
+   *  which acts each move out one at a time. */
+  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false, view = null, overlap = 0 } = {}) {
     this.art = art;
     // Whose view to draw (game.engineView): state -> {state, visible}; null draws everything.
     this.view = view;
@@ -96,7 +99,7 @@ export class Replay {
     // What the engine works out for the ghost, by step: ranges (Sets of "x,y"), the unit menu's
     // options, the damage box, landing tiles, the build menu.
     this.ghost = ghost ? { move: {}, attack: {}, menu: {}, damage: {}, drop: {}, build: {} } : null;
-    this.timing = { before, dur, hold };
+    this.timing = { before, dur, hold, overlap: ghost ? 0 : Math.max(0, overlap || 0) };
     this.ghostPace = ghostPace;
     this.layout();
     this.camera = camera;
@@ -134,12 +137,13 @@ export class Replay {
 
   /** Lays out the timeline: the caller's phases and the ghost's (at this.ghostPace). */
   layout() {
-    const { before, dur, hold } = this.timing;
+    const { before, dur, overlap } = this.timing;
+    const hold = this.timing.hold ?? (overlap ? () => 0.15 : null);
     const plan = this.ghost ? ghostPlan(this.sb, this.states, { pace: this.ghostPace, menus: this.ghost.menu }) : { pre: {}, post: {}, asks: {} };
     this.plan = plan;
     const pre = (st, i, sh) => [...(plan.pre[i] ?? []), ...((before && before(st, i, sh)) ?? [])];
     const post = (st, i) => (plan.post[i] ?? []).map((x) => ({ ...x, post: true }));
-    this.tl = timeline(this.sb, this.shots, { before: pre, after: post, dur, hold });
+    this.tl = timeline(this.sb, this.shots, { before: pre, after: post, dur, hold, overlap });
     this.duration = this.tl.duration;
     this._cam = null;
   }
@@ -264,6 +268,8 @@ export class Replay {
       const u = after.units[st.target_id];
       if (u) fx = () => { this.flash(u.x, u.y, 1 - p, 'fx-build'); if (p > 0.2) this.pop(u.x, u.y, '+', (p - 0.2) / 0.8, 'fx-cap'); };
     }
+    // Overlapped moves (timeline overlap): the later shots' units already on their way, on top.
+    if (this.timing.overlap && !seg.ghost) state = this.movesUnderWay(state, seg, t);
     // Units that have acted are greyed, as on AWBW; one moving keeps its colour until it stops.
     const v = this.viewed(state, before, after);
     // In a player's view, what happens out of their sight draws no effects (a power shows anyway).
@@ -279,6 +285,23 @@ export class Replay {
     if (this.ghost && !this.idle && !(overlay && !seg.ghost) && t < this.duration + GT.idle) { const c = this.cursorAt(t); if (c) this.cursor(c.at, c.p, c.press); }
     this.setCamera(seg, p);
     if (seg.shot !== this.lastShot) { this.lastShot = seg.shot; this.onShot(seg.shot, this.shots.indexOf(seg.shot)); }
+  }
+
+  /** state with the units of moves after seg (later in the timeline's order) that have started
+   *  by t drawn where they are along their paths (at their ends once there, greyed). */
+  movesUnderWay(state, seg, t) {
+    const segs = this.tl.segs;
+    let units = null;
+    for (let i = segs.indexOf(seg) + 1; i < segs.length; i++) {
+      const g = segs[i];
+      if (g.phase !== 'move' || t < g.t0 || g.step <= seg.step) continue;
+      const st = this.sb.steps[g.step], u0 = state.units[st.unit_id] ?? this.states[g.step].units[st.unit_id];
+      if (!u0 || !st.path?.length) continue;
+      const p = Math.min(1, (t - g.t0) / Math.max(1e-6, g.t1 - g.t0)), f = ease(p), [x, y] = alongPath(st.path, f);
+      units ??= { ...state.units };
+      units[st.unit_id] = { ...u0, x, y, moved: p >= 1, face: p < 1 ? faceAlong(st.path, f) : null, move: p < 1 ? moveAlong(st.path, f) : null };
+    }
+    return units ? { ...state, units } : state;
   }
 
   /** The board's layers for this frame's effects, emptied. */

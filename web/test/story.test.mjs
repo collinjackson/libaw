@@ -73,3 +73,26 @@ console.log('moved flags ok');
   ];
   assert.deepEqual(S.shots({ player: 1, steps }).map((s) => [s.from, s.to]), [[0, 1], [1, 2], [2, 4]]);
 }
+
+{  // overlap: moves of independent units run at once; what follows a move waits for every earlier shot
+  const u = (id, x, y) => unit(id, 1, 'Infantry', x, y);
+  const ob = { ...sb, start: { ...sb.start, units: { 1: u(1, 0, 0), 2: u(2, 0, 2), 3: u(3, 0, 4), 4: unit(4, 2, 'Infantry', 3, 4) } },
+    steps: [
+      { type: 'move', unit_id: 1, path: [[0, 0], [1, 0], [2, 0]] },
+      { type: 'move', unit_id: 2, path: [[0, 2], [1, 2], [2, 2]] },
+      { type: 'move', unit_id: 3, path: [[0, 4], [1, 4], [2, 4]] },
+      { type: 'fire', attacker: { unit_id: 3, at: [2, 4], hp: { lo: 91, hi: 100 }, display_hp: 10 }, defender: { unit_id: 4, at: [3, 4], hp: { lo: 40, hi: 50 }, display_hp: 5 } },
+      { type: 'move', unit_id: 2, path: [[2, 2], [2, 3]] },   // the same tiles as an earlier shot: waits
+      { type: 'end', next: 2 },
+    ] };
+  const sh = S.shots(ob), seq = S.timeline(ob, sh), ov = S.timeline(ob, sh, { overlap: 0.1, hold: () => 0.1 });
+  const mv = (tl, step) => tl.segs.find((g) => g.step === step && g.phase === 'move');
+  assert.equal(mv(ov, 1).t0, 0.1, 'the second move starts 0.1 s after the first');
+  assert.equal(mv(ov, 2).t0, 0.2);
+  const end1 = Math.max(...ov.segs.filter((g) => g.step <= 1).map((g) => g.t1));
+  assert.ok(ov.segs.find((g) => g.phase === 'fire').t0 >= end1 - 1e-9, 'the attack waits for the moves before it');
+  assert.ok(mv(ov, 4).t0 >= Math.max(...ov.segs.filter((g) => g.step === 1).map((g) => g.t1)) - 1e-9, 'a shot on an earlier one\'s tiles waits for it');
+  assert.ok(ov.duration < seq.duration, 'shorter than one at a time');
+  assert.deepEqual(ov.segs.map((g) => g.step), [...ov.segs.map((g) => g.step)].sort((a, b) => a - b), 'segments stay in shot order');
+}
+console.log('story overlap ok');

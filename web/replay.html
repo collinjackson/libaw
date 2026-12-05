@@ -130,6 +130,8 @@ import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOUR
 // &pad=even (as much room below the board as above it, for tall sprites),
 // &ghost=1 (act out each step first, as the player's cursor and menus would: docs/replay-viewer.md),
 // &ghostpace=K (the ghost's segments K times as long: 0.5 twice as fast, 0 none),
+// &overlap=S (no ghost: moves run at once, each S seconds after the last, as fast-paced videos of a
+// turn show them; attacks and captures still one at a time: story.timeline's overlap),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
 // &theme=light|dark|auto (js/theme.js: the chrome's colours; auto follows the system, dark with capture=1;
@@ -182,7 +184,7 @@ async function setup(t0 = 0) {
   const hover = rp?.board.hoverTile ?? null;
   rp?.board.destroy();
   const art = $('art').value === 'awbw' ? awbwLook(armed(sb), { animate: $('anim').checked, shoals: $('shoals').value, water, sides: q.get('face') === 'sides' }) : null;
-  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null });
+  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null });
   if (rp.ghost) loadEngine().catch(() => null);
   // AWBW's top-row sprites stand above the board: learn their heights before the first frame,
   // so the board (and a capture's frame size) has room for them from the start.

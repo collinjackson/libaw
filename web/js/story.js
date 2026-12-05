@@ -152,8 +152,16 @@ export const DUR = { tile: 0.14, fire: 1.1, capture: 0.9, power: 1.6, build: 0.5
  *  before(step, i, shot) -> [{phase, dur}]: extra segments a caller plays ahead of a step (its
  *  own phases, drawn by the viewer's overlays); a segment's other fields are kept on it.
  *  after(step, i, shot): the same, played right after the step. dur(step) -> seconds or null: a caller's length for
- *  a step (e.g. longer for a kill), else DUR's. hold(shot) -> seconds or null: the pause after a shot. */
-export function timeline(sb, chosen, { before = null, after = null, dur = null, hold = null } = {}) {
+ *  a step (e.g. longer for a kill), else DUR's. hold(shot) -> seconds or null: the pause after a shot.
+ *  overlap: seconds (> 0) between the starts of shots whose moves may run at once, as fast-paced
+ *  videos of a turn show it: a shot led by a move starts that long after the one before it (also a
+ *  move), unless its tiles (path and targets) meet those of a shot still running, when it waits
+ *  for that one. Whatever follows a move (an attack, a capture, the hold) still waits for every
+ *  earlier shot to end, so actions never overlap. Segments stay in shot order (a viewer draws the
+ *  earliest unfinished one, with the other moves under way on top: Replay.renderAt), and their
+ *  times may then overlap. Shots with a caller's extra segments are never overlapped. */
+export function timeline(sb, chosen, { before = null, after = null, dur = null, hold = null, overlap = 0 } = {}) {
+  if (overlap > 0) return overlapped(sb, chosen, { before, after, dur, hold, lag: overlap });
   const segs = [];
   let t = 0;
   for (const sh of chosen) {
@@ -176,6 +184,55 @@ export function timeline(sb, chosen, { before = null, after = null, dur = null, 
     t += h;
   }
   return { segs, duration: t };
+}
+
+// timeline's overlap layout: each shot's segments are laid out on their own (from 0), then placed.
+function overlapped(sb, chosen, { before, after, dur, hold, lag }) {
+  const segs = [], open = [];   // open: shots placed so far, {tiles, end}
+  let end = 0, lastStart = null, lastMoveLed = false;
+  const key = ([x, y]) => `${x},${y}`;
+  for (const sh of chosen) {
+    const own = [];
+    let t = 0, extras = false;
+    for (let i = sh.from; i < sh.to; i++) {
+      const st = sb.steps[i];
+      const extra = (xs) => { for (const x of xs ?? []) { extras = true; own.push({ ...x, t0: t, t1: t + x.dur, step: i, phase: x.phase, shot: sh }); t += x.dur; } };
+      extra(before?.(st, i, sh));
+      const d = dur?.(st) ?? (st.type === 'move' ? Math.max(1, st.path.length - 1) * DUR.tile : (DUR[st.type] ?? DUR.other));
+      own.push({ t0: t, t1: t + d, step: i, phase: st.type, shot: sh });
+      t += d;
+      extra(after?.(st, i, sh));
+    }
+    const h = hold?.(sh) ?? DUR.hold;
+    own.push({ t0: t, t1: t + h, step: sh.to - 1, phase: 'hold', shot: sh });
+    const first = sb.steps[sh.from];
+    const moveLed = !extras && first?.type === 'move' && own[0].phase === 'move';
+    const tiles = new Set([...(sh.tiles ?? []), ...(first?.path ?? [])].map(key));
+    let start = end;
+    if (moveLed && lastMoveLed && lastStart != null) {
+      start = lastStart + lag;
+      for (const o of open) if (o.end > start && [...tiles].some((k) => o.tiles.has(k))) start = Math.max(start, o.end);
+      start = Math.min(start, end);
+    }
+    // The move at start; what follows it once every earlier shot is over (a lone move's hold at once).
+    const mv = own[0], rest = own.slice(1);
+    let shotEnd;
+    if (moveLed) {
+      segs.push({ ...mv, t0: start, t1: start + (mv.t1 - mv.t0) });
+      let t2 = start + (mv.t1 - mv.t0);
+      if (rest.some((g) => g.phase !== 'hold')) t2 = Math.max(t2, end);
+      for (const g of rest) { segs.push({ ...g, t0: t2, t1: t2 + (g.t1 - g.t0) }); t2 += g.t1 - g.t0; }
+      shotEnd = t2;
+    } else {
+      for (const g of own) segs.push({ ...g, t0: g.t0 + start, t1: g.t1 + start });
+      shotEnd = start + t;
+      shotEnd += h;
+    }
+    open.push({ tiles, end: shotEnd });
+    end = Math.max(end, shotEnd);
+    lastStart = start; lastMoveLed = moveLed;
+  }
+  return { segs, duration: end };
 }
 
 /** The time in timeline `to` that shows what `from` shows at t: the same segment (by step, phase

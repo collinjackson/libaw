@@ -48,6 +48,7 @@ URL options:
 | `damage=1` | With the ghost, show the damage box (damage and counter ranges) while the cursor is on an attack's target. Off by default: it's only up for a moment. |
 | `armies=bm,os` | With AWBW's art, draw each seat (in turn order) as that army instead of its own, like AWBW's army override for players who can't tell two armies apart. Leave one blank to keep it. |
 | `ghostpace=K` | The ghost's segments K times as long (`0.5` twice as fast, `0` no ghost). |
+| `overlap=S` | Moves run at once, each S seconds after the one before (as fast-paced videos of a turn show them); a move whose tiles meet a running shot's waits for it, and attacks, captures and the rest stay one at a time. Shots hold only briefly. Ignored with `ghost=1`. |
 
 ### The ghost (`ghost=1`)
 
