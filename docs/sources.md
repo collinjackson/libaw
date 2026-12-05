@@ -19,6 +19,12 @@ Where libaw's rules and data come from, under what terms, and what each is used 
   - Terms: MIT (stated on its Greasy Fork page and in the script).
   - Used for: how AWBW's game page receives live spectator updates, so Battle Lab's relay can
     follow a game as it's played. Its look (arrows, cursor) is credited in Battle Lab's settings.
+- **[AWBW Colorschemes & Themes](https://greasyfork.org/en/scripts/608154-awbw-colorschemes-themes)**
+  by TheFineMelody (userscript, v1.1.2 read 2026-12-05).
+  - Terms: MIT (stated on its Greasy Fork page and in the script's `@license` header; checked
+    2026-12-05).
+  - Used for: Battle Lab's theme palettes (the five army themes, Nord, Tokyo Night) and the Dim
+    map idea. Credited in Battle Lab's settings, with the MIT notice in its `docs/sources.md`.
 - **AWBW wiki.**
   - Terms: CC BY-SA (fandom).
   - Used for: rule descriptions, not copied text.
