@@ -78,6 +78,8 @@
   .days span { position: absolute; transform: translateX(-50%); }
   .keys { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
   body.game .controls #btn-play, body.game .controls #scrub { display: none; }
+  /* style.css's .game (a game's card) isn't for the page: its padding pushed the board 9px right, clipping its right edge. */
+  body.game { padding: 0; border: 0; border-radius: 0; }
 </style>
 </head>
 <body>
