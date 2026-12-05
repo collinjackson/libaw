@@ -80,6 +80,10 @@ export class Replay {
    *  on. ghostEngine(wasm module) fills in what needs libaw's engine (ranges, menus, damage); without
    *  it the ghost still plays, showing less. ghostPace scales the ghost's segments (0: none), for a
    *  page that's behind; setGhostPace changes it while playing. */
+  /** cloud (a property, set after construction): (state) => {visible: Set of "x,y", unseen: Set of
+   *  unit ids} or null: the player to move's sight, drawn for a viewer who sees everything (a bot
+   *  game played with fog): the board's fog (Board.fogStyle 'cloud') over the rest, units dimmed
+   *  where that player can't see them. Not with view. */
   /** overlap: seconds between the starts of moves that may run at once (story.timeline's overlap;
    *  0, the default, plays one shot at a time). Shots then hold only briefly. Not with the ghost,
    *  which acts each move out one at a time. */
@@ -272,6 +276,13 @@ export class Replay {
     if (this.timing.overlap && !seg.ghost) state = this.movesUnderWay(state, seg, t);
     // Units that have acted are greyed, as on AWBW; one moving keeps its colour until it stops.
     const v = this.viewed(state, before, after);
+    // cloud: what the player to move can see, shown to a viewer who sees everything: a cloud over
+    // the rest, and the units under it (and hidden ones) dimmed. Effects still all show.
+    const cl = !this.view && this.cloud ? this.cloud(before) : null;
+    if (cl) {
+      v.visible = cl.visible;
+      if (cl.unseen?.size) { const units = { ...v.state.units }; for (const id of cl.unseen) if (units[id]) units[id] = { ...units[id], unseen: true }; v.state = { ...v.state, units }; }
+    }
     // In a player's view, what happens out of their sight draws no effects (a power shows anyway).
     if (this.view && seg.phase !== 'power' && !v.seen([...(seg.shot?.tiles ?? []), ...(seg.shot?.focus ? [seg.shot.focus] : [])])) fx = arrow = under = null;
     this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks, visible: v.visible });

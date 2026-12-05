@@ -147,7 +147,9 @@ export class Board {
       L.fog.replaceChildren();
       if (visible)
         for (let y = 0; y < state.height; y++)
-          for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use('o-fog', x, y, L.fog);
+          for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use(this.fogStyle === 'cloud' ? 'o-cloud' : 'o-fog', x, y, L.fog);
+      // A cloud (fogStyle 'cloud'): soft-edged grey over what's out of sight, units drawn on top.
+      if (this.fogStyle === 'cloud') L.fog.setAttribute('filter', 'url(#libaw-cloud)');
     }
     // Highlights (redrawn when a different set is passed; the caller's arrows are cleared).
     const mk = Object.entries(marks).map(([k, v]) => [k, v, v?.size]);
@@ -176,6 +178,8 @@ export class Board {
     // Units that have acted are dimmed with an SVG filter: Safari (and so every iPhone browser)
     // ignores CSS filter functions such as brightness() on SVG elements.
     const defs = el('defs', {}, s);
+    const cdef = el('filter', { id: 'libaw-cloud', x: '-5%', y: '-5%', width: '110%', height: '110%' }, defs);
+    el('feGaussianBlur', { stdDeviation: 5 }, cdef);
     const fdef = el('filter', { id: 'libaw-moved', 'color-interpolation-filters': 'sRGB' }, defs);
     el('feColorMatrix', { type: 'matrix', values: MOVED_MATRIX }, fdef);
     const L = { defs };
@@ -366,7 +370,7 @@ export class Board {
         e = { g, spr: el('g', {}, g), deco: el('g', {}, g) };
         this._units.set(u.id, e);
       }
-      const c = `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${selected === u.id ? ' selected' : ''}`;
+      const c = `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${u.unseen ? ' unseen' : ''}${selected === u.id ? ' selected' : ''}`;
       if (e.cls !== c) e.g.setAttribute('class', (e.cls = c));
       e.x = u.x * TILE; e.y = u.y * TILE;
       const tr = `translate(${e.x} ${e.y})`;
