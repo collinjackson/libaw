@@ -943,7 +943,7 @@ window.__replay = {
     if (stop) { stop(); stop = null; $('btn-play').textContent = 'Play'; }
     const old = fade ? unitsSnapshot() : null;
     sb = next;
-    const r = rp, from = r.load(sb);
+    const r = rp, from = r.load(sb, { at: t });
     await r.board.measureArt(r.states.slice(from));
     if (r !== rp) return;
     if (r.ghost) {

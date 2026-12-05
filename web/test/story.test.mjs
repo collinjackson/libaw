@@ -96,3 +96,11 @@ console.log('moved flags ok');
   assert.deepEqual(ov.segs.map((g) => g.step), [...ov.segs.map((g) => g.step)].sort((a, b) => a - b), 'segments stay in shot order');
 }
 console.log('story overlap ok');
+{  // overlap with earliest: a step that came in later never starts before it came in
+  const u = (id, x, y) => unit(id, 1, 'Infantry', x, y);
+  const ob = { ...sb, start: { ...sb.start, units: { 1: u(1, 0, 0), 2: u(2, 0, 2) } },
+    steps: [{ type: 'move', unit_id: 1, path: [[0, 0], [1, 0]] }, { type: 'move', unit_id: 2, path: [[0, 2], [1, 2]] }] };
+  const tl = S.timeline(ob, S.shots(ob), { overlap: 0.1, earliest: (i) => (i === 1 ? 0.5 : null) });
+  assert.equal(tl.segs.find((g) => g.step === 1 && g.phase === 'move').t0, 0.5);
+}
+console.log('story earliest ok');

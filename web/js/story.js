@@ -159,9 +159,11 @@ export const DUR = { tile: 0.14, fire: 1.1, capture: 0.9, power: 1.6, build: 0.5
  *  for that one. Whatever follows a move (an attack, a capture, the hold) still waits for every
  *  earlier shot to end, so actions never overlap. Segments stay in shot order (a viewer draws the
  *  earliest unfinished one, with the other moves under way on top: Replay.renderAt), and their
- *  times may then overlap. Shots with a caller's extra segments are never overlapped. */
-export function timeline(sb, chosen, { before = null, after = null, dur = null, hold = null, overlap = 0 } = {}) {
-  if (overlap > 0) return overlapped(sb, chosen, { before, after, dur, hold, lag: overlap });
+ *  times may then overlap. Shots with a caller's extra segments are never overlapped.
+ *  earliest(i) -> seconds or null (overlap only): no shot starting at step i begins before then (a
+ *  game followed live: a step that came in at t never starts in the past). */
+export function timeline(sb, chosen, { before = null, after = null, dur = null, hold = null, overlap = 0, earliest = null } = {}) {
+  if (overlap > 0) return overlapped(sb, chosen, { before, after, dur, hold, lag: overlap, earliest });
   const segs = [];
   let t = 0;
   for (const sh of chosen) {
@@ -187,7 +189,7 @@ export function timeline(sb, chosen, { before = null, after = null, dur = null, 
 }
 
 // timeline's overlap layout: each shot's segments are laid out on their own (from 0), then placed.
-function overlapped(sb, chosen, { before, after, dur, hold, lag }) {
+function overlapped(sb, chosen, { before, after, dur, hold, lag, earliest }) {
   const segs = [], open = [];   // open: shots placed so far, {tiles, end}
   let end = 0, lastStart = null, lastMoveLed = false;
   const key = ([x, y]) => `${x},${y}`;
@@ -214,6 +216,7 @@ function overlapped(sb, chosen, { before, after, dur, hold, lag }) {
       for (const o of open) if (o.end > start && [...tiles].some((k) => o.tiles.has(k))) start = Math.max(start, o.end);
       start = Math.min(start, end);
     }
+    start = Math.max(start, earliest?.(sh.from) ?? 0);
     // The move at start; what follows it once every earlier shot is over (a lone move's hold at once).
     const mv = own[0], rest = own.slice(1);
     let shotEnd;

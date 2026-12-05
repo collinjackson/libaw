@@ -123,13 +123,16 @@ export class Replay {
    *  differs. A storyboard that starts where this one did and repeats its steps keeps the states
    *  (and the ghost's engine results) worked out for them. Returns the index of the first new step
    *  (0 for a different turn). shots: as the constructor's (default all). */
-  load(sb, { shots = null } = {}) {
+  load(sb, { shots = null, at = null } = {}) {
     const old = this.sb, n = old.steps.length;
     const same = sb.steps.length >= n && JSON.stringify(sb.start) === JSON.stringify(old.start)
       && sb.steps.slice(0, n).every((st, i) => JSON.stringify(st) === JSON.stringify(old.steps[i]));
     const from = same ? n : 0;
     if (same) for (let i = n; i < sb.steps.length; i++) this.states.push(applyStep(this.states[i], sb.steps[i]));
     else this.states = statesOf(sb);
+    // at: where the viewer is on the timeline as the new steps come in (overlap: none starts before it).
+    if (!same) this.arrival = {};
+    else if (at != null) for (let i = n; i < sb.steps.length; i++) this.arrival[i] ??= at;
     this.sb = sb;
     this.order = sb.start.players.map((p) => p.id);
     this.shots = shots ?? allShots(sb);
@@ -147,7 +150,7 @@ export class Replay {
     this.plan = plan;
     const pre = (st, i, sh) => [...(plan.pre[i] ?? []), ...((before && before(st, i, sh)) ?? [])];
     const post = (st, i) => (plan.post[i] ?? []).map((x) => ({ ...x, post: true }));
-    this.tl = timeline(this.sb, this.shots, { before: pre, after: post, dur, hold, overlap });
+    this.tl = timeline(this.sb, this.shots, { before: pre, after: post, dur, hold, overlap, earliest: (i) => this.arrival?.[i] ?? null });
     this.duration = this.tl.duration;
     this._cam = null;
   }
