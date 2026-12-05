@@ -731,6 +731,11 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
             if price > p.funds || s.unit_at(at.0, at.1).is_some() {
                 return Err(format!("can't build {kind} at {at:?}"));
             }
+            // The game's unit limit (AWBW's default 50; carried units count): builds() offers
+            // none at the cap, and a bot that sends one anyway is refused, as on AWBW.
+            if crate::rules::at_unit_limit(s, me) {
+                return Err(format!("can't build {kind} at {at:?}: unit limit"));
+            }
             s.player_mut(me).unwrap().funds -= price;
             let id = s.units.keys().max().copied().unwrap_or(0) + 1;
             let info = tables().unit(kind);

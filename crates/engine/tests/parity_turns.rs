@@ -471,6 +471,18 @@ fn no_builds_at_the_unit_limit() {
     assert!(!at_unit_limit(&s, me) && !libaw::actions::builds(&s).is_empty());
     s.unit_limit = Some(mine);
     assert!(at_unit_limit(&s, me) && libaw::actions::builds(&s).is_empty());
+    // A build sent anyway is refused (the Arena applies bots' actions with sim::step).
+    let build = libaw::actions::Action::Build { at: base, kind: "Infantry".into() };
+    assert!(libaw::sim::step(&mut s.clone(), &build, &mut |l: i32, _| l).is_err());
+    // Carried units count toward it.
+    let mut c = s.clone();
+    c.unit_limit = Some(mine + 1);
+    assert!(libaw::sim::step(&mut c.clone(), &build, &mut |l: i32, _| l).is_ok());
+    let id = c.units.keys().max().unwrap() + 1;
+    let mut rider = c.units.values().find(|u| u.owner == me).unwrap().clone();
+    (rider.id, rider.carried_by) = (id, Some(rider.id));
+    c.units.insert(id, rider);
+    assert!(at_unit_limit(&c, me) && libaw::sim::step(&mut c, &build, &mut |l: i32, _| l).is_err());
     s.unit_limit = None;
     assert!(!libaw::actions::builds(&s).is_empty());
     assert_eq!(state().unit_limit, None, "records don't carry the limit, so none by default");
