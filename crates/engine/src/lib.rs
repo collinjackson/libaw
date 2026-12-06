@@ -18,6 +18,7 @@ pub(crate) mod prelude {
 
 pub mod actions;
 pub mod awbw;
+pub mod awbw_actions;
 pub mod baseline;
 pub mod co;
 pub mod combat;
