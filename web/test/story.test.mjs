@@ -104,3 +104,11 @@ console.log('story overlap ok');
   assert.equal(tl.segs.find((g) => g.step === 1 && g.phase === 'move').t0, 0.5);
 }
 console.log('story earliest ok');
+
+// A power that puts units on the board (Sensei's Copter Command) lists them, so the steps that
+// move and fire them find their owner (the reel once read "Player undefined's Infantry").
+const spawn = { ...sb, steps: [{ type: 'power', player: 1, co: 'Sensei', name: 'CO Power', super: false, spawned: [unit(30, 1, 'Infantry', 4, 4)] },
+  { type: 'move', unit_id: 30, path: [[4, 4], [4, 3]] }] };
+assert.equal(S.statesOf(spawn)[2].units[30].owner, 1);
+assert.equal(sb.start.units[30], undefined);
+console.log('story spawned ok');

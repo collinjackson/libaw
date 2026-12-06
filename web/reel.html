@@ -87,7 +87,7 @@ const [units, terrain, tmap, sprites, sb, water] = await Promise.all([
   q.get('water') ? json(q.get('water')).catch(() => null) : null,
 ]);
 $('sprites').innerHTML = sprites;
-const name = (id) => sb.names?.[id] ?? `Player ${id}`;
+const name = (id) => sb.names?.[id] ?? (id == null ? 'An army' : `Player ${id}`);   // never "Player undefined"
 const COLOURS = { os: '#e5603b', bm: '#3c7ee8', ge: '#3fae5a', yc: '#e8c22e', bh: '#7a5aa8', rf: '#b8322a', gs: '#8a96a3',
   bd: '#a47a4a', ab: '#f29a3a', js: '#8bc34a', ci: '#2e5fa8', pc: '#ef7fb6', tg: '#2fb3b3', pl: '#8e5ad6',
   ar: '#a2c23a', wn: '#d8dce6', aa: '#5ab8e8', ne: '#5a5a66', sc: '#a8b0b8', uw: '#6e5638' };
@@ -102,7 +102,7 @@ const shots = chosen.length ? chosen : all.slice(-1);
 // A plain line from the record, for a shot without a caption.
 function plain(sh) {
   const st = sb.steps[sh.to - 1], before = states[sh.to - 1];
-  const kind = (id) => before.units[id]?.kind ?? 'unit', owner = (id) => name(before.units[id]?.owner);
+  const kind = (id) => before.units[id]?.kind ?? 'unit', owner = (id) => name(before.units[id]?.owner ?? null);
   if (st.type === 'fire' && st.defender && st.attacker) {
     const d = st.defender, hp0 = Math.ceil((before.units[d.unit_id]?.hp?.hi ?? 100) / 10);
     return d.display_hp <= 0 ? `${owner(st.attacker.unit_id)}'s ${kind(st.attacker.unit_id)} destroys ${owner(d.unit_id)}'s ${kind(d.unit_id)}.`

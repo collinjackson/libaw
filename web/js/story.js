@@ -49,6 +49,7 @@ export function applyStep(state, step) {
       if (p) p.power = step.super ? 'S' : 'Y';
       const w = step.weather ?? powerWeather(step.co, step.super ? 'S' : 'Y');
       if (w) s.weather = w;
+      for (const u of step.spawned ?? []) units[u.id] = clone(u);   // units the power created (Sensei's Copter Command)
       if (step.super && step.co === 'Eagle')
         for (const u of Object.values(units)) if (u.owner === step.player && !['Infantry', 'Mech'].includes(u.kind)) u.moved = false;
       break;

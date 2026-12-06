@@ -172,6 +172,13 @@ pub fn steps_of_action(before: &State, a: &crate::actions::Action, after: &State
             if power_weather_of(before, *kind).is_some() {
                 p["weather"] = json!(after.weather.to_string());
             }
+            // Units the power put on the board (Sensei's Copter Command): later steps move and fire them,
+            // so a viewer replaying the steps needs to know they exist (else "Player undefined's Infantry").
+            let mut spawned: Vec<&Unit> = after.units.values().filter(|u| !before.units.contains_key(&u.id)).collect();
+            spawned.sort_by_key(|u| u.id);
+            if !spawned.is_empty() {
+                p["spawned"] = Value::Array(spawned.into_iter().map(unit_json).collect());
+            }
             out.push(p);
         }
         Action::Build { at, .. } => {

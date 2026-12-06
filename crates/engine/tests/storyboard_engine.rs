@@ -51,3 +51,24 @@ fn a_capture_counts_down_and_end_turn_names_the_next_player() {
     let end = play(&mut s, &Action::EndTurn);
     assert_eq!(end, vec![json!({"type": "end", "next": 1})]);
 }
+
+#[test]
+fn a_power_that_spawns_units_lists_them() {
+    // Sensei's Copter Command puts Infantry on her empty cities; later steps move and fire them, so a
+    // viewer replaying the steps must know they exist (the reel once read "Player undefined's Infantry").
+    let mut v = serde_json::to_value(board()).unwrap();
+    v["players"][0]["co"] = json!("Sensei");
+    v["players"][0]["meter"] = json!(1_000_000);
+    v["players"][0]["cop_cost"] = json!(1000);
+    v["players"][0]["scop_cost"] = json!(2000);
+    v["powers"] = json!(true);
+    v["buildings"] = json!([[4, 0, {"terrain": 34, "owner": 1, "capture": 20}]]);
+    let mut s: State = serde_json::from_value(v).unwrap();
+    let steps = play(&mut s, &Action::Power { kind: libaw::data::Power::Cop });
+    assert_eq!(steps[0]["type"], "power");
+    let spawned = steps[0]["spawned"].as_array().expect("the power's units are listed");
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(spawned[0]["kind"], "Infantry");
+    assert_eq!(spawned[0]["owner"], 1);
+    assert!(s.units.contains_key(&(spawned[0]["id"].as_u64().unwrap() as u32)));
+}
