@@ -10,10 +10,15 @@
 // sprites (lib.mjs: AWBW's site is never asked), so the AWBW-art cases test placement, size and
 // layering, not AWBW's pixels; their images are never saved as goldens.
 //
-// Tolerance: canvas mode paints each libaw sprite as an image rasterised at the tile's screen
-// size, where SVG rasterises the vector directly; edges where a tile ends mid-pixel are blended
-// differently. So a case passes when at most MAX_OFF of its pixels differ by more than TOL in any
-// channel. Exact equality is reported too.
+// Tolerance, and why exact equality isn't possible: canvas mode paints each libaw sprite as an
+// image rasterized at the tile's screen size, where SVG rasterizes the vector in place, so their
+// anti-aliased edges differ by a level or two (mean difference ~0.1-3 of 255). And where a tile
+// ends mid-pixel, SVG lets the board's background show through as a hairline seam between rows
+// and columns; the canvas doesn't. On a light row (snow) that seam is the largest difference
+// (up to ~1.5% of pixels by more than 48). So a case passes when at most MAX_OFF (2.5%) of its
+// pixels differ by more than TOL (48/255) in any channel, and its image sizes match. Exact
+// equality is reported too. Switching renderers in place must give exactly what the target mode
+// draws from the start (SVG after svg -> canvas -> svg: 99.99% exact).
 import { readdirSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { parseArgs, serve, launch, context, settled, ROOT } from './lib.mjs';
@@ -22,7 +27,7 @@ const args = parseArgs();
 const GAMES = resolve(args.games ?? 'out/bench');
 const OUT = resolve(args.out ?? join(GAMES, 'goldens-out'));
 const GOLD = resolve(args['golden-dir'] ?? join(ROOT, 'web/bench/goldens'));
-const TOL = Number(args.tol ?? 48), MAX_OFF = Number(args['max-off'] ?? 0.01);   // channel levels; share of pixels
+const TOL = Number(args.tol ?? 48), MAX_OFF = Number(args['max-off'] ?? 0.025);   // channel levels; share of pixels
 const GOLD_TOL = Number(args['gold-tol'] ?? 8), GOLD_MAX_OFF = Number(args['gold-max-off'] ?? 0.002);
 mkdirSync(OUT, { recursive: true });
 
@@ -64,7 +69,7 @@ async function compare(page, a, b) {
 
 const dataUrl = (buf) => `data:image/png;base64,${buf.toString('base64')}`;
 
-async function shot(browser, base, game, flags, at, render) {
+async function shot(browser, base, game, flags, at, render, toggles = []) {
   const ctx = await context(browser, { viewport: { width: 1000, height: 1000 } });
   const page = await ctx.newPage();
   const p = new URLSearchParams({ ...BASE, ...flags, game: `/bench-games/${game}`, ...(render ? { render } : {}) });
@@ -76,6 +81,8 @@ async function shot(browser, base, game, flags, at, render) {
     await G.go(G.game.at(Math.round(G.game.index(G.game.last()) * at)));
   }, [at, !!flags.fog]);
   await settled(page);
+  // Switched in place (Battle Lab's Renderer setting): the board must end up as if never switched.
+  for (const m of toggles) { await page.evaluate((m) => window.__replay.setRender(m), m); await settled(page); }
   const info = await page.evaluate(() => { const s = window.__game.game.stateAt(window.__game.at); return { day: s.day, weather: s.weather ?? 'C', units: Object.keys(s.units).length, moved: Object.values(s.units).filter((u) => u.moved).length }; });
   const png = await page.locator('#board').screenshot({ animations: 'disabled', caret: 'hide' });
   await ctx.close();
@@ -92,6 +99,7 @@ const rows = [];
 let failed = 0;
 try {
   for (const g of games) for (const v of VARIANTS) for (const at of MOMENTS) {
+    if (args.only && !`${g}-${v.name}-${at}`.includes(args.only)) continue;
     const id = `${g.replace(/\.json$/, '')}-${v.name}-${String(Math.round(at * 100)).padStart(2, '0')}`;
     const svg = await shot(browser, base, g, v.flags, at);
     const can = await shot(browser, base, g, v.flags, at, 'canvas');
@@ -110,6 +118,18 @@ try {
         if (!k.sizeMatch || k.off > GOLD_MAX_OFF) { row.pass = false; row.golden.fail = true; writeFileSync(join(OUT, `${id}-golden-diff.png`), Buffer.from(k.diff.split(',')[1], 'base64')); }
       } else row.golden = 'missing';
     }
+    // Switching mid-game: svg -> canvas -> svg must draw what svg drew, and svg -> canvas what canvas drew.
+    if (at === 0.5) {
+      const back = await shot(browser, base, g, v.flags, at, undefined, ['canvas', 'svg']);
+      const to = await shot(browser, base, g, v.flags, at, undefined, ['canvas']);
+      const k1 = await compare(cmpPage, dataUrl(svg.png), dataUrl(back.png));
+      args.tolNow = TOL; const k2 = await compare(cmpPage, dataUrl(can.png), dataUrl(to.png)); delete args.tolNow;
+      row.toggle = { svg_canvas_svg_exact: +(k1.same * 100).toFixed(3), svg_canvas_svg_max: k1.max, to_canvas_exact: +(k2.same * 100).toFixed(3), to_canvas_max: k2.max };
+      if (!k1.sizeMatch || k1.same < 0.9999 || !k2.sizeMatch || k2.off > MAX_OFF) {
+        row.pass = false; row.toggle.fail = true;
+        if (v.golden || args['all-images']) { writeFileSync(join(OUT, `${id}-toggled.png`), back.png); writeFileSync(join(OUT, `${id}-toggle-diff.png`), Buffer.from(k1.diff.split(',')[1], 'base64')); }
+      }
+    }
     if (!row.pass) failed++;
     // Images for a person to look at: only libaw art (the stand-in AWBW cases are diff stats only).
     if (v.golden || args['all-images']) {
@@ -118,7 +138,7 @@ try {
       writeFileSync(join(OUT, `${id}-diff.png`), Buffer.from(c.diff.split(',')[1], 'base64'));
     }
     rows.push(row);
-    console.error(`${row.pass ? 'ok  ' : 'FAIL'} ${id}: exact ${row.exact}%, >${TOL}: ${row.off_pct}%, mean ${row.mean}, max ${row.max}${row.golden ? ` | golden ${typeof row.golden === 'string' ? row.golden : `${row.golden.exact}% exact, max ${row.golden.max}`}` : ''}`);
+    console.error(`${row.pass ? 'ok  ' : 'FAIL'} ${id}: exact ${row.exact}%, >${TOL}: ${row.off_pct}%, mean ${row.mean}, max ${row.max}${row.toggle ? ` | toggle svg>canvas>svg ${row.toggle.svg_canvas_svg_exact}% exact, svg>canvas vs canvas ${row.toggle.to_canvas_exact}%` : ''}${row.golden ? ` | golden ${typeof row.golden === 'string' ? row.golden : `${row.golden.exact}% exact, max ${row.golden.max}`}` : ''}`);
   }
 } finally { await browser.close(); srv.close(); }
 writeFileSync(join(OUT, 'goldens.json'), JSON.stringify({ tol: TOL, max_off: MAX_OFF, gold_tol: GOLD_TOL, gold_max_off: GOLD_MAX_OFF, rows }, null, 1));

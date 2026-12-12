@@ -98,7 +98,16 @@ export class Board {
   }
 
   /** Stop listening on the svg (before another Board takes it over). */
-  destroy() { this.abort.abort(); }
+  destroy() { this.abort.abort(); this.tlayer?.destroy(); this.flayer?.destroy(); }
+
+  /** Switch between 'svg' and 'canvas' in place: the next draw builds the layers again from the
+   *  state it's given (a page redraws its current moment). True when the mode changed. */
+  setRender(render) {
+    const c = render === 'canvas' && canvasSupported();
+    if (c === this.canvas) return false;
+    this.canvas = c;
+    return true;
+  }
 
   tileOf(e) {
     if (!this.state) return null;
@@ -133,7 +142,7 @@ export class Board {
     s.style.aspectRatio = `${state.width} / ${state.height + head + foot}`;
     const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
     // Anything that changes every tile's drawing starts the board afresh.
-    const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(',')];
+    const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(','), this.canvas];
     let L = this.layers;
     // Weather: the art learns it first. A change redraws the terrain (AWBW's rain and snow tiles,
     // libaw's snow), never the units.
@@ -192,6 +201,7 @@ export class Board {
    *  two for a caller's effects (fx, then pops over them). The caller's layers are its own to clear. */
   build(state, cls) {
     const s = this.svg;
+    this.tlayer?.destroy(); this.flayer?.destroy();
     s.replaceChildren();
     // Units that have acted are dimmed with an SVG filter: Safari (and so every iPhone browser)
     // ignores CSS filter functions such as brightness() on SVG elements.
@@ -203,12 +213,12 @@ export class Board {
     const L = { defs };
     L.terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
     // render=canvas: the terrain is drawn into a group off the page and painted on a canvas here.
-    this.tlayer = this.canvas ? new CanvasLayer(L.terrain, s, { pixelated: !!this.art }) : null;
+    this.tlayer = this.canvas ? new CanvasLayer(L.terrain, s, { pixelated: !!this.art, tile: TILE }) : null;
     L.tsrc = this.tlayer?.src ?? L.terrain;
     L.under = el('g', { class: 'terrain-fx' }, s);
     L.weather = el('g', { class: 'weather', 'pointer-events': 'none' }, s);   // libaw's rain and snow over the terrain
     L.fog = el('g', { class: 'fog' }, s);
-    this.flayer = this.canvas ? new CanvasLayer(L.fog, s) : null;
+    this.flayer = this.canvas ? new CanvasLayer(L.fog, s, { tile: TILE }) : null;
     L.fogsrc = this.flayer?.src ?? L.fog;
     L.marks = el('g', { class: 'marks' }, s);
     L.markTiles = el('g', {}, L.marks);
@@ -222,7 +232,7 @@ export class Board {
     this.layers = L;
     this._wxSig = null; this._wxDefs = new Map();
     this.cursorLayer = L.cursor;
-    this._units = new Map(); this._bars = new Map(); this._ids = [];
+    this._units = new Map(); this._bars = new Map(); this._ids = []; this._barIds = [];
     this._marks = null; this._vis = undefined; this._visN = undefined;
     this.drawTerrain(state, cls);
     if (this.hoverTile) this.drawCursor(this.hoverTile);   // a redraw keeps the cursor
@@ -275,7 +285,8 @@ export class Board {
       if (sig === t.sig) continue;
       t.sig = sig;
       t.g.replaceChildren();
-      this.tlayer?.dirty();
+      // On a canvas: only this tile again, with what stands above it (tall sprites).
+      this.tlayer?.dirty({ x: (t.x - 1) * TILE, y: (t.y - 2) * TILE, w: 3 * TILE, h: 3 * TILE });
       this.drawTile(state, t.x, t.y, id, b, t.g, cls);
     }
   }

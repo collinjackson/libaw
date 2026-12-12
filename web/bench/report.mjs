@@ -45,8 +45,8 @@ if (args.goldens && existsSync(args.goldens)) {
   const G = JSON.parse(readFileSync(args.goldens, 'utf8'));
   const pass = G.rows.filter((r) => r.pass).length;
   md += `## Goldens: canvas vs SVG, pixel by pixel\n\n${pass}/${G.rows.length} cases pass (a case passes when at most ${G.max_off * 100}% of its pixels differ by more than ${G.tol}/255 in any channel; SVG vs its saved golden: ${G.gold_max_off * 100}% over ${G.gold_tol}).\n\n`;
-  md += '| case | day | weather | units (moved) | exact % | > tol % | mean diff | max diff | SVG vs golden | pass |\n|---|---:|---|---:|---:|---:|---:|---:|---|---|\n';
-  for (const r of G.rows) md += `| ${r.id} | ${r.day} | ${r.weather} | ${r.units} (${r.moved}) | ${r.exact} | ${r.off_pct} | ${r.mean} | ${r.max} | ${typeof r.golden === 'object' ? `${r.golden.exact}% exact, max ${r.golden.max}` : r.golden ?? ''} | ${r.pass ? 'yes' : '**no**'} |\n`;
+  md += '| case | day | weather | units (moved) | exact % | > tol % | mean diff | max diff | SVG vs golden | switched in place | pass |\n|---|---:|---|---:|---:|---:|---:|---:|---|---|---|\n';
+  for (const r of G.rows) md += `| ${r.id} | ${r.day} | ${r.weather} | ${r.units} (${r.moved}) | ${r.exact} | ${r.off_pct} | ${r.mean} | ${r.max} | ${typeof r.golden === 'object' ? `${r.golden.exact}% exact, max ${r.golden.max}` : r.golden ?? ''} | ${r.toggle ? `svg→canvas→svg ${r.toggle.svg_canvas_svg_exact}% exact; svg→canvas ${r.toggle.to_canvas_exact}% of canvas` : ''} | ${r.pass ? 'yes' : '**no**'} |\n`;
   md += '\n';
 }
 writeFileSync(join(OUT, 'summary.md'), md);
@@ -59,7 +59,10 @@ function chart(file, title, unit, metric) {
     const c = S.find((x) => x.game === g && x.flags.render && JSON.stringify(Object.fromEntries(Object.entries(x.flags).filter(([k]) => k !== 'render'))) === JSON.stringify(s.flags));
     groups.push({ label: `${g.replace(/\.json$/, '')} · ${s.combo.replace(/^svg-?/, '') || 'libaw art'}`, svg: metric(s), canvas: c ? metric(c) : null });
   }
-  const max = Math.max(1, ...groups.flatMap((x) => [x.svg ?? 0, x.canvas ?? 0]));
+  // Round ticks: the axis ends at a nice step above the largest value.
+  const top0 = Math.max(1, ...groups.flatMap((x) => [x.svg ?? 0, x.canvas ?? 0]));
+  const mag = 10 ** Math.floor(Math.log10(top0 / 4)), step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((st) => st * 4 >= top0);
+  const max = step * 4;
   const L = 250, W = 760, bh = 12, gap = 2, gh = 2 * bh + gap + 14, top = 56, H = top + groups.length * gh + 30;
   const xs = (v) => L + (v / max) * (W - L - 70);
   const ticks = Array.from({ length: 5 }, (_, i) => (max * i) / 4);

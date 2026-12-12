@@ -41,7 +41,8 @@ function applyTransform(ctx, t) {
 export class CanvasLayer {
   /** live: the board's layer group (stays in the page, holds the canvas). host: the page's
    *  root SVG (to read the team colours and the capture counts' styles from). */
-  constructor(live, host, { pixelated = false } = {}) {
+  constructor(live, host, { pixelated = false, tile = 40 } = {}) {
+    this.tile = tile;
     this.live = live;
     this.host = host;
     this.src = document.createElementNS(SVGNS, 'g');   // the drawing, never attached
@@ -59,7 +60,17 @@ export class CanvasLayer {
     this.styles = new Map();    // class -> computed style of a probe
     this.box = null;
     this.isDirty = true;
+    this.rects = null;          // what changed since the last paint (board units), or null: all of it
     this.pending = 0;
+    this.raf = 0;
+    this.watchers = [];
+  }
+
+  /** Stop watching the page (the board switches back to SVG or is replaced). */
+  destroy() {
+    for (const w of this.watchers) w.disconnect();
+    this.watchers = [];
+    if (this.raf) (globalThis.cancelAnimationFrame ?? clearTimeout)(this.raf);
     this.raf = 0;
   }
 
@@ -68,13 +79,15 @@ export class CanvasLayer {
    *  sharp as SVG at any zoom and never bigger than the window. */
   place(x, y, w, h) {
     const key = `${x},${y},${w},${h}`;
-    if (key !== this.boxKey) { this.boxKey = key; this.box = { x, y, w, h }; this.isDirty = true; }
-    if (!this.watching && typeof MutationObserver !== 'undefined') {
-      // A zoom or pan changes the root's viewBox, a resize its size: paint the new view.
-      this.watching = true;
-      const again = () => { this.isDirty = true; this.later(); };
-      new MutationObserver(again).observe(this.host, { attributes: true, attributeFilter: ['viewBox'] });
-      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(again).observe(this.host);
+    if (key !== this.boxKey) { this.boxKey = key; this.box = { x, y, w, h }; this.dirty(); }
+    if (!this.watchers.length && typeof MutationObserver !== 'undefined') {
+      // A zoom or pan changes the root's viewBox, a resize its size: paint the new view (the board
+      // sets the same viewBox again on every draw: that's no change).
+      const again = () => { if (this.viewSig() !== this.painted) { this.dirty(); this.later(); } };
+      const mo = new MutationObserver(again);
+      mo.observe(this.host, { attributes: true, attributeFilter: ['viewBox'] });
+      this.watchers.push(mo);
+      if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(again); ro.observe(this.host); this.watchers.push(ro); }
     }
   }
 
@@ -100,7 +113,18 @@ export class CanvasLayer {
     return { x: x0, y: y0, w: cw / px, h: ch / px, px, cw, ch };
   }
 
-  dirty() { this.isDirty = true; }
+  /** What the view depends on: the root's viewBox and place on screen. */
+  viewSig() {
+    const r = this.host.getBoundingClientRect?.();
+    return `${this.host.getAttribute('viewBox')}|${r?.left},${r?.top},${r?.width},${r?.height}|${globalThis.devicePixelRatio}`;
+  }
+
+  /** Something changed: in rect ({x, y, w, h}, board units) only, or everywhere. */
+  dirty(rect) {
+    if (!rect) this.rects = null;
+    else if (!this.isDirty || this.rects) (this.rects ??= []).push(rect);
+    this.isDirty = true;
+  }
 
   /** Paint now if anything changed since the last paint. */
   flush() { if (this.isDirty) this.paint(); }
@@ -112,21 +136,66 @@ export class CanvasLayer {
   }
 
   paint() {
-    this.isDirty = false;
+    const rects = this.rects;
+    this.isDirty = false; this.rects = null;
     if (!this.box) return;
-    const v = this.view();
-    if (!v) { this.fo.setAttribute('width', 0); return; }
-    for (const [k, val] of Object.entries({ x: v.x, y: v.y, width: v.w, height: v.h })) this.fo.setAttribute(k, val);
-    if (this.canvas.width !== v.cw) this.canvas.width = v.cw;
-    if (this.canvas.height !== v.ch) this.canvas.height = v.ch;
-    this.scale = v.px;
-    this.clip = { x: v.x, y: v.y, x1: v.x + v.w, y1: v.y + v.h };
+    const sig = this.viewSig();
+    const v = sig === this.painted && this.v ? this.v : this.view();
+    if (!v) { this.fo.setAttribute('width', 0); this.painted = null; return; }
     const { ctx } = this;
+    if (sig !== this.painted || v !== this.v || !rects || this.pending) {
+      // The whole view (also while images are still coming in: each arrival paints them all).
+      this.painted = sig; this.v = v;
+      for (const [k, val] of Object.entries({ x: v.x, y: v.y, width: v.w, height: v.h })) this.fo.setAttribute(k, val);
+      if (this.canvas.width !== v.cw) this.canvas.width = v.cw;
+      if (this.canvas.height !== v.ch) this.canvas.height = v.ch;
+      this.scale = v.px;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, v.cw, v.ch);
+      ctx.setTransform(v.px, 0, 0, v.px, -v.x * v.px, -v.y * v.px);
+      ctx.imageSmoothingEnabled = false;
+      this.walk(this.src, null);
+      return;
+    }
+    // Only where something changed: cleared on whole device pixels, and everything that reaches
+    // into it drawn again in order (a tall sprite from the row below included).
+    const px = v.px;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of rects) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
+    const X0 = Math.floor((x0 - v.x) * px), Y0 = Math.floor((y0 - v.y) * px), X1 = Math.ceil((x1 - v.x) * px), Y1 = Math.ceil((y1 - v.y) * px);
+    if (X1 <= 0 || Y1 <= 0 || X0 >= v.cw || Y0 >= v.ch) return;
+    const R = { x: v.x + X0 / px, y: v.y + Y0 / px, x1: v.x + X1 / px, y1: v.y + Y1 / px };
+    ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, v.cw, v.ch);
-    ctx.setTransform(v.px, 0, 0, v.px, -v.x * v.px, -v.y * v.px);
+    ctx.beginPath(); ctx.rect(X0, Y0, X1 - X0, Y1 - Y0); ctx.clip();
+    ctx.clearRect(X0, Y0, X1 - X0, Y1 - Y0);
+    ctx.setTransform(px, 0, 0, px, -v.x * px, -v.y * px);
     ctx.imageSmoothingEnabled = false;
-    this.walk(this.src, null);
+    for (const e of this.src.childNodes) {
+      const b = this.bbox(e);
+      if (b && (b.x >= R.x1 || b.y >= R.y1 || b.x + b.w <= R.x || b.y + b.h <= R.y)) continue;
+      this.walkOne(e, null);
+    }
+    ctx.restore();
+  }
+
+  /** Where a top-level element of the drawing can reach (board units), or null: anywhere. */
+  bbox(e) {
+    const T = this.tile;
+    if (e.tagName === 'g') {
+      const k = e.getAttribute('data-k');
+      if (!k) return null;
+      const [x, y] = k.split(',').map(Number);
+      return { x: (x - 1) * T, y: (y - 2) * T, w: 3 * T, h: 3 * T };   // a building and what stands above it
+    }
+    if (!e.hasAttribute?.('width')) return null;
+    const w = num(e, 'width'), h = num(e, 'height');
+    return { x: num(e, 'x') - 2, y: num(e, 'y') - 2, w: w + 4, h: h + 4 };
+  }
+
+  walkOne(e, team) {
+    const box = { childNodes: [e] };
+    this.walk(box, team);
   }
 
   walk(node, team) {
@@ -231,7 +300,12 @@ export class CanvasLayer {
     }
     // At a new zoom, until its own size has loaded: the symbol at the size it had (no gap).
     const show = im.complete && im.naturalWidth ? im : this.any.get(base);
-    if (show) this.ctx.drawImage(show, x, y, w, h);
+    if (!show) return;
+    // libaw's sprites are vectors: drawn smoothed, as SVG draws them (AWBW's pixel art isn't).
+    const { ctx } = this, was = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(show, x, y, w, h);
+    ctx.imageSmoothingEnabled = was;
   }
 
   style(cls) {

@@ -138,6 +138,7 @@ import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOUR
 // turn show them; attacks and captures still one at a time: story.timeline's overlap),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
+// (render: a host switches it without a reload: postMessage({type: 'libaw-render', render: 'canvas'|'svg'}).)
 // &render=canvas (the terrain and fog each painted on one <canvas> instead of SVG elements per tile:
 // far fewer DOM nodes on big maps; web/js/canvas.js. Units, HP bars and effects stay SVG).
 // &theme=light|dark|auto (js/theme.js: the chrome's colours; auto follows the system, dark with capture=1;
@@ -183,6 +184,8 @@ $('hp').checked = q.get('hp') === 'bars';
 const water = q.get('water') ? await fetch(q.get('water')).then((r) => r.json()).catch(() => null) : null;
 const name = (id) => sb.names?.[id] ?? `Player ${id}`;
 
+// The board's renderer (render=canvas, else SVG); a host page switches it in place (__replay.setRender).
+let renderMode = q.get('render') === 'canvas' ? 'canvas' : 'svg';
 let rp, stop = null, ghostPace = q.has('ghostpace') ? Math.max(0, Number(q.get('ghostpace')) || 0) : 1;
 async function setup(t0 = 0) {
   if (stop) stop();
@@ -190,7 +193,7 @@ async function setup(t0 = 0) {
   const hover = rp?.board.hoverTile ?? null;
   rp?.board.destroy();
   const art = $('art').value === 'awbw' ? awbwLook(armed(sb), { animate: $('anim').checked, shoals: $('shoals').value, water, sides: q.get('face') === 'sides' }) : null;
-  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null, render: q.get('render') === 'canvas' ? 'canvas' : 'svg' });
+  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null, render: renderMode });
   if (rp.ghost) loadEngine().catch(() => null);
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
   if (q.get('cloud') === '1' && !G && sb.start.fog) {
@@ -212,13 +215,14 @@ async function setup(t0 = 0) {
   renderAt(t0);
 }
 let lastT = 0, idleTimer = null;
+let redraw = null;   // draws again what the board shows now (the last renderAt or still): a renderer switch
 function renderAt(t) {
   lastT = t; checkSelection();
   // The ghost's cursor hides a few seconds after the turn's last step is drawn (and comes back
   // with the next frame before the end: a turn that grew, a scrub).
   clearTimeout(idleTimer); rp.idle = false;
   if (rp.ghost && t >= rp.duration) idleTimer = setTimeout(() => { rp.idle = true; rp.renderAt(lastT); }, GHOST.idle * 1000);
-  rp.renderAt(t); applyZoom(); $('scrub').value = Math.round((1000 * t) / rp.duration); showTip();
+  rp.renderAt(t); redraw = () => rp.renderAt(t); applyZoom(); $('scrub').value = Math.round((1000 * t) / rp.duration); showTip();
 }
 /** The board between actions, still (game mode): the start of the turn, or the end of an action,
  *  held on its last frame (so the camera, when on, stays on the action). */
@@ -226,8 +230,8 @@ function renderStill(k) {
   checkSelection();
   clearTimeout(idleTimer); rp.idle = true;
   const sh = rp.shots[k - 1], hold = sh && rp.tl.segs.findLast((g) => g.shot === sh);
-  if (hold) { lastT = (hold.t0 + hold.t1) / 2; rp.renderAt(lastT); }
-  else { lastT = 0; rp.still(0); }
+  if (hold) { const t = lastT = (hold.t0 + hold.t1) / 2; rp.renderAt(t); redraw = () => rp.renderAt(t); }
+  else { lastT = 0; rp.still(0); redraw = () => rp.still(0); }
   applyZoom(); showTip();
 }
 // The reader's zoom (pinch, double tap, trackpad): k times the whole board's size, the view's top
@@ -919,6 +923,14 @@ function unitsSnapshot() {
 window.__replay = {
   get duration() { return rp.duration; }, renderAt, ready: true,
   get board() { return rp.board; },   // for tests (web/bench/goldens.mjs: whether the canvas has painted)
+  // The renderer, switched in place: the moment, zoom, selection and a followed game all stay; the
+  // board builds its layers again from what it shows now. Also postMessage({type: 'libaw-render', render}).
+  get render() { return rp?.board.canvas ? 'canvas' : 'svg'; },
+  setRender(mode) {
+    renderMode = mode === 'canvas' ? 'canvas' : 'svg';
+    if (rp?.board.setRender(renderMode)) { (redraw ?? (() => rp.renderAt(lastT)))(); applyZoom(); showTip(); }
+    return this.render;
+  },
   hideTip: () => hideTip(),
   // Zoom for a page around the viewer: by a factor about the board's middle, or back to the whole
   // board. A 'libaw-zoom' event on this window says when it goes in or out of zoom.
@@ -963,6 +975,7 @@ window.__replay = {
     if (old) requestAnimationFrame(() => { old.style.opacity = '0'; setTimeout(() => old.remove(), fade + 50); });
   },
 };
+addEventListener('message', (e) => { if (e.data?.type === 'libaw-render') window.__replay.setRender(e.data.render); });
 </script>
 </body>
 </html>
