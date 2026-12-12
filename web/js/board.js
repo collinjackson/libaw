@@ -2,6 +2,7 @@
 // page once). Team colours come from CSS classes .p0 .. .p7 on each unit/building group, by
 // the player's place in turn order; neutral buildings get .pn.
 import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './logic.js';
+import { CanvasLayer, canvasSupported } from './canvas.js';
 
 export const TILE = 40;
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -69,8 +70,12 @@ export class Board {
    *  unless the svg has a data-weather-badge attribute. weatherMotion: libaw's own art animates its
    *  rain and snow (true, false, or null: unless the viewer prefers reduced motion or the page is
    *  a capture, whose frames follow renderAt(t), not the clock). */
-  constructor(svg, terrainMap, { art = null, hpBars = false, capCounts = true, even = false, weatherBadge = null, weatherMotion = null } = {}) {
+  /** render: 'canvas' draws the terrain and the fog each on one <canvas> (web/js/canvas.js)
+   *  instead of an element or more per tile; 'svg' (the default), or a browser without canvas,
+   *  draws them as SVG. Units, HP bars, marks, the cursor and effects are SVG either way. */
+  constructor(svg, terrainMap, { art = null, hpBars = false, capCounts = true, even = false, weatherBadge = null, weatherMotion = null, render = 'svg' } = {}) {
     this.svg = svg;
+    this.canvas = render === 'canvas' && canvasSupported();
     this.weatherBadge = weatherBadge ?? (!isCapture() || !!svg.hasAttribute?.('data-weather-badge'));
     this.weatherMotion = weatherMotion;
     this.headroom = HEADROOM.get(svg)?.h ?? 0;   // until the first draw: the size this element already has
@@ -144,10 +149,11 @@ export class Board {
     // Fog: shade what this player can't see.
     if (visible !== this._vis || visible?.size !== this._visN) {
       this._vis = visible; this._visN = visible?.size;
-      L.fog.replaceChildren();
+      L.fogsrc.replaceChildren();
+      this.flayer?.dirty();
       if (visible)
         for (let y = 0; y < state.height; y++)
-          for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use(this.fogStyle === 'cloud' ? 'o-cloud' : 'o-fog', x, y, L.fog);
+          for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use(this.fogStyle === 'cloud' ? 'o-cloud' : 'o-fog', x, y, L.fogsrc);
       // A cloud (fogStyle 'cloud'): soft-edged grey over what's out of sight, units drawn on top.
       if (this.fogStyle === 'cloud') L.fog.setAttribute('filter', 'url(#libaw-cloud)');
     }
@@ -167,6 +173,18 @@ export class Board {
     if (L.under.firstChild) L.under.replaceChildren();
     this.drawUnits(state, { order, selected, mirrorOdd, cls });
     this.art?.retime?.();
+    this._cls = cls;
+    if (this.canvas) {
+      const box = [0, -head * TILE, state.width * TILE, (state.height + head) * TILE];
+      this.tlayer.place(...box); this.flayer.place(...box);
+      this.tlayer.flush(); this.flayer.flush();
+    }
+  }
+
+  /** The tile at x, y drawn alone into parent, as the board draws it (a tooltip's icon). */
+  drawTileAlone(state, x, y, parent) {
+    const id = terrainAt(state, x, y), b = buildingsByTile(state).get(key(x, y));
+    this.drawTile(state, x, y, id, b, parent, this._cls ?? (() => 'pn'));
   }
 
   /** The layers, from the bottom: terrain, `under` (a caller's drawing over the terrain, below
@@ -184,9 +202,14 @@ export class Board {
     el('feColorMatrix', { type: 'matrix', values: MOVED_MATRIX }, fdef);
     const L = { defs };
     L.terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
+    // render=canvas: the terrain is drawn into a group off the page and painted on a canvas here.
+    this.tlayer = this.canvas ? new CanvasLayer(L.terrain, s, { pixelated: !!this.art }) : null;
+    L.tsrc = this.tlayer?.src ?? L.terrain;
     L.under = el('g', { class: 'terrain-fx' }, s);
     L.weather = el('g', { class: 'weather', 'pointer-events': 'none' }, s);   // libaw's rain and snow over the terrain
     L.fog = el('g', { class: 'fog' }, s);
+    this.flayer = this.canvas ? new CanvasLayer(L.fog, s) : null;
+    L.fogsrc = this.flayer?.src ?? L.fog;
     L.marks = el('g', { class: 'marks' }, s);
     L.markTiles = el('g', {}, L.marks);
     L.arrows = el('g', {}, L.marks);
@@ -210,7 +233,8 @@ export class Board {
    *  so it can be drawn again alone. */
   drawTerrain(state, cls) {
     const L = this.layers, W = state.width;
-    L.terrain.replaceChildren();
+    L.tsrc.replaceChildren();
+    this.tlayer?.dirty();
     this._tref = state.terrain; this._bref = state.buildings;
     this._tids = new Int32Array(W * state.height);
     this._blds = new Map();
@@ -220,10 +244,10 @@ export class Board {
         const id = terrainAt(state, x, y), k = key(x, y), b = blds.get(k), d = this.tmap[id] ?? { base: 'plain' };
         this._tids[y * W + x] = id;
         if (d.building || b) {
-          const g = el('g', { 'data-k': k }, L.terrain);
+          const g = el('g', { 'data-k': k }, L.tsrc);
           this._blds.set(k, { g, x, y, sig: this.tileSig(id, d, b) });
           this.drawTile(state, x, y, id, b, g, cls);
-        } else this.drawTile(state, x, y, id, b, L.terrain, cls);
+        } else this.drawTile(state, x, y, id, b, L.tsrc, cls);
       }
     }
   }
@@ -251,6 +275,7 @@ export class Board {
       if (sig === t.sig) continue;
       t.sig = sig;
       t.g.replaceChildren();
+      this.tlayer?.dirty();
       this.drawTile(state, t.x, t.y, id, b, t.g, cls);
     }
   }

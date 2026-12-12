@@ -138,6 +138,8 @@ import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOUR
 // turn show them; attacks and captures still one at a time: story.timeline's overlap),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
+// &render=canvas (the terrain and fog each painted on one <canvas> instead of SVG elements per tile:
+// far fewer DOM nodes on big maps; web/js/canvas.js. Units, HP bars and effects stay SVG).
 // &theme=light|dark|auto (js/theme.js: the chrome's colours; auto follows the system, dark with capture=1;
 // a host's postMessage({type: 'libaw-theme', theme}) switches it in place).
 // A whole game: ?game=URL of a game storyboard (awbw-replay --game-storyboard GAME_DIR; ?sb= takes
@@ -188,7 +190,7 @@ async function setup(t0 = 0) {
   const hover = rp?.board.hoverTile ?? null;
   rp?.board.destroy();
   const art = $('art').value === 'awbw' ? awbwLook(armed(sb), { animate: $('anim').checked, shoals: $('shoals').value, water, sides: q.get('face') === 'sides' }) : null;
-  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null });
+  rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null, render: q.get('render') === 'canvas' ? 'canvas' : 'svg' });
   if (rp.ghost) loadEngine().catch(() => null);
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
   if (q.get('cloud') === '1' && !G && sb.start.fog) {
@@ -325,8 +327,10 @@ function tileIcon(st, x, y, px) {
     const s = icon([x * TILE, (y - oh) * TILE, TILE, (1 + oh) * TILE], px, px * (1 + oh));
     if (art.tile(id, d, owner, s, box)) return s;
   }
-  // libaw's own art: every tile fits its square, so the board's drawing of it shows it alone.
+  // libaw's own art: every tile fits its square, so the board's drawing of it shows it alone
+  // (render=canvas: the board's terrain is a canvas, so the tile is drawn again for the icon).
   const s = icon([x * TILE, y * TILE, TILE, TILE], px, px);
+  if (rp.board.canvas) { rp.board.drawTileAlone(st, x, y, s); return s; }
   const use = document.createElementNS(SVGNS, 'use');
   use.setAttribute('href', '#board-terrain');
   s.appendChild(use);
@@ -914,6 +918,7 @@ function unitsSnapshot() {
 }
 window.__replay = {
   get duration() { return rp.duration; }, renderAt, ready: true,
+  get board() { return rp.board; },   // for tests (web/bench/goldens.mjs: whether the canvas has painted)
   hideTip: () => hideTip(),
   // Zoom for a page around the viewer: by a factor about the board's middle, or back to the whole
   // board. A 'libaw-zoom' event on this window says when it goes in or out of zoom.

@@ -1,0 +1,23 @@
+# Board benchmarks and goldens
+
+How much a big board costs the browser, with the viewer's flags that change it (`render=canvas`
+against the SVG default, art set, animations, HP bars, fog), and whether the canvas board draws the
+same pixels as the SVG one. CI runs both on every push to main that touches `web/`
+(`.github/workflows/bench.yml`): numbers and charts in the job summary and the `bench-*` artifact.
+
+    cargo build --release -p libaw-replay
+    npm i --no-save playwright && npx playwright install chromium
+    web/bench/bench.sh out/bench              # games, benchmark, goldens
+    node web/bench/report.mjs --results out/bench/results.json --goldens out/bench/goldens/goldens.json --png
+
+- `make_map.py`: a synthetic map (any size and player count; ours, CC0). `bench.sh` plays it with
+  greedy bots (`awbw-replay --match`, fixed seeds) and makes game storyboards: 50x50 with 16
+  players, 18x18 with 2, and 18x18 in snow.
+- `bench.mjs`: DOM nodes, load to first board, per-step redraw (median, p95, and Chrome's main-thread
+  time per step), zoom, JS heap; several runs per case, medians, canvas/SVG ratios.
+- `goldens.mjs`: screenshots of fixed moments in both modes, diffed pixel by pixel; the SVG ones
+  also against `goldens/` (libaw's art only; `--update` writes them; make them in CI, where fonts
+  match: the workflow's `update_goldens` input uploads them).
+- AWBW's art is never fetched: requests to AWBW's site get stand-in sprites (`lib.mjs`), so the
+  AWBW-art cases measure the same board structure without asking AWBW for anything, and no AWBW
+  art is saved. No AWBW game data is used or kept.

@@ -1,0 +1,65 @@
+name: bench
+# Board rendering benchmark and goldens (web/bench/): SVG (the default) vs render=canvas, crossed
+# with the flags that change what a board costs. Synthetic games only (web/bench/make_map.py, fixed
+# seeds), made here. AWBW's art is drawn from stand-in sprites: this job never contacts AWBW.
+# Results: the job summary, and the bench-* artifact (results.json/csv, charts, goldens' images).
+# Failing goldens (canvas vs SVG, or SVG vs web/bench/goldens/) fail this job; the benchmark's
+# timings never do.
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'crates/replay/**', '.github/workflows/bench.yml']
+  workflow_dispatch:
+    inputs:
+      update_goldens:
+        description: 'Write new SVG goldens (uploaded as an artifact, to commit by hand)'
+        type: boolean
+        default: false
+      reps:
+        description: 'Runs per case'
+        default: '3'
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p libaw-replay
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright (pinned) and Chromium
+        run: |
+          npm i --no-save --no-package-lock playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Games
+        run: SKIP_BENCH=1 SKIP_GOLDENS=1 web/bench/bench.sh out/bench
+      - name: Benchmark
+        run: node web/bench/bench.mjs --games out/bench/games --out out/bench/results.json --reps "${{ inputs.reps || '3' }}" --combos full
+      - name: Goldens
+        id: goldens
+        continue-on-error: true
+        run: node web/bench/goldens.mjs --games out/bench/games --out out/bench/goldens ${{ inputs.update_goldens && '--update --golden-dir out/bench/new-goldens' || '' }}
+      - name: Report
+        if: always()
+        run: |
+          node web/bench/report.mjs --results out/bench/results.json --goldens out/bench/goldens/goldens.json --out out/bench/report --png
+          cat out/bench/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ github.sha }}
+          # Metrics, charts and the goldens' libaw-art images; never the games themselves.
+          path: |
+            out/bench/results.json
+            out/bench/report
+            out/bench/goldens
+            out/bench/new-goldens
+          retention-days: 30
+      - name: Goldens result
+        if: steps.goldens.outcome == 'failure'
+        run: |
+          echo "::error::goldens failed: see the job summary"
+          exit 1

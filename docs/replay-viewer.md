@@ -49,6 +49,7 @@ URL options:
 | `armies=bm,os` | With AWBW's art, draw each seat (in turn order) as that army instead of its own, like AWBW's army override for players who can't tell two armies apart. Leave one blank to keep it. |
 | `ghostpace=K` | The ghost's segments K times as long (`0.5` twice as fast, `0` no ghost). |
 | `overlap=S` | Moves run at once, each S seconds after the one before (as fast-paced videos of a turn show them); a move whose tiles meet a running shot's waits for it, and attacks, captures and the rest stay one at a time. Shots hold only briefly. Ignored with `ghost=1`. |
+| `render=canvas` | Paint the terrain and the fog each on one `<canvas>` (in the board's SVG, covering what's on screen at the screen's resolution) instead of an SVG element or more per tile: a 50x50 map drops from thousands of elements to a handful. Units, HP bars, marks, the cursor and effects stay SVG. In canvas mode AWBW's animated terrain GIFs show their first frame. Benchmarks and pixel comparisons with the SVG board: `web/bench/`. |
 | `cloud=1` | A fog game shown whole (e.g. a bot game): a soft grey cloud over what the player to move can't see, units there (and hidden ones) dimmed. Needs `pkg/`; not in a whole game (use its views). |
 
 ### The ghost (`ghost=1`)

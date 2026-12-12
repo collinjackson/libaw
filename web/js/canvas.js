@@ -1,0 +1,275 @@
+// A board layer drawn on one <canvas> instead of thousands of SVG elements (?render=canvas).
+//
+// The board still builds the layer's drawing as SVG elements, the same calls as ever (so both art
+// sets, snow, buildings in their owner's colours and capture counts need nothing new), but into a
+// group that is never attached to the page. This paints that group onto a canvas, which sits in
+// the live SVG in a <foreignObject> covering the board, so it scales and zooms with everything
+// else. The page holds one element where it held one or more per tile.
+//
+// What it paints: <g> (with a transform, and a team class .p0 .. .p7 / .pn whose colours the
+// sprites read), <use> of the page's sprite symbols, <image> (AWBW's art: drawn from an Image, so
+// no CORS is needed; animated GIFs show their first frame), nested <svg> regions of a sprite sheet,
+// and the capture counts' <rect> and <text>. Anything else is skipped.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const XHTML = 'http://www.w3.org/1999/xhtml';
+const TEAM = /\b(p\d+|pn)\b/;
+const MAX_PX = 4096;   // the canvas's longest side, in device pixels
+
+/** Whether this browser can draw a layer on a canvas (else the board keeps SVG). */
+export function canvasSupported(doc = globalThis.document) {
+  try {
+    if (!doc?.createElementNS || typeof globalThis.Image === 'undefined') return false;
+    const c = doc.createElementNS(XHTML, 'canvas');
+    return !!c.getContext?.('2d');
+  } catch { return false; }
+}
+
+const num = (e, k, d = 0) => { const v = e.getAttribute(k); return v == null || v === '' ? d : Number(v); };
+const hrefOf = (e) => e.getAttribute('href') ?? e.getAttribute('xlink:href') ?? '';
+
+/** Applies an SVG transform attribute (translate, scale, matrix: what the board writes). */
+function applyTransform(ctx, t) {
+  if (!t) return;
+  for (const [, fn, a] of t.matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const v = a.trim().split(/[\s,]+/).map(Number);
+    if (fn === 'translate') ctx.translate(v[0] || 0, v[1] || 0);
+    else if (fn === 'scale') ctx.scale(v[0], v.length > 1 ? v[1] : v[0]);
+    else if (fn === 'matrix' && v.length === 6) ctx.transform(...v);
+  }
+}
+
+export class CanvasLayer {
+  /** live: the board's layer group (stays in the page, holds the canvas). host: the page's
+   *  root SVG (to read the team colours and the capture counts' styles from). */
+  constructor(live, host, { pixelated = false } = {}) {
+    this.live = live;
+    this.host = host;
+    this.src = document.createElementNS(SVGNS, 'g');   // the drawing, never attached
+    this.fo = document.createElementNS(SVGNS, 'foreignObject');
+    this.fo.setAttribute('pointer-events', 'none');
+    this.canvas = document.createElementNS(XHTML, 'canvas');
+    this.canvas.style.cssText = `display:block;width:100%;height:100%;${pixelated ? 'image-rendering:pixelated;' : ''}`;
+    this.fo.appendChild(this.canvas);
+    live.replaceChildren(this.fo);
+    this.ctx = this.canvas.getContext('2d');
+    this.images = new Map();    // href -> Image
+    this.symbols = new Map();   // symbol id | team colours -> Image
+    this.any = new Map();       // symbol id | team colours -> the last loaded Image of it, any size
+    this.teams = new Map();     // team class -> {--team, ...}
+    this.styles = new Map();    // class -> computed style of a probe
+    this.box = null;
+    this.isDirty = true;
+    this.pending = 0;
+    this.raf = 0;
+  }
+
+  /** The layer's whole extent, in board units: x, y (the top, above row 0 for tall sprites), w, h.
+   *  The canvas covers only the part of it on screen, at the screen's own pixel size, so it is as
+   *  sharp as SVG at any zoom and never bigger than the window. */
+  place(x, y, w, h) {
+    const key = `${x},${y},${w},${h}`;
+    if (key !== this.boxKey) { this.boxKey = key; this.box = { x, y, w, h }; this.isDirty = true; }
+    if (!this.watching && typeof MutationObserver !== 'undefined') {
+      // A zoom or pan changes the root's viewBox, a resize its size: paint the new view.
+      this.watching = true;
+      const again = () => { this.isDirty = true; this.later(); };
+      new MutationObserver(again).observe(this.host, { attributes: true, attributeFilter: ['viewBox'] });
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(again).observe(this.host);
+    }
+  }
+
+  /** What of the layer is on screen: {x, y, w, h} in board units, and px, device pixels per unit. */
+  view() {
+    const b = this.box, r = this.host.getBoundingClientRect?.();
+    const vb = (this.host.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    if (!r || !(r.width > 0) || vb.length !== 4 || !(vb[2] > 0)) return null;
+    const [vx, vy, vw, vh] = vb;
+    const k = Math.min(r.width / vw, r.height / vh);   // xMidYMid meet
+    const ux = vx - (r.width / k - vw) / 2, uy = vy - (r.height / k - vh) / 2;
+    const dpr = globalThis.devicePixelRatio || 1;
+    let px = k * dpr;
+    let x0 = Math.max(b.x, ux), y0 = Math.max(b.y, uy);
+    const x1 = Math.min(b.x + b.w, ux + r.width / k), y1 = Math.min(b.y + b.h, uy + r.height / k);
+    if (!(x1 > x0 && y1 > y0)) return null;
+    // Start on a whole device pixel of the screen (the root's own offset included), so the
+    // canvas's pixels sit on the screen's and nothing is resampled.
+    const sx = r.left * dpr + (x0 - ux) * px, sy = r.top * dpr + (y0 - uy) * px;
+    x0 -= (sx - Math.floor(sx)) / px; y0 -= (sy - Math.floor(sy)) / px;
+    let cw = Math.ceil((x1 - x0) * px), ch = Math.ceil((y1 - y0) * px);
+    if (Math.max(cw, ch) > MAX_PX) { const f = MAX_PX / Math.max(cw, ch); px *= f; cw = Math.ceil(cw * f); ch = Math.ceil(ch * f); }
+    return { x: x0, y: y0, w: cw / px, h: ch / px, px, cw, ch };
+  }
+
+  dirty() { this.isDirty = true; }
+
+  /** Paint now if anything changed since the last paint. */
+  flush() { if (this.isDirty) this.paint(); }
+
+  /** A paint once the images still loading have come in (several at once: one paint). */
+  later() {
+    if (this.raf) return;
+    this.raf = (globalThis.requestAnimationFrame ?? ((f) => setTimeout(f, 16)))(() => { this.raf = 0; this.paint(); });
+  }
+
+  paint() {
+    this.isDirty = false;
+    if (!this.box) return;
+    const v = this.view();
+    if (!v) { this.fo.setAttribute('width', 0); return; }
+    for (const [k, val] of Object.entries({ x: v.x, y: v.y, width: v.w, height: v.h })) this.fo.setAttribute(k, val);
+    if (this.canvas.width !== v.cw) this.canvas.width = v.cw;
+    if (this.canvas.height !== v.ch) this.canvas.height = v.ch;
+    this.scale = v.px;
+    this.clip = { x: v.x, y: v.y, x1: v.x + v.w, y1: v.y + v.h };
+    const { ctx } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, v.cw, v.ch);
+    ctx.setTransform(v.px, 0, 0, v.px, -v.x * v.px, -v.y * v.px);
+    ctx.imageSmoothingEnabled = false;
+    this.walk(this.src, null);
+  }
+
+  walk(node, team) {
+    for (const e of node.childNodes) {
+      const tag = e.tagName;
+      if (!tag) continue;
+      const cls = e.getAttribute('class') ?? '';
+      const t = TEAM.exec(cls)?.[1] ?? team;
+      if (tag === 'g') {
+        const tr = e.getAttribute('transform');
+        const op = e.getAttribute('opacity');
+        if (tr || op) { this.ctx.save(); applyTransform(this.ctx, tr); if (op) this.ctx.globalAlpha *= Number(op); this.walk(e, t); this.ctx.restore(); }
+        else this.walk(e, t);
+      } else if (tag === 'use') this.use(e, t);
+      else if (tag === 'image') this.image(e, hrefOf(e), num(e, 'x'), num(e, 'y'), num(e, 'width'), num(e, 'height'), e.getAttribute('preserveAspectRatio'));
+      else if (tag === 'svg') this.region(e, t);
+      else if (tag === 'rect') this.rect(e, cls);
+      else if (tag === 'text') this.text(e, cls);
+    }
+  }
+
+  /** A loaded Image for href, or null (asks for a paint when it arrives). */
+  loaded(href, make) {
+    let im = this.images.get(href);
+    if (!im) {
+      im = new Image();
+      this.images.set(href, im);
+      this.pending++;
+      const done = () => { this.pending--; this.later(); };
+      im.onload = done; im.onerror = done;
+      make ? make(im) : (im.src = href);
+    }
+    return im.complete && im.naturalWidth ? im : null;
+  }
+
+  image(e, href, x, y, w, h, par) {
+    const im = href && this.loaded(href);
+    if (!im) return;
+    const nw = im.naturalWidth, nh = im.naturalHeight;
+    if (par === 'none') return this.ctx.drawImage(im, x, y, w, h);
+    // xMidYMid meet unless told otherwise (AWBW's tall sprites: xMidYMax, standing on the tile).
+    const s = Math.min(w / nw, h / nh), dw = nw * s, dh = nh * s;
+    const ay = /YMax/.test(par ?? '') ? h - dh : /YMin/.test(par ?? '') ? 0 : (h - dh) / 2;
+    const ax = /xMax/.test(par ?? '') ? w - dw : /xMin/.test(par ?? '') ? 0 : (w - dw) / 2;
+    this.ctx.drawImage(im, x + ax, y + ay, dw, dh);
+  }
+
+  /** A nested <svg x y width height viewBox>: a region of a sheet, clipped to its box. */
+  region(e, team) {
+    const [vx, vy, vw, vh] = (e.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    const x = num(e, 'x'), y = num(e, 'y'), w = num(e, 'width'), h = num(e, 'height');
+    if (!(vw > 0 && vh > 0 && w > 0 && h > 0)) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    ctx.translate(x, y); ctx.scale(w / vw, h / vh); ctx.translate(-vx, -vy);
+    this.walk(e, team);
+    ctx.restore();
+  }
+
+  /** The team colours a class gives the sprites (read from the page's CSS, so a theme's own
+   *  army colours are what's drawn). */
+  colours(team) {
+    if (!team) return null;
+    let c = this.teams.get(team);
+    if (!c) {
+      const probe = document.createElementNS(SVGNS, 'g');
+      probe.setAttribute('class', team);
+      this.host.appendChild(probe);
+      const cs = getComputedStyle(probe);
+      c = {};
+      for (const k of ['--team', '--team-dark', '--team-light', '--ink']) { const v = cs.getPropertyValue(k).trim(); if (v) c[k] = v; }
+      probe.remove();
+      this.teams.set(team, c);
+    }
+    return c;
+  }
+
+  use(e, team) {
+    const id = hrefOf(e).replace(/^#/, '');
+    const sym = id && document.getElementById(id);
+    if (!sym) return;
+    const x = num(e, 'x'), y = num(e, 'y'), w = num(e, 'width', 40), h = num(e, 'height', 40);
+    const c = this.colours(team);
+    const base = `${id}|${c ? Object.values(c).join(',') : ''}`;
+    const key = `${base}|${Math.round(w * this.scale)}x${Math.round(h * this.scale)}`;
+    let im = this.symbols.get(key);
+    if (!im) {
+      // The symbol as an image of its own, its colour variables filled in.
+      const vb = sym.getAttribute('viewBox') ?? `0 0 ${w} ${h}`;
+      let body = sym.innerHTML;
+      body = body.replace(/var\((--[\w-]+)(?:,\s*([^)]+))?\)/g, (m, k, d) => c?.[k] ?? d ?? m);
+      const px = (v) => Math.max(1, Math.round(v * this.scale));
+      const svg = `<svg xmlns="${SVGNS}" width="${px(w)}" height="${px(h)}" viewBox="${vb}" preserveAspectRatio="${sym.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet'}">${body}</svg>`;
+      im = new Image();
+      this.symbols.set(key, im);
+      this.pending++;
+      const got = im;
+      im.onload = () => { this.pending--; this.any.set(base, got); this.later(); };
+      im.onerror = () => { this.pending--; this.later(); };
+      im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
+    // At a new zoom, until its own size has loaded: the symbol at the size it had (no gap).
+    const show = im.complete && im.naturalWidth ? im : this.any.get(base);
+    if (show) this.ctx.drawImage(show, x, y, w, h);
+  }
+
+  style(cls) {
+    let s = this.styles.get(cls);
+    if (!s) {
+      const probe = document.createElementNS(SVGNS, 'text');
+      probe.setAttribute('class', cls);
+      this.host.appendChild(probe);
+      const cs = getComputedStyle(probe);
+      s = { fill: cs.fill, opacity: Number(cs.opacity) || 1, font: `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, anchor: cs.textAnchor };
+      probe.remove();
+      this.styles.set(cls, s);
+    }
+    return s;
+  }
+
+  rect(e, cls) {
+    const s = cls ? this.style(cls) : null;
+    const { ctx } = this;
+    ctx.save();
+    ctx.fillStyle = e.getAttribute('fill') ?? s?.fill ?? '#000';
+    ctx.globalAlpha *= Number(e.getAttribute('opacity') ?? s?.opacity ?? 1);
+    const x = num(e, 'x'), y = num(e, 'y'), w = num(e, 'width'), h = num(e, 'height'), r = num(e, 'rx');
+    ctx.beginPath();
+    if (r && ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  text(e, cls) {
+    const s = cls ? this.style(cls) : null;
+    const { ctx } = this;
+    ctx.save();
+    ctx.fillStyle = e.getAttribute('fill') ?? s?.fill ?? '#000';
+    if (s?.font) ctx.font = s.font;
+    const a = e.getAttribute('text-anchor') ?? s?.anchor;
+    ctx.textAlign = a === 'middle' ? 'center' : a === 'end' ? 'right' : 'left';
+    ctx.fillText(e.textContent, num(e, 'x'), num(e, 'y'));
+    ctx.restore();
+  }
+}
