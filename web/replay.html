@@ -193,6 +193,17 @@ $('shoals').value = q.get('shoals') === 'classic' ? 'classic' : 'custom';
 $('hp').checked = q.get('hp') === 'bars';
 const water = q.get('water') ? await fetch(q.get('water')).then((r) => r.json()).catch(() => null) : null;
 const name = (id) => sb.names?.[id] ?? `Player ${id}`;
+// A whole game, early: as soon as it's processed (before the board's sprites, the engine and the rest
+// of setup), what a page around this one needs to draw its own timeline and place its slider. Read
+// only; the same shapes as __game's: total (G.game.total), index (G.game.index(G.at)), timeline()
+// (G.timeline()). window.__game and __replay.ready still come when the viewer is ready.
+if (G) {
+  const order = sb.start.players.map((p) => p.id);
+  const colour = (id) => ($('art').value === 'awbw' ? COUNTRY_COLOURS[armed(sb).countries?.[id]] : null) ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
+  const game = G.game;
+  window.__gameInfo = Object.freeze({ total: game.total, index: game.index(G.at),
+    timeline: () => game.turns.map((t, i) => ({ day: t.day, player: t.player, name: t.names?.[t.player] ?? String(t.player), colour: colour(t.player), size: game.size(i) + 1, gap: t.gap ?? 0 })) });
+}
 
 // The board's renderer (render=canvas, else SVG); a host page switches it in place (__replay.setRender).
 let renderMode = q.get('render') === 'canvas' ? 'canvas' : 'svg';
@@ -768,7 +779,7 @@ if (G) {
   };
   G.viewers = list;
   /** The timeline's turns, for a page that draws its own: [{day, player, colour, size, gap}]. */
-  G.timeline = () => game.turns.map((t, i) => ({ day: t.day, player: t.player, name: t.names?.[t.player] ?? String(t.player), colour: colour(t.player), size: game.size(i) + 1, gap: t.gap ?? 0 }));
+  G.timeline = window.__gameInfo.timeline;
   G.url = () => {
     const u = new URL(location.href);
     u.searchParams.set('turn', G.at.turn + 1); u.searchParams.set('step', G.at.k);
