@@ -24,6 +24,7 @@ import { parseArgs, serve, launch, context, median, pct, r1, settled } from './l
 const args = parseArgs();
 const GAMES = resolve(args.games ?? 'out/bench');
 const REPS = Number(args.reps ?? 3), STEPS = Number(args.steps ?? 120);
+const ART_LATENCY = Number(args['art-latency'] ?? 300);   // ms a stand-in AWBW sprite takes to arrive
 const OUT = args.out ?? join(GAMES, 'results.json');
 
 // The flags that change what the board costs. 'default' is a short list for CI; 'full' crosses more.
@@ -90,7 +91,7 @@ async function main() {
   const results = [];
   try {
     for (const g of games) for (const name of combos) for (let rep = 0; rep < REPS; rep++) {
-      const ctx = await context(browser);
+      const ctx = await context(browser, { artLatency: ART_LATENCY });
       const page = await ctx.newPage();
       const cdp = await ctx.newCDPSession(page);
       await cdp.send('Performance.enable');
@@ -104,6 +105,14 @@ async function main() {
       await fr.waitForFunction(() => window.__game?.info && window.__replay?.ready, null, { timeout: 120000, polling: 50 });
       await settled(fr);
       const first = Date.now() - t0;
+      // The first jump far into the game, at once (a scrub to near its end): no sprites it needs
+      // that weren't shown yet may hold the board (AWBW art: each takes ART_LATENCY ms to arrive).
+      const scrub = await fr.evaluate(async () => {
+        const G = window.__game, t = performance.now();
+        await G.go(G.game.at(Math.round(G.game.index(G.game.last()) * 0.9)));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return performance.now() - t;
+      });
       // fog=1: the game seen as its second player sees it (fog rules on), so the fog layer is full.
       if (COMBOS[name].fog) await fr.evaluate(async () => { const G = window.__game, v = G.viewers.filter((o) => o.pid != null)[1] ?? G.viewers.find((o) => o.pid != null); await G.setView(v.id); if (!G.view) throw new Error("fog view unavailable: build web/pkg (wasm-pack)"); });
       const before = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
@@ -115,18 +124,18 @@ async function main() {
       const row = {
         game: g, combo: name, flags: COMBOS[name], rep, size: m.size, players: m.players, units: m.units,
         nodes: m.nodes, svg_nodes: m.svg_nodes, canvas: m.canvas,
-        first_ms: first, step_ms_median: r1(median(m.step)), step_ms_p95: r1(pct(m.step, 0.95)),
+        first_ms: first, scrub_ms: r1(scrub), step_ms_median: r1(median(m.step)), step_ms_p95: r1(pct(m.step, 0.95)),
         sync_ms_median: r1(median(m.sync)), sync_ms_p95: r1(pct(m.sync, 0.95)), zoom_ms_median: r1(median(m.zoom)),
         heap_mb: r1(heap), steps: m.step.length,
         per_step: { script_ms: d('ScriptDuration'), style_ms: d('RecalcStyleDuration'), layout_ms: d('LayoutDuration'), task_ms: d('TaskDuration') },
       };
       results.push(row);
-      console.error(`${g} ${name} #${rep}: ${row.nodes} nodes (svg ${row.svg_nodes}${row.canvas ? ', canvas' : ''}), first ${first} ms, step ${row.step_ms_median}/${row.step_ms_p95} ms, sync ${row.sync_ms_median} ms, zoom ${row.zoom_ms_median} ms, heap ${row.heap_mb} MB`);
+      console.error(`${g} ${name} #${rep}: ${row.nodes} nodes (svg ${row.svg_nodes}${row.canvas ? ', canvas' : ''}), first ${first} ms, scrub ${row.scrub_ms} ms, step ${row.step_ms_median}/${row.step_ms_p95} ms, sync ${row.sync_ms_median} ms, zoom ${row.zoom_ms_median} ms, heap ${row.heap_mb} MB`);
       await ctx.close();
     }
   } finally { await browser.close(); srv.close(); }
   // Medians over the repetitions, and canvas / svg ratios from the same run.
-  const keys = ['nodes', 'svg_nodes', 'first_ms', 'step_ms_median', 'step_ms_p95', 'sync_ms_median', 'sync_ms_p95', 'zoom_ms_median', 'heap_mb'];
+  const keys = ['nodes', 'svg_nodes', 'first_ms', 'scrub_ms', 'step_ms_median', 'step_ms_p95', 'sync_ms_median', 'sync_ms_p95', 'zoom_ms_median', 'heap_mb'];
   const summary = [];
   for (const g of games) for (const name of combos) {
     const rows = results.filter((r) => r.game === g && r.combo === name);

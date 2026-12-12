@@ -504,8 +504,31 @@ if (G) {
     sb = game.turns[t];
     const r = rp;
     r.load(sb);
-    await r.board.measureArt(r.states);
+    // AWBW art: sprites this turn shows for the first time (a unit kind, a country's building) are
+    // loaded to learn how tall they stand. Waited for only a moment: a jump far into a long game
+    // (a scrub) mustn't hold the board for seconds while they load. When they're in, the moment
+    // is drawn again (the top row's headroom may grow). Most are loaded ahead (prefetchArt).
+    const measured = r.board.measureArt(r.states);
+    let late = false;
+    await Promise.race([measured, new Promise((ok) => setTimeout(() => { late = true; ok(); }, 60))]);
+    if (late) measured.then(() => { if (rp === r && G.at.turn === t && !clock && !G.playing) G.show(); });
     if (r.ghost) ghostRanges(r).catch(() => null);
+  }
+  /** In idle time, every turn's sprites (its start's units and buildings), so a scrub far into
+   *  the game finds them loaded. */
+  function prefetchArt() {
+    const r = rp;
+    if (!r?.board.art?.measure) return;
+    const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+    let t = 0;
+    const next = (dl) => {
+      if (rp !== r) return;
+      const batch = [];
+      while (t < game.turns.length && (batch.length < 8 || dl.timeRemaining() > 4)) batch.push(game.turns[t++].start);
+      if (!batch.length) return;
+      r.board.measureArt(batch).then(() => idle(next));
+    };
+    idle(next);
   }
   /** Plays the queue's next place: an action of the turn shown (from where a paused one stopped),
    *  or the next turn's start, held a moment. One at a time; a cut (seq) ends it. */
@@ -747,6 +770,7 @@ if (G) {
   $('g-fog').checked = G.fog;
   $('g-speed').value = String(G.speed);
   if (G.viewer.pid != null) await G.setView(G.viewer.id);
+  prefetchArt();
   $('g-view').onchange = () => G.setView($('g-view').value);
   $('g-fog').onchange = () => { G.fog = $('g-fog').checked; G.setView(G.viewer.id); };
   $('g-speed').onchange = () => {

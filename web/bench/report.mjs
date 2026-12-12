@@ -14,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 const S = R.summary;
 
 // CSV: every repetition, and the medians.
-const cols = ['game', 'combo', 'size', 'players', 'units', 'nodes', 'svg_nodes', 'first_ms', 'step_ms_median', 'step_ms_p95', 'sync_ms_median', 'sync_ms_p95', 'zoom_ms_median', 'heap_mb'];
+const cols = ['game', 'combo', 'size', 'players', 'units', 'nodes', 'svg_nodes', 'first_ms', 'scrub_ms', 'step_ms_median', 'step_ms_p95', 'sync_ms_median', 'sync_ms_p95', 'zoom_ms_median', 'heap_mb'];
 const val = (r, c) => (c === 'task_ms' ? r.per_step?.task_ms : r[c]) ?? '';
 const csv = (rows, extra = []) => [[...cols, ...extra].join(','), ...rows.map((r) => [...cols, ...extra].map((c) => JSON.stringify(val(r, c))).join(','))].join('\n') + '\n';
 writeFileSync(join(OUT, 'results.csv'), csv(R.results, ['rep', 'task_ms']));
@@ -27,17 +27,17 @@ const task = (g, c) => { const v = R.results.filter((r) => r.game === g && r.com
 const games = [...new Set(S.map((s) => s.game))];
 const fmt = (x) => (x == null ? '' : typeof x === 'number' ? (Math.abs(x) >= 100 ? Math.round(x).toLocaleString('en-US') : String(x)) : x);
 let md = `## Board rendering benchmark\n\n${R.reps} runs per case (medians), ${R.steps} steps each; Chromium, 1440x900, devicePixelRatio 1.\n`;
-md += '`nodes`: DOM elements in the viewer page (`svg`: inside the board). `first`: load to first board. `step`: one action forward until the next frame (frame-quantized), `work`: main-thread time per step (Chrome\'s TaskDuration). `zoom`: one zoom step to the next frame.\n\n';
+md += '`nodes`: DOM elements in the viewer page (`svg`: inside the board). `first`: load to first board. `scrub`: the first jump to 90% of the game, at once, until drawn (AWBW stand-in sprites each take 300 ms to arrive). `step`: one action forward until the next frame (frame-quantized), `work`: main-thread time per step (Chrome\'s TaskDuration). `zoom`: one zoom step to the next frame.\n\n';
 for (const g of games) {
   const rows = S.filter((s) => s.game === g);
   md += `### ${g.replace(/\.json$/, '')} (${rows[0].size}, ${rows[0].players} players, ${rows[0].units} units at the end of the range)\n\n`;
-  md += '| flags | nodes | svg nodes | first ms | step ms (median / p95) | work ms/step | zoom ms | heap MB | canvas vs svg: nodes / first / work / heap |\n|---|---:|---:|---:|---:|---:|---:|---:|---|\n';
+  md += '| flags | nodes | svg nodes | first ms | scrub ms | step ms (median / p95) | work ms/step | zoom ms | heap MB | canvas vs svg: nodes / first / work / heap |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---|\n';
   for (const s of rows) {
     const tw = task(g, s.combo);
     const twin = s.flags.render ? rows.find((t) => !t.flags.render && JSON.stringify(t.flags) === JSON.stringify(Object.fromEntries(Object.entries(s.flags).filter(([k]) => k !== 'render')))) : null;
     const tr = twin ? task(g, twin.combo) : null;
     const ratio = s.vs_svg ? `${s.vs_svg.nodes} / ${s.vs_svg.first_ms} / ${tr ? (tw / tr).toFixed(2) : ''} / ${s.vs_svg.heap_mb}` : '';
-    md += `| ${s.combo} | ${fmt(s.nodes)} | ${fmt(s.svg_nodes)} | ${fmt(s.first_ms)} | ${s.step_ms_median} / ${s.step_ms_p95} | ${tw ?? ''} | ${s.zoom_ms_median} | ${s.heap_mb} | ${ratio} |\n`;
+    md += `| ${s.combo} | ${fmt(s.nodes)} | ${fmt(s.svg_nodes)} | ${fmt(s.first_ms)} | ${fmt(s.scrub_ms)} | ${s.step_ms_median} / ${s.step_ms_p95} | ${tw ?? ''} | ${s.zoom_ms_median} | ${s.heap_mb} | ${ratio} |\n`;
   }
   md += '\n';
 }

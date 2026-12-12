@@ -78,9 +78,13 @@ export function standIn(url) {
 }
 
 /** A browser context whose requests to AWBW's site get the stand-in sprites. */
-export async function context(browser, opts = {}) {
+/** artLatency: ms each stand-in sprite takes to arrive (a real network's), default none. */
+export async function context(browser, { artLatency = 0, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce', ...opts });
-  await ctx.route(/^https:\/\/awbw\.amarriner\.com\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: standIn(route.request().url()) }));
+  await ctx.route(/^https:\/\/awbw\.amarriner\.com\//, async (route) => {
+    if (artLatency) await new Promise((ok) => setTimeout(ok, artLatency));
+    route.fulfill({ status: 200, contentType: 'image/png', body: standIn(route.request().url()) });
+  });
   return ctx;
 }
 
