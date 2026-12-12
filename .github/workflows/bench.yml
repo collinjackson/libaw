@@ -45,6 +45,11 @@ jobs:
         run: SKIP_BENCH=1 SKIP_GOLDENS=1 web/bench/bench.sh out/bench
       - name: Benchmark
         run: node web/bench/bench.mjs --games out/bench/games --out out/bench/results.json --reps "${{ inputs.reps || '3' }}" --combos full
+      # Spans (CSS background images) against SVG images for the same bitmap board (elements.mjs).
+      # Informational: it never fails the job.
+      - name: Element cost (spans vs SVG)
+        continue-on-error: true
+        run: node web/bench/elements.mjs --games out/bench/games --game g16-50x50.json --out out/bench/elements.json --reps "${{ inputs.reps || '3' }}" --check --md out/bench/elements.md
       - name: Goldens
         id: goldens
         continue-on-error: true
@@ -54,6 +59,7 @@ jobs:
         run: |
           node web/bench/report.mjs --results out/bench/results.json --goldens out/bench/goldens/goldens.json --out out/bench/report --png
           cat out/bench/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f out/bench/elements.md ]; then cat out/bench/elements.md >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,6 +67,7 @@ jobs:
           # Metrics, charts and the goldens' libaw-art images; never the games themselves.
           path: |
             out/bench/results.json
+            out/bench/elements.json
             out/bench/report
             out/bench/goldens
             out/bench/new-goldens

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>libaw bench: spans vs SVG images</title>
+<!--
+  Element-cost bench (web/bench/elements.mjs drives it): the same bitmap board drawn by minimal
+  renderers that share every line of logic and differ only in the element each sprite is:
+    ?r=spans     one absolutely placed <span> per tile and unit, CSS background-image; units moved
+                 by transform: translate()
+    ?r=spans-lt  the same, units moved by left/top
+    ?r=spans-contain  spans, with CSS contain: strict on the board and every span
+    ?r=svg       one <svg>, one <image href> per tile and unit; units moved by transform
+    ?r=svg-use   one <svg>, one <use href="#symbol"> per tile and unit (each sprite an <image> in a <symbol>)
+  States come from libaw's own game code (js/game.js), names from js/art.js (AWBW's art, which the
+  bench answers with stand-in sprites: nothing is fetched from AWBW). No HP, badges, fog or effects:
+  this measures what one element per sprite costs, not libaw's viewer.
+  &bg=#rrggbb: the page background (the crack check renders twice with different backgrounds).
+-->
+<style>
+  html, body { margin: 0; background: var(--bg, #ff00ff); overflow: hidden; }
+  #wrap { position: absolute; left: 0; top: 0; overflow: hidden; }
+  #board { position: relative; transform-origin: 50% 50%; }
+  #board span { position: absolute; display: block; background-size: 100% 100%; background-repeat: no-repeat; image-rendering: pixelated; }
+  #board span.u { left: 0; top: 0; }
+  #board.contain, #board.contain span { contain: strict; }
+  svg#board { display: block; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<script type="module">
+import { Game } from '../js/game.js';
+import { terrainAt, buildingsByTile } from '../js/logic.js';
+import { awbwTileName, awbwWaterName, awbwUnitName, awbwDeclaredHeight, AWBW_BASE } from '../js/art.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('bg')) document.documentElement.style.setProperty('--bg', q.get('bg'));
+const SVGNS = 'http://www.w3.org/2000/svg';
+const href = (name) => `${AWBW_BASE}${name}.gif`;
+const wrap = document.getElementById('wrap');
+const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+
+// ---- shared logic: what the board shows (names and boxes), the same for every renderer ----
+let tmap, countries, W, H, S;
+/** Every tile's [terrain id, owner] and image name, and the drawn units {id: {name, x, y}}. */
+function look(state, prev) {
+  const blds = buildingsByTile(state);
+  const ids = new Int32Array(W * H), own = new Array(W * H).fill(null);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    ids[i] = terrainAt(state, x, y);
+    own[i] = blds.get(`${x},${y}`)?.owner ?? null;
+  }
+  const idAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? undefined : ids[y * W + x]);
+  const nameOf = (i) => {
+    const x = i % W, y = (i / W) | 0;
+    return awbwWaterName(idAt, x, y) ?? awbwTileName(ids[i], tmap[ids[i]], own[i] != null ? countries[own[i]] : null) ?? 'plain';
+  };
+  let names;
+  if (!prev) names = Array.from({ length: W * H }, (_, i) => nameOf(i));
+  else {
+    // Only tiles whose terrain or owner changed (and their neighbours, for joined water) are named again.
+    names = prev.names.slice();
+    for (let i = 0; i < W * H; i++) {
+      if (ids[i] === prev.ids[i] && own[i] === prev.own[i]) continue;
+      const x = i % W, y = (i / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < W && ny < H) names[ny * W + nx] = nameOf(ny * W + nx);
+      }
+    }
+  }
+  const units = {};
+  for (const u of Object.values(state.units)) if (u.carried_by == null) units[u.id] = { name: `${countries[u.owner]}${awbwUnitName(u.kind)}`, x: u.x, y: u.y };
+  return { ids, own, names, units };
+}
+/** A tile's box in board px at tile size s: AWBW's tall sprites stand on the tile's bottom edge,
+ *  one tile of headroom above the top row. */
+function tileBox(x, y, name, s) {
+  const h = Math.round(s * awbwDeclaredHeight(name) / 16);
+  return [x * s, (y + 2) * s - h, s, h];
+}
+const unitXY = (x, y, s) => [x * s, (y + 1) * s];
+
+// ---- the renderers: the same five operations, on different elements ----
+function spans({ lt = false, contain = false } = {}) {
+  let board, zoom = 1;
+  const boxCss = (el, [x, y, w, h]) => { el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.width = `${w}px`; el.style.height = `${h}px`; };
+  return {
+    root() { board = document.createElement('div'); board.id = 'board'; board.style.width = `${W * S}px`; board.style.height = `${(H + 1) * S}px`; if (contain) board.className = 'contain'; return board; },
+    tile(x, y, name, s) { const el = document.createElement('span'); boxCss(el, tileBox(x, y, name, s)); el.style.backgroundImage = `url("${href(name)}")`; board.appendChild(el); return el; },
+    setTile(el, x, y, name, s) { boxCss(el, tileBox(x, y, name, s)); el.style.backgroundImage = `url("${href(name)}")`; },
+    unit(name, s) { const el = document.createElement('span'); el.className = 'u'; el.style.width = `${s}px`; el.style.height = `${s}px`; el.style.backgroundImage = `url("${href(name)}")`; board.appendChild(el); return el; },
+    move(el, x, y, s) { const [px, py] = unitXY(x, y, s); if (lt) { el.style.left = `${px}px`; el.style.top = `${py}px`; } else el.style.transform = `translate(${px}px,${py}px)`; },
+    resizeUnit(el, s) { el.style.width = `${s}px`; el.style.height = `${s}px`; },
+    resizeRoot(s) { board.style.width = `${W * s}px`; board.style.height = `${(H + 1) * s}px`; },
+    zoomBy(f) { zoom *= f; if (Math.abs(zoom - 1) < 1e-6) zoom = 1; board.style.transform = zoom === 1 ? '' : `scale(${zoom})`; },
+  };
+}
+function svg({ use = false } = {}) {
+  let board, defs, vb, tiles, units;
+  const syms = new Set();
+  const set = (el, o) => { for (const k in o) el.setAttribute(k, o[k]); };
+  const sym = (name) => {
+    const id = `s-${name}`;
+    if (!syms.has(name)) {
+      syms.add(name);
+      const h = awbwDeclaredHeight(name), s = document.createElementNS(SVGNS, 'symbol'), img = document.createElementNS(SVGNS, 'image');
+      set(s, { id, viewBox: `0 0 16 ${h}`, preserveAspectRatio: 'none' });
+      set(img, { width: 16, height: h, href: href(name), preserveAspectRatio: 'none' });
+      s.appendChild(img); defs.appendChild(s);
+    }
+    return `#${id}`;
+  };
+  const el = () => document.createElementNS(SVGNS, use ? 'use' : 'image');
+  const src = (e, name) => e.setAttribute('href', use ? sym(name) : href(name));
+  const box = (e, [x, y, w, h]) => set(e, { x, y, width: w, height: h });
+  return {
+    root() {
+      board = document.createElementNS(SVGNS, 'svg'); board.id = 'board';
+      vb = [0, 0, W * S, (H + 1) * S];
+      set(board, { width: W * S, height: (H + 1) * S, viewBox: vb.join(' ') });
+      defs = document.createElementNS(SVGNS, 'defs'); tiles = document.createElementNS(SVGNS, 'g'); units = document.createElementNS(SVGNS, 'g');
+      board.append(defs, tiles, units);
+      return board;
+    },
+    tile(x, y, name, s) { const e = el(); box(e, tileBox(x, y, name, s)); if (!use) e.setAttribute('preserveAspectRatio', 'none'); src(e, name); tiles.appendChild(e); return e; },
+    setTile(e, x, y, name, s) { box(e, tileBox(x, y, name, s)); src(e, name); },
+    unit(name, s) { const e = el(); set(e, { width: s, height: s }); if (!use) e.setAttribute('preserveAspectRatio', 'none'); src(e, name); units.appendChild(e); return e; },
+    move(e, x, y, s) { const [px, py] = unitXY(x, y, s); e.setAttribute('transform', `translate(${px} ${py})`); },
+    resizeUnit(e, s) { set(e, { width: s, height: s }); },
+    resizeRoot(s) { set(board, { width: W * s, height: (H + 1) * s, viewBox: `0 0 ${W * s} ${(H + 1) * s}` }); },
+    // The viewer's zoom: the viewBox, about its centre (the element keeps its size).
+    zoomBy(f) {
+      const [x, y, w, h] = vb, cx = x + w / 2, cy = y + h / 2, nw = w / f, nh = h / f;
+      vb = Math.abs(nw - W * S) < 1e-6 ? [0, 0, W * S, (H + 1) * S] : [cx - nw / 2, cy - nh / 2, nw, nh];
+      board.setAttribute('viewBox', vb.join(' '));
+    },
+  };
+}
+const RENDERERS = { spans: () => spans(), 'spans-lt': () => spans({ lt: true }), 'spans-contain': () => spans({ contain: true }), svg: () => svg(), 'svg-use': () => svg({ use: true }) };
+
+// ---- the board: build, incremental update, zoom (shared) ----
+let R, cur, tileEls, unitEls, size;
+function build(state) {
+  wrap.textContent = '';
+  R = RENDERERS[q.get('r') ?? 'svg']();
+  size = S;
+  const root = R.root();
+  cur = look(state);
+  tileEls = new Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) tileEls[y * W + x] = R.tile(x, y, cur.names[y * W + x], S);
+  unitEls = new Map();
+  for (const [id, u] of Object.entries(cur.units)) { const e = R.unit(u.name, S); R.move(e, u.x, u.y, S); unitEls.set(id, e); }
+  wrap.style.width = `${W * S}px`; wrap.style.height = `${(H + 1) * S}px`;
+  wrap.appendChild(root);
+}
+function update(state) {
+  const next = look(state, cur);
+  let touched = 0;
+  for (let i = 0; i < W * H; i++) if (next.names[i] !== cur.names[i]) { R.setTile(tileEls[i], i % W, (i / W) | 0, next.names[i], size); touched++; }
+  for (const [id, e] of unitEls) if (!next.units[id] || next.units[id].name !== cur.units[id].name) { e.remove(); unitEls.delete(id); touched++; }
+  for (const [id, u] of Object.entries(next.units)) {
+    let e = unitEls.get(id);
+    if (!e) { e = R.unit(u.name, size); R.move(e, u.x, u.y, size); unitEls.set(id, e); touched++; }
+    else if (u.x !== cur.units[id].x || u.y !== cur.units[id].y) { R.move(e, u.x, u.y, size); touched++; }
+  }
+  cur = next;
+  return touched;
+}
+/** Zoom by resizing every element (spans' alternative to a CSS transform). */
+function resizeAll(f) {
+  size *= f;
+  if (Math.abs(size - S) < 1e-6) size = S;
+  R.resizeRoot(size);
+  for (let i = 0; i < W * H; i++) R.setTile(tileEls[i], i % W, (i / W) | 0, cur.names[i], size);
+  for (const [id, e] of unitEls) { R.resizeUnit(e, size); R.move(e, cur.units[id].x, cur.units[id].y, size); }
+}
+
+// ---- driven by elements.mjs ----
+let G, keep = [];
+window.__el = {
+  async init({ game, steps = 120 }) {
+    const [doc, tm] = await Promise.all([fetch(game).then((r) => r.json()), fetch('../assets/terrain-map.json').then((r) => r.json())]);
+    tmap = tm;
+    G = new Game(doc.turns);
+    countries = doc.turns[0].countries;
+    const s0 = G.stateAt(G.first());
+    W = s0.width; H = s0.height;
+    // The viewer's fit: the board (with a tile of headroom) as big as fits the window, whole px per tile.
+    S = Math.max(4, Math.floor(Math.min(innerWidth / W, innerHeight / (H + 1))));
+    const N = G.index(G.last()), end = Math.max(1, Math.floor(N * 0.95)), start = Math.max(0, end - steps), scrub = Math.round(N * 0.9);
+    // Every sprite the measured states use, loaded and decoded before anything is timed, so no
+    // renderer waits on the (stand-in) network.
+    const names = new Set();
+    for (const i of [start, scrub, ...Array.from({ length: end - start }, (_, k) => start + 1 + k)]) {
+      const l = look(G.stateAt(G.at(i)));
+      for (const n of l.names) names.add(n);
+      for (const u of Object.values(l.units)) names.add(u.name);
+    }
+    await Promise.all([...names].map((n) => { const img = new Image(); img.src = href(n); keep.push(img); return img.decode().catch(() => null); }));
+    const gl = document.createElement('canvas').getContext('webgl'), dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+    return { N, start, end, scrub, W, H, S, sprites: names.size, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null };
+  },
+  async build(i) { const t0 = performance.now(); build(G.stateAt(G.at(i))); await frame(); return performance.now() - t0; },
+  async steps(from, to) {
+    const step = [], sync = [], touched = [];
+    for (let i = from + 1; i <= to; i++) {
+      const t0 = performance.now();
+      touched.push(update(G.stateAt(G.at(i))));
+      void document.body.offsetHeight;
+      const t1 = performance.now();
+      await frame();
+      step.push(performance.now() - t0); sync.push(t1 - t0);
+    }
+    return { step, sync, touched };
+  },
+  async zoom(mode) {
+    const out = [];
+    for (const f of [1.25, 1.25, 1.25, 0.8, 0.8, 0.8]) {
+      const t0 = performance.now();
+      if (mode === 'resize') resizeAll(f); else R.zoomBy(f);
+      await frame();
+      out.push(performance.now() - t0);
+    }
+    return out;
+  },
+  nodes() { const b = document.getElementById('board'); return { nodes: document.getElementsByTagName('*').length, board_nodes: b.getElementsByTagName('*').length, units: unitEls.size }; },
+};
+window.__elReady = true;
+</script>
+</body>
+</html>

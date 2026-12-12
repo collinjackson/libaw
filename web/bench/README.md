@@ -19,6 +19,12 @@ same pixels as the SVG one. CI runs both on every push to main that touches `web
   `libaw:board`, end; a change fails the run), and records the frames, dropped frames and long tasks
   from the first paint until the units are shown (`--combos fade`: AWBW art opened late in the game,
   units fading in against popping in).
+- `elements.mjs` with `elements.html`: what one element per sprite costs, on its own: minimal
+  renderers of the same bitmap board (libaw's game states, stand-in sprites) that differ only in the
+  element, a `<span>` with a CSS background image (as AWBW's own pages draw a map) or an SVG
+  `<image>` / `<use>`. Nodes, build, per-step update, zoom (CSS transform or resizing every span;
+  the SVG viewBox), rebuild, heap; `--check` diffs their pixels and looks for seams at device scale
+  1.25; `--chrome-gpu` runs the installed Google Chrome, headless, with GPU flags.
 - `goldens.mjs`: screenshots of fixed moments in both modes, diffed pixel by pixel; the SVG ones
   also against `goldens/` (libaw's art only; `--update` writes them; make them in CI, where fonts
   match: the workflow's `update_goldens` input uploads them).
