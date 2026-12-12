@@ -204,6 +204,8 @@ async function setup(t0 = 0) {
   rp?.board.destroy();
   const art = $('art').value === 'awbw' ? awbwLook(armed(sb), { animate: $('anim').checked, shoals: $('shoals').value, water, sides: q.get('face') === 'sides' }) : null;
   rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null, render: renderMode });
+  // &fade=1: units fade in as their sprites arrive even with capture=1 (a host's embed, not a recording).
+  if (q.get('fade') === '1') rp.board.unitsFade = true;
   if (rp.ghost) loadEngine().catch(() => null);
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
   if (q.get('cloud') === '1' && !G && sb.start.fog) {

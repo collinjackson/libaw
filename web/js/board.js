@@ -60,7 +60,7 @@ const isCapture = () => /[?&]capture=1/.test(globalThis.location?.search ?? '') 
  *  its sprite is in, and every unit drawn with the same sprite fades in together when it arrives
  *  (UNITS_FADE ms, ease-out), its HP bar with it. Only the board's first draw on an SVG element: a
  *  later Board on it (a live game's next turn), a scrub, a step or a redraw never fades. No fade
- *  (still progressive) with reduced motion or on a capture. */
+ *  (still progressive) with reduced motion or on a capture (unless the Board's unitsFade is set). */
 export const UNITS_FADE = 120;
 const SHOWN = new WeakSet();
 const unitsSig = (state) => Object.entries(state.units ?? {}).map(([id, u]) => `${id}:${u.x},${u.y},${u.hp}`).join('|');
@@ -245,7 +245,9 @@ export class Board {
     if (SHOWN.has(this.svg)) return;
     SHOWN.add(this.svg);
     if (!this.art?.whenLoaded) { mark('units'); return; }
-    const fade = !(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || isCapture());
+    // unitsFade: true for a page with capture=1 that isn't being recorded (a host's embed without
+    // controls); false never fades. Reduced motion never does.
+    const fade = !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches && (this.unitsFade ?? !isCapture());
     this._arrive = { open: true, fade, sig: unitsSig(state), groups: new Map(), ids: new Map() };
   }
 
