@@ -226,7 +226,10 @@ export class Board {
   /** The tile at x, y drawn alone into parent, as the board draws it (a tooltip's icon). */
   drawTileAlone(state, x, y, parent) {
     const id = terrainAt(state, x, y), b = buildingsByTile(state).get(key(x, y));
-    this.drawTile(state, x, y, id, b, parent, this._cls ?? (() => 'pn'));
+    // With the board's weather on it (snow and rain recolor the terrain layer with a filter).
+    const f = this.layers?.terrain?.getAttribute('filter');
+    const g = el('g', f ? { filter: f } : {}, parent);
+    this.drawTile(state, x, y, id, b, g, this._cls ?? (() => 'pn'));
   }
 
   /** The layers, from the bottom: terrain, `under` (a caller's drawing over the terrain, below

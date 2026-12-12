@@ -71,7 +71,7 @@ async function compare(page, a, b) {
 const dataUrl = (buf) => `data:image/png;base64,${buf.toString('base64')}`;
 
 async function shot(browser, base, game, flags, at, render, toggles = [], tip = false) {
-  const ctx = await context(browser, { viewport: { width: 1000, height: 1000 } });
+  const ctx = await context(browser, { viewport: { width: 1000, height: 1000 }, deviceScaleFactor: Number(args.dpr ?? 1) });
   const page = await ctx.newPage();
   const p = new URLSearchParams({ ...BASE, ...flags, game: `/bench-games/${game}`, ...(render ? { render } : {}) });
   await page.goto(`${base}/web/replay.html?${p}`, { waitUntil: 'load' });
@@ -120,8 +120,10 @@ try {
     if (tip) {
       const k = await compare(cmpPage, dataUrl(svg.tipPng), dataUrl(can.tipPng));
       row.tip = { exact: +(k.same * 100).toFixed(3), off_pct: +(k.off * 100).toFixed(3), max: k.max, size_match: k.sizeMatch };
-      // A blank icon (the canvas mode bug this guards against) differs on most of its pixels.
-      if (!k.sizeMatch || k.off > MAX_OFF) { row.pass = false; row.tip.fail = true; }
+      // A blank icon (the canvas mode bug this guards against) differs on most of its pixels; a
+      // drawn one by at most an edge: SVG's icon is a window on the board's terrain, so a sliver of
+      // the next tile can show at its edge, where canvas mode draws the tile alone (10% allowed).
+      if (!k.sizeMatch || k.off > 0.1) { row.pass = false; row.tip.fail = true; writeFileSync(join(OUT, `${id}-tip-svg.png`), svg.tipPng); writeFileSync(join(OUT, `${id}-tip-canvas.png`), can.tipPng); }
     }
     // Against the saved SVG golden (libaw art only).
     if (v.golden) {
