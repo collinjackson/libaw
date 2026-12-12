@@ -35,7 +35,8 @@ targets come back when all are down (or each turn, a checkbox), and funds top up
 Tap a target for its ranges. The Units card shows any unit's stats and, by the engine
 (`practice::matchup`) with the chosen COs, the damage it deals to and takes from every unit.
 Options: `?co=`, `?target_co=`, `?art=awbw|libaw`, `?theme=light|dark`, `?host=1` (no brand or
-footer, for a host page's frame).
+footer, for a host page's frame); a host switches the tileset in place with
+`postMessage({type: 'libaw-art', art})` and the theme with `libaw-theme` (js/theme.js).
 
     node web/test/practice.mjs                         # the sandbox in the page's engine
 

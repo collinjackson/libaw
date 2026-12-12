@@ -630,6 +630,10 @@ async function setupPractice() {
   if ($('art')) {
     if (['awbw', 'libaw'].includes(params.get('art'))) $('art').value = params.get('art');
     $('art').onchange = plannerArt;
+    // A host page's tileset setting, in place: postMessage({type: 'libaw-art', art: 'awbw' | 'libaw'}).
+    addEventListener('message', (e) => {
+      if (e.data?.type === 'libaw-art' && ['awbw', 'libaw'].includes(e.data.art)) { $('art').value = e.data.art; plannerArt(); }
+    });
   }
   const units = Object.keys(ui.data.units);
   $('p-unit').replaceChildren(...units.map((u) => new Option(u, u)));
