@@ -60,8 +60,8 @@ console.log('art ok');
   assert.equal(art.tile(28, { name: 'Sea' }, null, parent, { x: 32, y: 48, size: 16 }), true);
   const [box] = parent.kids;
   assert.equal(box.tag, 'svg');
-  // The tile overlaps its neighbours by 0.4 on each side, to hide seams.
-  assert.deepEqual([box.attrs.x, box.attrs.y, box.attrs.width, box.attrs.viewBox], ['31.6', '47.6', '16.8', '32 16 16 16']);
+  // Exactly the tile (the board puts tiles on whole device pixels, so no overlap is needed).
+  assert.deepEqual([box.attrs.x, box.attrs.y, box.attrs.width, box.attrs.viewBox], ['32', '48', '16', '32 16 16 16']);
   assert.deepEqual([box.kids[0].tag, box.kids[0].attrs.href, box.kids[0].attrs.width], ['image', sheet.url, '64']);
   delete globalThis.document;
 }
@@ -95,10 +95,20 @@ console.log('art badges ok');
   globalThis.Image = class { set src(u) { loaded.push(u); this.naturalWidth = 16; this.naturalHeight = u.includes('hq') ? 31 : 16; queueMicrotask(() => this.onload()); } };
   const art = awbwArt({ 1: 'os' });
   const hq = [42, { building: 'hq' }, 1, { x: 0, y: 0, size: 40 }];
-  assert.equal(art.overhang(...hq), 0);                    // not measured yet
-  await art.measure([hq, [1, { name: 'Plain' }, null, { x: 40, y: 0, size: 40 }]]);
+  // Before loading, the height AWBW declares (so the first frame already has its headroom).
+  assert.equal(art.overhang(...hq), 15 / 16);
+  assert.equal(art.overhang(2, { name: 'Mountain' }, null, { x: 0, y: 0, size: 40 }), 5 / 16);
+  assert.equal(art.overhang(1, { name: 'Plain' }, null, { x: 40, y: 0, size: 40 }), 0);
+  const u = { kind: 'Tank', owner: 1 }, wait = art.whenLoaded(u);
+  assert.ok(wait instanceof Promise);
+  assert.equal(art.whenLoaded(u), wait);                   // one load per sprite
+  await art.measure([hq, [1, { name: 'Plain' }, null, { x: 40, y: 0, size: 40 }]], [u]);
+  assert.equal(art.whenLoaded(u), null);                   // in now
   assert.equal(art.overhang(...hq), 15 / 16);
   assert.equal(art.overhang(1, { name: 'Plain' }, null, { x: 40, y: 0, size: 40 }), 0);
+  assert.equal(new Set(loaded).size, loaded.length);       // nothing asked for twice
+  // A sprite known not to load is drawn with libaw's art: no overhang.
+  assert.equal(awbwArt({ 1: 'os' }, { missing: new Set(['orangestarhq']) }).overhang(...hq), 0);
   delete globalThis.Image;
 }
 console.log('art overhang ok');

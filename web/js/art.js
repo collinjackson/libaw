@@ -45,6 +45,13 @@ export const awbwFacing = (code) => (AWBW_FACES_LEFT.has(code) ? 'left' : 'right
 const AWBW_NAMES = { 29: 'hshoal', 30: 'hshoaln', 31: 'vshoal', 32: 'vshoale', 113: 'hpipeseam', 114: 'vpipeseam',
   195: 'teleporter' };
 
+/** How tall AWBW's terrain images stand, in pixels on a 16-pixel-wide tile, by image name, as its
+ *  terrain/tilesets.js lists them ("terrain/aw2/", checked 2026-12-12): every other tile is 16
+ *  tall. A few HQs are a pixel or so off (29 to 32); every one is taller than its tile, which is all
+ *  the board's headroom (a whole tile, rounded up) needs to know before the images load. */
+const AWBW_TALL = [[/hq$/, 31], [/(base|comtower)$/, 25], [/^missilesilo$|lab$/, 24], [/airport$/, 18], [/(city|port)$/, 22], [/^mountain$/, 21]];
+export const awbwDeclaredHeight = (name) => AWBW_TALL.find(([re]) => re.test(name))?.[1] ?? 16;
+
 /** AWBW's image name for a tile: the terrain's name in lower case without spaces ("ESRoad" ->
  *  "esroad", "Neutral City" -> "neutralcity"); a building takes its current owner's country
  *  (ownerCode), since a capture changes the owner and not the tile. d: the terrain-map entry. */
@@ -162,6 +169,17 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     return box;
   };
   const tall = new Map();   // sprite name -> height / width, once loaded
+  const loads = new Map();  // sprite name -> a promise for its load (and decode), or its failure
+  const load = (name) => {
+    if (tall.has(name)) return null;
+    if (!loads.has(name)) loads.set(name, new Promise((done) => {
+      const im = new Image();
+      im.onload = () => (im.decode?.() ?? Promise.resolve()).catch(() => {}).then(() => { tall.set(name, im.naturalWidth ? im.naturalHeight / im.naturalWidth : 1); done(); });
+      im.onerror = () => { tall.set(name, 1); done(); };
+      im.src = href(name);
+    }));
+    return loads.get(name);
+  };
   // With src (a recording's clock picks each GIF's frame), the images drawn, so retime() can point
   // them at this moment's frame: the board keeps its images from one frame to the next.
   const live = src ? new Map() : null;
@@ -254,12 +272,16 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     /** One tile, bottom-aligned in a box two tiles tall (AWBW's buildings and mountains stand
      *  taller than a tile); rows are drawn top to bottom, so they overlap the row above. */
     /** How far (in tiles) this tile's sprite stands above its tile: AWBW's HQ, bases and
-     *  mountains are taller than they are wide. 0 until measure() has loaded the sprite. */
+     *  mountains are taller than they are wide. Before measure() has loaded the sprite, the height
+     *  AWBW declares for it (its sheet's clear region, else awbwDeclaredHeight), so a board's first
+     *  frame already has the headroom the loaded images will need. */
     overhang(id, d, owner, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });
       if (!name) return 0;
       const cell = cellOf(name);
-      return Math.max(0, (cell ? cell[3] / cell[2] : tall.get(name) ?? 1) - 1);
+      if (!cell && missing.has(name)) return 0;   // drawn with libaw's art
+      const clear = sheet?.weathers?.clear?.[name];
+      return Math.max(0, (cell ? cell[3] / cell[2] : tall.get(name) ?? (clear ? clear[3] / clear[2] : awbwDeclaredHeight(name) / 16)) - 1);
     },
     nameFor(id, d, owner, { x, y, size }) {
       return nameAt(id, Math.round(x / size), Math.round(y / size)) ?? awbwTileName(id, d, owner == null ? null : countries?.[owner]);
@@ -274,15 +296,15 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
       const wait = new Promise((done) => setTimeout(done, 4000));   // never hold a page up for long
       const names = new Set(tiles.map(([id, d, owner, box]) => this.nameFor(id, d, owner, box)));
       for (const u of units) { const code = countries?.[u.owner]; if (code) names.add(`${code}${awbwUnitName(u.kind)}`); }
-      return Promise.race([wait, Promise.all([...names].map((name) => {
-        if (!name || tall.has(name) || missing.has(name) || cellOf(name)) return null;
-        return new Promise((done) => {
-          const im = new Image();
-          im.onload = () => { if (im.naturalWidth) tall.set(name, im.naturalHeight / im.naturalWidth); done(); };
-          im.onerror = () => { tall.set(name, 1); done(); };
-          im.src = href(name);
-        });
-      }))]);
+      return Promise.race([wait, Promise.all([...names].map((name) => (!name || missing.has(name) || cellOf(name) ? null : load(name))))]);
+    },
+    /** A promise for when u's sprite has loaded (or failed), or null when it's in already or
+     *  there's none to load (libaw's art draws it): the board fades units in as theirs arrive. */
+    whenLoaded(u) {
+      const code = countries?.[u.owner];
+      if (typeof Image === 'undefined' || !code) return null;
+      const name = `${code}${awbwUnitName(u.kind)}`;
+      return missing.has(name) || tall.has(name) ? null : load(name);
     },
     tile(id, d, owner, parent, { x, y, size }) {
       const name = this.nameFor(id, d, owner, { x, y, size });

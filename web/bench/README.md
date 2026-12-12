@@ -15,6 +15,10 @@ same pixels as the SVG one. CI runs both on every push to main that touches `web
   players, 18x18 with 2, and 18x18 in snow.
 - `bench.mjs`: DOM nodes, load to first board, per-step redraw (median, p95, and Chrome's main-thread
   time per step), zoom, JS heap; several runs per case, medians, canvas/SVG ratios.
+  Each run also checks that the board's frame keeps its size through the first load (first paint,
+  `libaw:board`, end; a change fails the run), and records the frames, dropped frames and long tasks
+  from the first paint until the units are shown (`--combos fade`: AWBW art opened late in the game,
+  units fading in against popping in).
 - `goldens.mjs`: screenshots of fixed moments in both modes, diffed pixel by pixel; the SVG ones
   also against `goldens/` (libaw's art only; `--update` writes them; make them in CI, where fonts
   match: the workflow's `update_goldens` input uploads them).

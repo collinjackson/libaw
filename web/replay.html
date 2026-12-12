@@ -153,8 +153,13 @@ if (q.get('capture')) document.body.classList.add('capture');
 const TIPS = q.get('tip') !== '0';   // tip=0: no tile tip (the unit and terrain under the cursor or a tap)
 if (!q.get('sb') && !q.get('game') && !q.get('sbs')) { $('meta').textContent = 'Add ?sb=URL of a storyboard (docs/storyboard.md), or ?game=URL of a whole game.'; throw new Error('no storyboard'); }
 // First-load timeline (performance marks, for the bench and a page around this one): libaw:fetched,
-// libaw:parsed, libaw:game, libaw:board (first board drawn), libaw:ready (controls working).
-const mark = (n) => globalThis.performance?.mark?.(`libaw:${n}`);
+// libaw:parsed, libaw:game, libaw:first-paint (the board drawn before AWBW's sprites are in),
+// libaw:units (every unit on the first board shown: board.js fades each in as its sprite arrives),
+// libaw:board (the board drawn again with every sprite known), libaw:ready (controls working).
+// Each mark's detail: the board's frame then ({w, h} in CSS px, and its viewBox), so a bench can
+// check the frame never changes size as the first load goes on.
+const mark = (n) => { const b = $('board'), r = b?.getBoundingClientRect();
+  globalThis.performance?.mark?.(`libaw:${n}`, { detail: r ? { w: r.width, h: r.height, viewBox: b.getAttribute('viewBox') } : null }); };
 const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.text(); })
   .then((t) => { mark('fetched'); const v = JSON.parse(t); mark('parsed'); return v; });
 let [units, terrain, tmap, sprites, sb] = await Promise.all([

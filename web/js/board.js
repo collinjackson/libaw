@@ -51,8 +51,19 @@ export function place(layer, map, ids, prev) {
   return ids;
 }
 
+const mark = (n) => globalThis.performance?.mark?.(`libaw:${n}`);
+
 /** A page recorded frame by frame (web/capture.mjs adds ?capture=1): nothing may move by the clock. */
 const isCapture = () => /[?&]capture=1/.test(globalThis.location?.search ?? '') || !!globalThis.document?.body?.classList?.contains('capture');
+
+/** The units' first appearance with art that loads images (AWBW's): each unit shows as soon as
+ *  its sprite is in, and every unit drawn with the same sprite fades in together when it arrives
+ *  (UNITS_FADE ms, ease-out), its HP bar with it. Only the board's first draw on an SVG element: a
+ *  later Board on it (a live game's next turn), a scrub, a step or a redraw never fades. No fade
+ *  (still progressive) with reduced motion or on a capture. */
+export const UNITS_FADE = 120;
+const SHOWN = new WeakSet();
+const unitsSig = (state) => Object.entries(state.units ?? {}).map(([id, u]) => `${id}:${u.x},${u.y},${u.hp}`).join('|');
 
 /** The headroom each board SVG has had for its map (see Board.draw). */
 const HEADROOM = new WeakMap();
@@ -213,7 +224,9 @@ export class Board {
     }
     if (L.arrows.firstChild) L.arrows.replaceChildren();
     if (L.under.firstChild) L.under.replaceChildren();
+    this.arriving(state);
     this.drawUnits(state, { order, selected, mirrorOdd, cls });
+    if (this._arrive) { this._arrive.open = false; if (!this._arrive.groups.size) this.arrived(); }
     this.art?.retime?.();
     this._cls = cls;
     if (this.canvas) {
@@ -221,6 +234,52 @@ export class Board {
       this.tlayer.place(...box); this.flayer.place(...box);
       this.tlayer.flush(); this.flayer.flush();
     }
+  }
+
+  /** The units' first appearance (see UNITS_FADE), from Board.draw: the SVG's first draw opens
+   *  it (drawUnits then groups each unit by the sprite it waits for); a draw of another moment
+   *  while sprites are still on their way ends it, and they show as they arrive, unfaded. */
+  arriving(state) {
+    const a = this._arrive;
+    if (a) { if (a.groups.size && unitsSig(state) !== a.sig) this.arrived(); return; }
+    if (SHOWN.has(this.svg)) return;
+    SHOWN.add(this.svg);
+    if (!this.art?.whenLoaded) { mark('units'); return; }
+    const fade = !(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || isCapture());
+    this._arrive = { open: true, fade, sig: unitsSig(state), groups: new Map(), ids: new Map() };
+  }
+
+  /** In drawUnits, while the first draw is open: unit e (u) waits for its sprite, if not in yet. */
+  waitSprite(u, e) {
+    const a = this._arrive, p = this.art.whenLoaded(u);
+    if (!p) return;
+    let grp = a.groups.get(p);
+    if (!grp) {
+      a.groups.set(p, (grp = new Set()));
+      p.then(() => {
+        if (this._arrive !== a || !a.groups.delete(p)) return;
+        for (const id of grp) {
+          a.ids.delete(id);
+          for (const g of [this._units.get(id)?.g, this._bars.get(id)?.g]) {
+            if (!g || !a.fade) continue;
+            g.style.removeProperty('opacity');
+            if (g.isConnected) g.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: UNITS_FADE, easing: 'ease-out' });
+          }
+        }
+        if (!a.groups.size) this.arrived();
+      });
+    }
+    grp.add(u.id); a.ids.set(u.id, grp);
+    if (a.fade) e.g.style.opacity = '0';
+  }
+
+  /** The first appearance is over: whatever still waits shows now (its sprite pops in on arrival). */
+  arrived() {
+    const a = this._arrive;
+    if (!a) return;
+    this._arrive = null;
+    if (a.fade) for (const id of a.ids.keys()) for (const g of [this._units.get(id)?.g, this._bars.get(id)?.g]) g?.style.removeProperty('opacity');
+    mark('units');
   }
 
   /** The tile at x, y drawn alone into parent, as the board draws it (a tooltip's icon). */
@@ -238,6 +297,7 @@ export class Board {
   build(state, cls) {
     const s = this.svg;
     this.tlayer?.destroy(); this.flayer?.destroy();
+    if (this._arrive) this.arrived();   // new unit elements: none of them waits to fade in
     s.replaceChildren();
     // Units that have acted are dimmed with an SVG filter: Safari (and so every iPhone browser)
     // ignores CSS filter functions such as brightness() on SVG elements.
@@ -464,6 +524,7 @@ export class Board {
         const at = flip ? mir(outer) : outer;
         if (!(move && this.art.moving(u, at, { x: 0, y: 0, size: TILE, flip, dir: move }))
             && !this.art?.unit?.(u, at, { x: 0, y: 0, size: TILE, flip })) use(sid, 0, 0, at);
+        else if (this._arrive?.open) this.waitSprite(u, e);
       }
       const hp = displayHp(u), unknown = hpUnknown(u);
       // One status badge in the bottom-left corner, as AWBW shows it: capturing, loaded, hidden
@@ -496,7 +557,10 @@ export class Board {
       if (this.hpBars && (unknown || hp < 10)) {
         barIds.push(u.id);
         let h = this._bars.get(u.id);
-        if (!h) { h = { g: el('g', { 'data-id': u.id }) }; this._bars.set(u.id, h); }
+        if (!h) {
+          h = { g: el('g', { 'data-id': u.id }) }; this._bars.set(u.id, h);
+          if (this._arrive?.fade && this._arrive.ids.has(u.id)) h.g.style.opacity = '0';   // shows with its unit
+        }
         const hc = `hp-of ${cls(u.owner)}`;
         if (h.cls !== hc) h.g.setAttribute('class', (h.cls = hc));
         if (h.tr !== tr) h.g.setAttribute('transform', (h.tr = tr));
