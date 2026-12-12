@@ -105,6 +105,8 @@ async function main() {
       await fr.waitForFunction(() => window.__game?.info && window.__replay?.ready, null, { timeout: 120000, polling: 50 });
       await settled(fr);
       const first = Date.now() - t0;
+      // The viewer's own first-load marks (replay.html): ms from navigation.
+      const marks = await fr.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter((m) => m.name.startsWith('libaw:')).map((m) => [m.name.slice(6), Math.round(m.startTime)])));
       // The first jump far into the game, at once (a scrub to near its end): no sprites it needs
       // that weren't shown yet may hold the board (AWBW art: each takes ART_LATENCY ms to arrive).
       const scrub = await fr.evaluate(async () => {
@@ -124,13 +126,14 @@ async function main() {
       const row = {
         game: g, combo: name, flags: COMBOS[name], rep, size: m.size, players: m.players, units: m.units,
         nodes: m.nodes, svg_nodes: m.svg_nodes, canvas: m.canvas,
-        first_ms: first, scrub_ms: r1(scrub), step_ms_median: r1(median(m.step)), step_ms_p95: r1(pct(m.step, 0.95)),
+        first_ms: first, scrub_ms: r1(scrub),
+        load: { fetched_ms: marks.fetched, parse_ms: marks.parsed - marks.fetched, game_ms: marks.game - marks.parsed, first_paint_ms: marks['first-paint'], board_ms: marks.board, ready_ms: marks.ready }, step_ms_median: r1(median(m.step)), step_ms_p95: r1(pct(m.step, 0.95)),
         sync_ms_median: r1(median(m.sync)), sync_ms_p95: r1(pct(m.sync, 0.95)), zoom_ms_median: r1(median(m.zoom)),
         heap_mb: r1(heap), steps: m.step.length,
         per_step: { script_ms: d('ScriptDuration'), style_ms: d('RecalcStyleDuration'), layout_ms: d('LayoutDuration'), task_ms: d('TaskDuration') },
       };
       results.push(row);
-      console.error(`${g} ${name} #${rep}: ${row.nodes} nodes (svg ${row.svg_nodes}${row.canvas ? ', canvas' : ''}), first ${first} ms, scrub ${row.scrub_ms} ms, step ${row.step_ms_median}/${row.step_ms_p95} ms, sync ${row.sync_ms_median} ms, zoom ${row.zoom_ms_median} ms, heap ${row.heap_mb} MB`);
+      console.error(`${g} ${name} #${rep}: ${row.nodes} nodes (svg ${row.svg_nodes}${row.canvas ? ', canvas' : ''}), first ${first} ms (paint ${row.load.first_paint_ms}, full ${row.load.board_ms}, parse ${row.load.parse_ms}), scrub ${row.scrub_ms} ms, step ${row.step_ms_median}/${row.step_ms_p95} ms, sync ${row.sync_ms_median} ms, zoom ${row.zoom_ms_median} ms, heap ${row.heap_mb} MB`);
       await ctx.close();
     }
   } finally { await browser.close(); srv.close(); }

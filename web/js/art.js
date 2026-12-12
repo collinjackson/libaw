@@ -9,7 +9,7 @@ export const AWBW_BASE = 'https://awbw.amarriner.com/terrain/ani/';
 export const AWBW_STILL_BASE = 'https://awbw.amarriner.com/terrain/aw2/';
 const AWBW_SITE = 'https://awbw.amarriner.com/';
 // How far (in board units, a tile being 40) terrain overlaps its neighbours, to hide seams.
-const BLEED = 0.4;
+const BLEED = 0;   // was 0.4: the board now puts tiles on whole device pixels (board.js setBox), so none is needed
 /** AWBW's corner icons for a unit's status (C, L, hidden, stunned), under terrain/. */
 // A hidden unit (a dived Sub, a hidden Stealth) gets libaw's own "H" badge, not AWBW's 8-pixel
 // dive icon: at half a tile it read as nothing, and a spectator of a bot game should see at a

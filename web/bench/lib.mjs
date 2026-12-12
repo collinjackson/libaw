@@ -70,7 +70,7 @@ export function standIn(url) {
   const r = hsh & 255, g = (hsh >> 8) & 255, b = (hsh >> 16) & 255, stripe = 2 + ((hsh >> 24) & 3);
   const buf = png(w, h, (x, y) => {
     if (unit && (x < 3 || x > 12 || y < 3)) return [0, 0, 0, 0];   // units: a smaller shape, transparent around it
-    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return [20, 20, 20, 255];
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return [70, 64, 58, 255];   // not the screen's background (cracks are told by it)
     return (x + y) % stripe === 0 ? [255 - r, 255 - g, 255 - b, 255] : [r, g, b, 255];
   });
   cache.set(name, buf);

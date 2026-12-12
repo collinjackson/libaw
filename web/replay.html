@@ -152,7 +152,11 @@ const $ = (id) => document.getElementById(id);
 if (q.get('capture')) document.body.classList.add('capture');
 const TIPS = q.get('tip') !== '0';   // tip=0: no tile tip (the unit and terrain under the cursor or a tap)
 if (!q.get('sb') && !q.get('game') && !q.get('sbs')) { $('meta').textContent = 'Add ?sb=URL of a storyboard (docs/storyboard.md), or ?game=URL of a whole game.'; throw new Error('no storyboard'); }
-const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
+// First-load timeline (performance marks, for the bench and a page around this one): libaw:fetched,
+// libaw:parsed, libaw:game, libaw:board (first board drawn), libaw:ready (controls working).
+const mark = (n) => globalThis.performance?.mark?.(`libaw:${n}`);
+const json = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.text(); })
+  .then((t) => { mark('fetched'); const v = JSON.parse(t); mark('parsed'); return v; });
 let [units, terrain, tmap, sprites, sb] = await Promise.all([
   fetch('../data/units.json').then((r) => r.json()),
   fetch('../data/terrain.json').then((r) => r.json()),
@@ -166,6 +170,7 @@ if (Array.isArray(sb) || sb?.format === 'libaw-game' || q.has('game')) {
   const turns = turnsOf(sb);
   if (!turns.length) { $('meta').textContent = 'That game has no turns.'; throw new Error('no turns'); }
   const game = new Game(turns);
+  mark('game');
   G = { game, at: game.clamp(q.has('turn') || q.has('step') ? game.fromQuery(q.get('turn') ?? 1, q.get('step') ?? 0) : game.first()) };
   sb = turns[G.at.turn];
   document.body.classList.add('game');
@@ -200,8 +205,12 @@ async function setup(t0 = 0) {
     rp.cloud = cloudOf; rp.board.fogStyle = 'cloud';
     await Promise.race([loadEngine().then((m) => { cloudEngine = m; }).catch(() => null), new Promise((ok) => setTimeout(ok, 2500))]);
   }
-  // AWBW's top-row sprites stand above the board: learn their heights before the first frame,
-  // so the board (and a capture's frame size) has room for them from the start.
+  // A whole game: the board drawn at once, before what follows is waited for (AWBW sprites'
+  // heights, the engine for the ghost's ranges): the terrain shows as its images arrive and the
+  // units as theirs do, then the same moment is drawn again below with everything known.
+  if (G && !q.get('wait')) { hookTip(); G.show(); requestAnimationFrame(() => mark('first-paint')); }
+  // AWBW's top-row sprites stand above the board: learn their heights before the full frame,
+  // so the board (and a capture's frame size) has room for them (&wait=1: before any frame).
   await rp.board.measureArt(rp.states);
   if (rp.ghost) {
     const when = { early: true };
@@ -771,6 +780,7 @@ if (G) {
   $('g-speed').value = String(G.speed);
   if (G.viewer.pid != null) await G.setView(G.viewer.id);
   prefetchArt();
+  requestAnimationFrame(() => mark('ready'));
   $('g-view').onchange = () => G.setView($('g-view').value);
   $('g-fog').onchange = () => { G.fog = $('g-fog').checked; G.setView(G.viewer.id); };
   $('g-speed').onchange = () => {
@@ -803,6 +813,7 @@ if (G) {
   });
 }
 await setup();
+requestAnimationFrame(() => mark('board'));
 // Touch and mouse on the board.
 // - Mouse: press and hold a unit for its ranges (from the moment of the press), gone on release.
 // - Touch: a tap (one finger, under 10 px of movement and 300 ms, no second finger) shows the

@@ -231,16 +231,27 @@ export class CanvasLayer {
     return im.complete && im.naturalWidth ? im : null;
   }
 
+  /** (x, y, w, h) moved to the nearest whole device pixels, under the canvas's current
+   *  transform (a scale and a shift): sprites drawn with smoothing off at a fractional place or
+   *  size leave a column or row of a tile unpainted (a crack) or doubled. */
+  snap(x, y, w, h) {
+    const t = this.ctx.getTransform();
+    if (t.b || t.c || !t.a || !t.d) return [x, y, w, h];
+    const X0 = Math.round(t.a * x + t.e), Y0 = Math.round(t.d * y + t.f);
+    const X1 = Math.round(t.a * (x + w) + t.e), Y1 = Math.round(t.d * (y + h) + t.f);
+    return [(X0 - t.e) / t.a, (Y0 - t.f) / t.d, (X1 - X0) / t.a, (Y1 - Y0) / t.d];
+  }
+
   image(e, href, x, y, w, h, par) {
     const im = href && this.loaded(href);
     if (!im) return;
     const nw = im.naturalWidth, nh = im.naturalHeight;
-    if (par === 'none') return this.ctx.drawImage(im, x, y, w, h);
+    if (par === 'none') return this.ctx.drawImage(im, ...this.snap(x, y, w, h));
     // xMidYMid meet unless told otherwise (AWBW's tall sprites: xMidYMax, standing on the tile).
     const s = Math.min(w / nw, h / nh), dw = nw * s, dh = nh * s;
     const ay = /YMax/.test(par ?? '') ? h - dh : /YMin/.test(par ?? '') ? 0 : (h - dh) / 2;
     const ax = /xMax/.test(par ?? '') ? w - dw : /xMin/.test(par ?? '') ? 0 : (w - dw) / 2;
-    this.ctx.drawImage(im, x + ax, y + ay, dw, dh);
+    this.ctx.drawImage(im, ...this.snap(x + ax, y + ay, dw, dh));
   }
 
   /** A nested <svg x y width height viewBox>: a region of a sheet, clipped to its box. */
@@ -249,6 +260,18 @@ export class CanvasLayer {
     const x = num(e, 'x'), y = num(e, 'y'), w = num(e, 'width'), h = num(e, 'height');
     if (!(vw > 0 && vh > 0 && w > 0 && h > 0)) return;
     const { ctx } = this;
+    // The usual case, one image (a sprite sheet) under it: drawn from just that cell of the sheet,
+    // so no neighboring cell's pixels can bleed in at the edges, on whole device pixels.
+    const kids = [...e.children];
+    if (kids.length === 1 && kids[0].localName === 'image') {
+      const k = kids[0], im = this.loaded(hrefOf(k));
+      const ix = num(k, 'x'), iy = num(k, 'y'), iw = num(k, 'width'), ih = num(k, 'height');
+      if (im && iw > 0 && ih > 0 && (k.getAttribute('preserveAspectRatio') ?? 'none') === 'none') {
+        const fx = im.naturalWidth / iw, fy = im.naturalHeight / ih;
+        ctx.drawImage(im, (vx - ix) * fx, (vy - iy) * fy, vw * fx, vh * fy, ...this.snap(x, y, w, h));
+        return;
+      }
+    }
     ctx.save();
     ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
     ctx.translate(x, y); ctx.scale(w / vw, h / vh); ctx.translate(-vx, -vy);
