@@ -42,6 +42,9 @@ URL options:
 | `art=libaw` or `art=awbw` | Which sprites to draw (default `libaw`). |
 | `camera=1` | Start with "Follow the action" on. |
 | `capture=1` | Hide the controls, for recording. |
+| `embed=1` | Only the board, filling the frame (for an iframe in a host page): no header, controls, timeline, Fit or status line, decided before the page renders, so none of them flashes. The host needs no CSS of its own. |
+| `bg=COLOR` | With `embed=1`: the frame's background, any CSS color (`%230b0d11`, `rgb(...)`, a name; anything else is ignored). A host changes it in place with `postMessage({type: 'libaw-bg', bg})`. |
+| `power=0` | No CO power banner over the board. |
 | `fade=1` | With `capture=1` on a page that isn't being recorded (an embed without controls): units still fade in as their AWBW sprites arrive on the first load (otherwise a capture shows them without a fade). Never with reduced motion. |
 | `theme=light`, `dark`, `auto` | The viewer's chrome (tile tips, the ghost's menus and damage boxes, the weather badge, the header, controls and a reel's captions): `auto`, the default, follows the system's `prefers-color-scheme`; with `capture=1` the default is `dark`, so recordings keep their look. The map, sprites and army colours never change. A host page switches it without a reload: `frame.contentWindow.postMessage({type: 'libaw-theme', theme: 'light'}, '*')`. Its colours are CSS variables (`--ov-*`, `--screen`) in `web/style.css`. |
 | `tip=0` | No tile tip: hovering or tapping a tile doesn't show its unit and terrain. |

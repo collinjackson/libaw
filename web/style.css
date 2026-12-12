@@ -165,3 +165,12 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 .ov-pick-ink { fill: var(--ov-pick-ink); } .ov-pick-dim { fill: var(--ov-pick-dim); }
 .ov-dmg { fill: var(--ov-dmg); } .ov-counter { fill: var(--ov-counter); }
 .wx-badge rect { fill: var(--ov-badge); stroke: var(--ov-badge-line); } .wx-badge text { fill: var(--ov-wx-ink); }
+
+/* replay.html?embed=1 (js/theme.js): only the board, filling its frame, on the host's &bg= color. */
+html.embed, html.embed body { margin: 0; padding: 0 !important; border: 0 !important; overflow: hidden; background: var(--embed-bg, var(--bg)); }
+html.embed .stage { margin: 0; padding: 0; max-width: none; }
+html.embed .screen { border-radius: 0; background: var(--embed-bg, var(--screen)); }
+html.embed .screen svg { width: 100vw; height: 100vh; }
+html.embed .meta, html.embed .gamebar, html.embed .timeline, html.embed .days, html.embed .gamectl, html.embed .controls,
+html.embed .keys, html.embed .fit { display: none !important; }
+html.no-power .fx-power-bar, html.no-power .fx-power { display: none !important; }
