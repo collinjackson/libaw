@@ -11,6 +11,8 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 // planner.html: the engine runs in the page (js/local.js) and one seat plays every side.
 const PLANNER = document.body.dataset.planner === '1';
+// practice.html: the planner on the engine's practice sandbox (libaw::practice), the targets' side passing.
+const PRACTICE = document.body.dataset.practice === '1';
 
 // A deployed planner names its own data dir and positions (data-data, window.PLANNER_STATES).
 const DATA = document.body.dataset.data || '../data/';
@@ -23,7 +25,7 @@ const STATES = window.PLANNER_STATES ?? [
 
 const ui = {
   conn: null, game: null, me: null, spectator: false, info: null, state: null, legal: [], turnPlayer: null,
-  selected: null, mode: null, // mode: {kind: 'pick', actions, tiles} for a second pick (fire, unload, ...)
+  selected: null, threat: null, mode: null, // threat: an enemy's reach, tapped in practice; mode: {kind: 'pick', actions, tiles} for a second pick (fire, unload, ...)
   data: { units: {}, terrain: {}, tmap: {} }, over: null,
 };
 
@@ -42,6 +44,7 @@ async function loadData() {
 const board = { b: null };
 
 function setupTheme() {
+  if (!$('btn-theme')) return;   // practice.html: js/theme.js (?theme=, a host's postMessage)
   const saved = safeGet('libaw:theme');
   if (saved) document.documentElement.dataset.theme = saved;
   $('btn-theme').onclick = () => {
@@ -174,6 +177,7 @@ function onMessage(m) {
       render();
       break;
     case 'event': {
+      if (PRACTICE) { practiceEvent(m); break; }
       const who = m.by === ui.me && !PLANNER ? 'You' : playerName(m.by);
       log(`Day ${m.day} · ${who}: ${m.label ?? L.describe(m.action, ui.state)}`, m.by === ui.me ? 'me' : '');
       if (m.ended_turn) { const nx = nextPlayer(m.by); banner(nx === ui.me ? 'Your turn' : `${playerName(nx)}'s turn`); }
@@ -222,10 +226,11 @@ function render() {
     marks.move = new Set(dests.keys());
     marks.attack = new Set(L.attackTargets(ui.legal, ui.selected).keys());
   }
+  if (ui.selected == null && ui.threat) { marks.move = ui.threat.moves; marks.attack = ui.threat.attack; }
   if (ui.mode?.kind === 'pick') marks.pick = new Set(ui.mode.tiles.keys());
   const visible = s.fog && ui.me != null
     ? L.visibleTiles(s, ui.me, ui.data.units, (t) => ui.data.terrain[t]?.name) : null;
-  board.b.draw(s, { order: order(), visible, marks, selected: ui.selected });
+  board.b.draw(s, { order: order(), visible, marks, selected: ui.selected ?? ui.threat?.id ?? null });
   renderPlayers();
   const myTurn = isMyTurn();
   const cur = s.players.find((p) => p.id === s.current);
@@ -253,7 +258,7 @@ function renderPlayers() {
   const s = ui.state;
   $('players-card').hidden = false;
   $('info-card').hidden = false;
-  $('gametitle').textContent = `Game ${ui.game}`;
+  $('gametitle').textContent = PRACTICE ? 'Players' : `Game ${ui.game}`;
   const box = $('players');
   box.replaceChildren();
   s.players.forEach((p, i) => {
@@ -327,6 +332,7 @@ async function hoverPreview(x, y) {
 function onTile(x, y) {
   if (!ui.state) return;
   const k = L.key(x, y);
+  if (PRACTICE) { showInfo([x, y]); ui.threat = null; }
   if (ui.mode?.kind === 'pick') {
     const acts = ui.mode.tiles.get(k);
     if (acts) { chooseAmong(acts, x, y); return; }
@@ -342,11 +348,13 @@ function onTile(x, y) {
     const targets = L.attackTargets(ui.legal, ui.selected);
     if (targets.has(k)) { chooseAmong(targets.get(k), x, y); return; }
   }
+  if (unit && PRACTICE) practiceChart(unit.kind);
   if (unit && unit.owner === ui.me && L.movableUnits(ui.legal).has(unit.id)) {
     ui.selected = ui.selected === unit.id ? null : unit.id;
     render();
     return;
   }
+  if (unit && PRACTICE) { ui.selected = null; practiceThreat(unit); return; }
   ui.selected = null;
   const builds = L.buildsAt(ui.legal, x, y);
   if (builds.length) { openBuildMenu(builds, x, y); render(); return; }
@@ -359,7 +367,8 @@ function chooseAmong(acts, x, y) {
   if (acts.length === 1) { confirmFire(acts[0], x, y); return; }
   // Prefer the shortest path (fire from where it stands when it can), else let the player choose.
   const short = [...acts].sort((a, b) => a.path.length - b.path.length);
-  if (short[0].path.length === 1 || short.length <= 1) { confirmFire(short[0], x, y); return; }
+  // Practice fires from the nearest square (move first to choose another, as on AWBW).
+  if (PRACTICE || short[0].path.length === 1 || short.length <= 1) { confirmFire(short[0], x, y); return; }
   openMenu(x, y, short.map((a) => ({ label: `From ${a.path[a.path.length - 1].join(',')}`, run: () => confirmFire(a, x, y) })), 'Fire from');
 }
 
@@ -436,6 +445,11 @@ function openMenu(x, y, items, head) {
   m.style.left = `${at.x - wr.left + wrap.scrollLeft + 6}px`;
   m.style.top = `${at.y - wr.top + wrap.scrollTop}px`;
   m.hidden = false;
+  // Past the board's right edge: open it on the tile's left instead.
+  const tile = at.x - new DOMPoint(x * TILE, 0).matrixTransform(ctm).x;
+  if (m.offsetLeft + m.offsetWidth > wrap.scrollLeft + wrap.clientWidth - 4) {
+    m.style.left = `${Math.max(wrap.scrollLeft + 4, m.offsetLeft - tile - m.offsetWidth - 12)}px`;
+  }
 }
 
 function closeMenu() { $('menu').hidden = true; }
@@ -583,6 +597,122 @@ function setupPlanner() {
   });
 }
 
+// ---------- practice ----------
+// practice.html: the engine's sandbox (libaw::practice): your units and factories, targets in reach
+// that never move. End turn: they pass and it's your turn again. Every rule is the engine's; this
+// only lays out the page.
+const PRACTICE_KEY = 'libaw:practice';
+function practiceOpts() {
+  let o = {};
+  try { o = JSON.parse(safeGet(PRACTICE_KEY) || '{}'); } catch { /* none */ }
+  return { co: 'Andy', target_co: 'No CO', luck: 'random', respawn: true, funds: true, ...o };
+}
+
+async function setupPractice() {
+  ui.conn = await new LocalConn().open();
+  const o = practiceOpts();
+  if (params.get('co')) o.co = params.get('co');
+  if (params.get('target_co')) o.target_co = params.get('target_co');
+  const { cos } = await ui.conn.request({ type: 'cos' });
+  for (const id of ['p-co', 'p-target']) $(id).replaceChildren(...cos.map((c) => new Option(c.name, c.name)));
+  const pick = (id, v) => { if ([...$(id).options].some((x) => x.value === v)) $(id).value = v; };
+  pick('p-co', o.co); pick('p-target', o.target_co); pick('luck', o.luck);
+  $('p-respawn').checked = !!o.respawn;
+  $('p-funds').checked = !!o.funds;
+  const save = () => safeSet(PRACTICE_KEY, JSON.stringify({ co: $('p-co').value, target_co: $('p-target').value, luck: $('luck').value,
+    respawn: $('p-respawn').checked, funds: $('p-funds').checked }));
+  $('p-co').onchange = $('p-target').onchange = () => { save(); practiceStart(); };
+  $('p-respawn').onchange = $('p-funds').onchange = () => {
+    save();
+    ui.conn?.request({ type: 'practice', game: ui.game, respawn: $('p-respawn').checked, funds: $('p-funds').checked }).catch(() => {});
+  };
+  $('luck').onchange = () => { save(); ui.conn?.request({ type: 'luck', game: ui.game, luck: $('luck').value }).catch(() => {}); };
+  if ($('art')) {
+    if (['awbw', 'libaw'].includes(params.get('art'))) $('art').value = params.get('art');
+    $('art').onchange = plannerArt;
+  }
+  const units = Object.keys(ui.data.units);
+  $('p-unit').replaceChildren(...units.map((u) => new Option(u, u)));
+  $('p-unit').value = 'Tank';
+  $('p-unit').onchange = () => practiceChart($('p-unit').value);
+  $('btn-undo').onclick = () => plannerRequest('undo');
+  $('btn-reset').onclick = () => plannerRequest('reset');
+  document.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, select') || e.metaKey || e.ctrlKey) return;
+    if (e.key === 'u' || e.key === 'U') plannerRequest('undo');
+  });
+  // A tap anywhere off the board and its menu closes the menu (on a phone it's a sheet over the page).
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('menu').hidden && !$('menu').contains(e.target) && !$('board').contains(e.target)) { ui.mode = null; closeMenu(); render(); }
+  });
+  await practiceStart();
+}
+
+async function practiceStart() {
+  resetGame();
+  $('log').replaceChildren();
+  ui.conn.onMessage = onMessage;
+  try {
+    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value,
+      practice: { co: $('p-co').value, target_co: $('p-target').value, respawn: $('p-respawn').checked, funds: $('p-funds').checked } });
+    const j = await ui.conn.request({ type: 'join', game: c.game });
+    Object.assign(ui, { game: c.game, me: j.player, spectator: false, info: j.info });
+    plannerArt();
+    practiceChart($('p-unit').value);
+    log(`Practice: you play ${$('p-co').value} against ${$('p-target').value}'s targets. Tap a unit, then a red tile to fire.`);
+  } catch (e) { log(`practice: ${e.message}`, 'err'); }
+}
+
+function practiceEvent(m) {
+  const P = ui.conn?.game?.practice;
+  if (!P) return;
+  if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
+  else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: the targets pass`); banner('Targets pass · your turn', 1200); }
+  if (m.respawned) { log('The targets are back'); if (!m.ended_turn) banner('Targets down! They’re back', 1400); }
+  practiceChart();
+}
+
+/** The tapped enemy's ranges: where it could move (blue) and fire (red) from where it stands. */
+async function practiceThreat(unit) {
+  try {
+    const r = await ui.conn.request({ type: 'reach', game: ui.game, unit_id: unit.id });
+    const set = (a) => new Set((a ?? []).map(([x, y]) => L.key(x, y)));
+    ui.threat = { id: unit.id, moves: set(r.moves), attack: set(r.attack) };
+  } catch { ui.threat = null; }
+  render();
+}
+
+/** The unit chart: a unit's stats (data/units.json) and, by the engine with this game's COs, the
+ *  damage it deals to each unit and takes from each, full HP on plain, luck as a range. */
+async function practiceChart(kind) {
+  if (kind) $('p-unit').value = kind;
+  kind = $('p-unit').value;
+  const P = ui.conn?.game?.practice;
+  const info = ui.data.units[kind];
+  if (!P || !info) return;
+  let deal, take;
+  try {
+    [deal, take] = await Promise.all([
+      ui.conn.request({ type: 'matchups', game: ui.game, attacker: P.player, defender: P.targets }),
+      ui.conn.request({ type: 'matchups', game: ui.game, attacker: P.targets, defender: P.player }),
+    ]);
+  } catch { return; }
+  const MT = { F: 'foot', B: 'boots', T: 'treads', W: 'wheels', A: 'air', S: 'sea', L: 'lander', P: 'pipe' };
+  const pct = (r) => (r ? (r[0] === r[1] ? `${r[0]}%` : `${r[0]}–${r[1]}%`) : '–');
+  const rows = deal.units.filter((d) => deal.damage[kind]?.[d] || take.damage[d]?.[kind])
+    .map((d) => `<tr><td>${esc(d)}</td><td>${pct(deal.damage[kind]?.[d])}</td><td>${pct(take.damage[d]?.[kind])}</td></tr>`).join('');
+  const range = info.range ? (info.range[0] === info.range[1] ? `${info.range[0]}` : `${info.range[0]}–${info.range[1]}`) : '?';
+  $('p-chart').innerHTML = `<div class="kv">
+      <span>Cost</span><span>${Number(info.cost).toLocaleString()} G</span>
+      <span>Move</span><span>${info.move} (${esc(MT[info.move_type] ?? info.move_type)})</span>
+      <span>Range</span><span>${range}${info.range?.[0] > 1 ? ' · can’t move and fire' : ''}</span>
+      <span>Vision</span><span>${info.vision}</span>
+      <span>Fuel</span><span>${info.fuel}${info.fuel_per_turn ? ` (−${info.fuel_per_turn} a day)` : ''}</span>
+      <span>Ammo</span><span>${info.ammo || '–'}</span></div>
+    <table class="chart"><thead><tr><th>Against</th><th title="${esc(kind)} attacks it">Deals</th><th title="It attacks ${esc(kind)}">Takes</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">Can’t attack, and nothing attacks it</td></tr>'}</tbody></table>
+    <p class="muted small">Full HP on plain, with the COs above${ui.state?.players.some((p) => p.power && p.power !== 'N') ? ' and powers now on' : ''}. Hurt units, terrain and Com Towers change it: tap a red tile for the real forecast.</p>`;
+}
+
 // ---------- wire up ----------
 async function main() {
   setupTheme();
@@ -590,8 +720,9 @@ async function main() {
   board.b = new Board($('board'), ui.data.tmap);
   board.b.onTile = onTile;
   board.b.onHover = showInfo;
-  STATES.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.label; $('newstate').append(o); });
-  if (PLANNER) setupPlanner();
+  if ($('newstate')) STATES.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.label; $('newstate').append(o); });
+  if (PRACTICE) await setupPractice();
+  else if (PLANNER) setupPlanner();
   else {
     if (params.get('server')) $('server').value = params.get('server');
     $('btn-connect').onclick = connect;

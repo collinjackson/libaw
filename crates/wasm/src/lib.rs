@@ -292,3 +292,47 @@ pub fn view(state: &str, pid: u32, fog: bool) -> String {
     let vision = if s.fog { json!(libaw::fog::vision(&s, pid)) } else { Value::Null };
     json!({"state": v, "vision": vision}).to_string()
 }
+
+/// The practice sandbox (`libaw::practice`): day 1 of an original small map, the first player
+/// with factories, funds and units, the second player's units standing in reach as targets.
+/// `opts`: {"co": name, "target_co": name}.
+#[wasm_bindgen]
+pub fn practice_start(opts: &str) -> String {
+    let o: Value = serde_json::from_str(opts).unwrap_or(json!({}));
+    let s = libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO"));
+    done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS}))
+}
+
+/// After each action of a practice game (`practice::keep_going`): no one is out, and the targets
+/// come back when all are gone (or each turn with "respawn"). `opts`: {"player", "new_turn",
+/// "respawn", "funds"?}. Returns {"state", "respawned", "winner"}.
+#[wasm_bindgen]
+pub fn practice_keep_going(state: &str, start: &str, opts: &str) -> String {
+    let mut s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let st = match load(start) { Ok(s) => s, Err(e) => return err(e) };
+    let o: Value = serde_json::from_str(opts).unwrap_or(json!({}));
+    let player = o["player"].as_u64().unwrap_or(libaw::practice::PLAYER as u64) as u32;
+    let restock = libaw::practice::Restock { respawn: o["respawn"].as_bool().unwrap_or(false), funds: o["funds"].as_i64() };
+    let respawned = libaw::practice::keep_going(&mut s, &st, player, o["new_turn"].as_bool().unwrap_or(false), restock);
+    json!({"state": s, "respawned": respawned, "winner": sim::winner(&s)}).to_string()
+}
+
+/// Every unit against every unit (`practice::matchup`): damage % at the lowest and highest luck,
+/// full HP on plain, with `state`'s COs and powers, `attacker`'s units hitting `defender`'s.
+/// Returns {"units": [names], "damage": {attacker: {defender: [lo, hi]}}} (pairs that can't fight left out).
+#[wasm_bindgen]
+pub fn matchups(state: &str, attacker: u32, defender: u32) -> String {
+    let s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let all = libaw::data::UnitType::ALL;
+    let mut table = serde_json::Map::new();
+    for a in all {
+        let mut row = serde_json::Map::new();
+        for d in all {
+            if let Some((lo, hi)) = libaw::practice::matchup(&s, attacker, a, defender, d) {
+                row.insert(d.name().into(), json!([lo, hi]));
+            }
+        }
+        table.insert(a.name().into(), Value::Object(row));
+    }
+    json!({"units": all.iter().map(|u| u.name()).collect::<Vec<_>>(), "damage": table}).to_string()
+}

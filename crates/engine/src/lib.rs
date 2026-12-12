@@ -26,6 +26,7 @@ pub mod data;
 pub mod fog;
 pub mod fx;
 pub mod num;
+pub mod practice;
 pub mod rules;
 pub mod sim;
 pub mod state;

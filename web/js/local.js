@@ -2,7 +2,11 @@
 // here as WebAssembly (web/pkg, built by `wasm-pack build crates/wasm --target web --out-dir
 // ../../web/pkg`), so a position can be played forward with no server and nothing leaves the page.
 // It speaks the subset app.js uses (hello, list, create, join, act, preview, state, leave) with the
-// same reply and broadcast shapes, plus planner requests: undo, reset, luck, bot.
+// same reply and broadcast shapes, plus planner requests: undo, reset, luck, bot, practice.
+//
+// Practice (create with `practice: {co, target_co, respawn, funds}`, practice.html): the engine's
+// sandbox (libaw::practice), the targets' side played by a bot that passes, and after every action
+// the engine's practice::keep_going restocks the board, so the game never ends.
 //
 // A bot can take one player: FlakBot through awbw-bot's HTTP contract on this machine (POST /act
 // with an AWBW turn file; awbw-bot allows localhost pages), or the engine's greedy baseline in the
@@ -58,7 +62,9 @@ export class LocalConn {
       case 'list':
         return { type: 'games', games: g ? [this.summary()] : [] };
       case 'create': {
-        const r = msg.turn ? parse(E.position(JSON.stringify(msg.turn))) : { state: msg.state };
+        // A practice sandbox (libaw::practice): the engine's own map, the targets' side passes.
+        const pr = msg.practice ? parse(E.practice_start(JSON.stringify({ co: msg.practice.co, target_co: msg.practice.target_co }))) : null;
+        const r = pr ?? (msg.turn ? parse(E.position(JSON.stringify(msg.turn))) : { state: msg.state });
         // AWBW usernames, for the player list and the log.
         const names = {};
         for (const p of Object.values(msg.turn?.gameState?.players ?? {})) names[Number(p.players_id)] = p.users_username;
@@ -77,7 +83,13 @@ export class LocalConn {
           if (ws[w]) r.state.weather = ws[w];
         }
         this.game = { id, start: r.state, state: r.state, history: [], seq: 0, luck: msg.luck || 'random',
-          seed, template: msg.turn ?? null, bot: null, busy: false };
+          seed, template: msg.turn ?? null, bot: null, busy: false, practice: null };
+        if (pr) {
+          for (const p of r.state.players) p.name = p.id === pr.player ? 'You' : 'Targets';
+          this.game.practice = { player: pr.player, targets: pr.targets, respawn: !!msg.practice.respawn,
+            funds: msg.practice.funds === false ? null : pr.funds };
+          this.game.bot = { player: pr.targets, kind: 'pass', url: '' };
+        }
         return { type: 'created', game: id, seed: this.game.seed, players: r.state.players.map((p) => p.id), awbw_format: false };
       }
       case 'join':
@@ -130,6 +142,25 @@ export class LocalConn {
         this.broadcast(out);
         return { type: 'ok', seq: g.seq };
       }
+      case 'practice': {
+        // Practice options: {respawn: bool, funds: bool} (targets back each turn, funds topped up).
+        need(g);
+        if (!g.practice) throw new Error('not a practice game');
+        if (msg.respawn != null) g.practice.respawn = !!msg.respawn;
+        if (msg.funds != null) g.practice.funds = msg.funds ? parse(E.practice_start('{}')).funds : null;
+        return { type: 'ok' };
+      }
+      case 'cos':
+        return { type: 'cos', cos: parse(E.cos()) };
+      case 'reach': {
+        // Where any unit could move and fire from where it stands (an enemy's threat too).
+        need(g);
+        return { type: 'reach', ...parse(E.reach(JSON.stringify(g.state), msg.unit_id)) };
+      }
+      case 'matchups':
+        // Every unit against every unit, by the engine (libaw::practice::matchup), with this game's COs.
+        need(g);
+        return { type: 'matchups', ...parse(E.matchups(JSON.stringify(g.state), msg.attacker, msg.defender)) };
       case 'luck':
         need(g);
         g.luck = msg.luck;
@@ -146,10 +177,19 @@ export class LocalConn {
   apply(action, out) {
     const g = this.game, before = g.state;
     const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, (g.seed + g.seq * 7919) >>> 0));
+    let respawned = false;
+    if (g.practice) {
+      // The engine restocks the sandbox (libaw::practice::keep_going): no one is ever out, and the
+      // targets come back when all are down, or each turn with respawn on.
+      const P = g.practice, newTurn = r.state.current === P.player && before.current !== P.player;
+      const k = parse(E.practice_keep_going(JSON.stringify(r.state), JSON.stringify(g.start),
+        JSON.stringify({ player: P.player, new_turn: newTurn, respawn: P.respawn, ...(P.funds != null ? { funds: P.funds } : {}) })));
+      r.state = k.state; r.winner = k.winner; respawned = k.respawned;
+    }
     g.state = r.state;
     g.seq += 1;
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
-      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day });
+      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}) });
     this.broadcast(out);
     g.over = r.winner != null;
     if (r.winner != null) out.push({ type: 'game_over', game: g.id, winner: r.winner, reason: 'last_standing', day: r.state.day });
@@ -175,7 +215,7 @@ export class LocalConn {
       const player = g.state.current;
       let action;
       try {
-        action = g.bot.kind === 'flakbot' ? await this.askFlakBot(g) : this.engineMove(g);
+        action = g.bot.kind === 'pass' ? { type: 'end_turn' } : g.bot.kind === 'flakbot' ? await this.askFlakBot(g) : this.engineMove(g);
       } catch (e) {
         this.onMessage({ type: 'error', message: `bot: ${e.message}; it ends its turn` });
         action = { type: 'end_turn' };

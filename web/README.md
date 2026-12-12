@@ -23,6 +23,22 @@ localStorage, so a reload takes the seat back.
 - `test/headless.mjs`: plays a game against a running server using the page's own modules
   (`node web/test/headless.mjs ws://127.0.0.1:8765`).
 
+## Practice (`practice.html`)
+
+A shooting gallery for learning the game, on the planner's in-page engine: the engine's own small
+map (`libaw::practice::sandbox`, ours, CC0) with your units, a base, airport and port and 50,000 G,
+and a mix of enemy targets (ground, air, a Lander) standing in reach. Tap a unit for its move (blue)
+and fire (red) range, a red tile for the damage forecast (the luck range) and Fire; tap a factory to
+build anything. End turn: the targets pass (a bot that only ends its turn) and it's your turn again.
+After every action the engine's `practice::keep_going` restocks the board: no one is ever out, the
+targets come back when all are down (or each turn, a checkbox), and funds top up each turn (another).
+Tap a target for its ranges. The Units card shows any unit's stats and, by the engine
+(`practice::matchup`) with the chosen COs, the damage it deals to and takes from every unit.
+Options: `?co=`, `?target_co=`, `?art=awbw|libaw`, `?theme=light|dark`, `?host=1` (no brand or
+footer, for a host page's frame).
+
+    node web/test/practice.mjs                         # the sandbox in the page's engine
+
 ## Move planner (`planner.html`)
 
 The same board with the engine running in the page as WebAssembly (`js/local.js` stands in for

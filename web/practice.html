@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>libaw practice</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="js/theme.js"></script>
+  <style>
+    /* ?host=1: inside a host page's frame (its own header and links): no brand, no footer. */
+    html.host .brand, html.host footer.foot { display: none; }
+    .top { flex-wrap: wrap; row-gap: 8px; }
+    .top .actions { flex-wrap: wrap; }
+    .chart { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .chart th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 2px 4px; }
+    .chart td { padding: 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+    .chart td + td, .chart th + th { text-align: right; }
+    .how { margin: 0; padding-left: 18px; font-size: 13px; }
+    .how li { margin: 3px 0; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+    @media (max-width: 860px) {
+      .top { padding: 8px 10px; gap: 8px; }
+      .top .turninfo { flex-basis: 100%; order: 3; }
+      .layout { padding: 8px; gap: 10px; }
+      .boardwrap { padding: 4px; min-height: 0; }
+      .board { max-height: none; }
+      .top button { padding: 6px 9px; font-size: 13px; }
+      .top .actions { gap: 6px; }
+    }
+    /* Phones: menus open as a sheet along the bottom, above the fold and big enough to tap. */
+    @media (max-width: 600px) {
+      .menu { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 55vh; max-height: 55dvh; overflow: auto; z-index: 20; }
+      .menu button { padding: 10px 12px; font-size: 15px; }
+      .brand { display: none; }
+    }
+  </style>
+  <script>if (new URLSearchParams(location.search).get('host') === '1') document.documentElement.classList.add('host');</script>
+</head>
+<body data-planner="1" data-practice="1">
+  <header class="top">
+    <div class="brand"><span class="logo">◆</span> libaw <small>practice</small></div>
+    <div class="turninfo" id="turninfo">loading…</div>
+    <div class="actions">
+      <button id="btn-power" class="ghost" disabled title="CO power">CO Power</button>
+      <button id="btn-super" class="ghost" disabled title="Super power">Super</button>
+      <button id="btn-undo" disabled title="Undo the last action (U)">Undo</button>
+      <button id="btn-reset" disabled title="Back to the start">Reset</button>
+      <button id="btn-end" class="primary" disabled title="End turn (E): the targets pass, and it's your turn again">End turn</button>
+      <button id="btn-resign" hidden disabled>Resign</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="boardwrap" id="boardwrap">
+      <div class="empty" id="empty"><h2>Practice</h2><p>Loading the engine…</p></div>
+      <svg id="board" class="board" hidden></svg>
+      <div class="menu" id="menu" hidden></div>
+      <div class="banner" id="banner" hidden></div>
+    </section>
+
+    <aside class="side">
+      <div class="card">
+        <h3>Practice</h3>
+        <ol class="how">
+          <li>Tap one of your units: blue is where it can move, red what it can hit.</li>
+          <li>Tap a red tile to see the damage (the luck range), then <b>Fire</b>.</li>
+          <li>Tap a base, airport or port to build any unit. New units move next turn.</li>
+          <li><b>End turn</b>: the targets do nothing, and it's your turn again.</li>
+          <li>Tap a target to see its ranges.</li>
+        </ol>
+        <div class="two">
+          <label>Your CO <select id="p-co"></select></label>
+          <label>Targets' CO <select id="p-target"></select></label>
+          <label>Luck <select id="luck">
+            <option value="random">Random</option>
+            <option value="average">Average</option>
+            <option value="best">Best for the attacker</option>
+            <option value="worst">Worst for the attacker</option>
+          </select></label>
+          <label>Art <select id="art" title="AWBW's sprites load from AWBW's own site; libaw's art is our own">
+            <option value="awbw">AWBW</option>
+            <option value="libaw">libaw</option>
+          </select></label>
+        </div>
+        <label class="inline"><input type="checkbox" id="p-respawn"> Targets come back each turn</label>
+        <label class="inline"><input type="checkbox" id="p-funds"> Funds topped up each turn</label>
+      </div>
+
+      <div class="card" id="info-card" hidden>
+        <h3>Tile</h3>
+        <div id="info" class="info muted">Tap or hover a tile.</div>
+      </div>
+
+      <div class="card">
+        <h3>Units</h3>
+        <label>Unit <select id="p-unit"></select></label>
+        <div id="p-chart" class="info"></div>
+      </div>
+
+      <div class="card" id="players-card" hidden>
+        <h3 id="gametitle">Players</h3>
+        <div id="players"></div>
+        <div class="weather muted" id="weather"></div>
+      </div>
+
+      <div class="card">
+        <h3>Log</h3>
+        <ol id="log" class="log"></ol>
+      </div>
+    </aside>
+  </main>
+  <footer class="foot muted">Every rule is libaw's engine, running in this page · <a href="planner.html">Move planner</a></footer>
+  <div id="sprites" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
