@@ -1650,17 +1650,42 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("--game-storyboard") {
         // awbw-replay --game-storyboard GAME_DIR: every turn-*.json in the folder (name order) as one
-        // game storyboard (docs/storyboard.md#a-whole-game) on stdout.
-        let d = args.get(2).expect("usage: awbw-replay --game-storyboard GAME_DIR");
+        // game storyboard (docs/storyboard.md#a-whole-game) on stdout. GAME_DIR "-": the turns are
+        // read from stdin instead, one JSON record a line (nothing of the game is kept on disk).
+        let d = args.get(2).expect("usage: awbw-replay --game-storyboard GAME_DIR|-");
+        use std::io::{BufRead, Write};
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        let empty = libaw::storyboard::game_of(Vec::new()).to_string();
+        let (head, tail) = empty.split_once("\"turns\":[]").expect("game_of's turns");
+        write!(out, "{head}\"turns\":[").expect("write");
+        let mut first = true;
+        let mut turn = |out: &mut std::io::BufWriter<_>, text: &str| {
+            let v: serde_json::Value = serde_json::from_str(text).expect("turn json");
+            if !std::mem::take(&mut first) {
+                out.write_all(b",").expect("write");
+            }
+            serde_json::to_writer(&mut *out, &libaw::storyboard::from_awbw_turn(&v)).expect("write");
+        };
+        if d == "-" {
+            for line in std::io::stdin().lock().lines() {
+                let line = line.expect("read stdin");
+                if !line.trim().is_empty() {
+                    turn(&mut out, &line);
+                }
+            }
+            writeln!(out, "]{tail}").expect("write");
+            return;
+        }
         let mut files: Vec<_> = std::fs::read_dir(d).expect("read game folder").filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("turn-") && n.ends_with(".json")))
             .collect();
         files.sort();
-        let turns = files.iter().map(|f| {
-            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).expect("read turn")).expect("turn json");
-            libaw::storyboard::from_awbw_turn(&v)
-        }).collect();
-        println!("{}", libaw::storyboard::game_of(turns));
+        // Written a turn at a time (the same bytes as game_of's whole document): a long 50x50 game
+        // is hundreds of MB as JSON values, more than a small server has.
+        for f in &files {
+            turn(&mut out, &std::fs::read_to_string(f).expect("read turn"));
+        }
+        writeln!(out, "]{tail}").expect("write");
         return;
     }
     if args.get(1).map(String::as_str) == Some("--step") {

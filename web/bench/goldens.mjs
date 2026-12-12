@@ -77,7 +77,7 @@ async function shot(browser, base, game, flags, at, render, toggles = []) {
   await page.waitForFunction(() => window.__game?.info && window.__replay?.ready, null, { timeout: 120000, polling: 50 });
   await page.evaluate(async ([at, fog]) => {
     const G = window.__game;
-    if (fog) { const v = G.viewers.filter((o) => o.pid != null)[1]; if (v) await G.setView(v.id); }
+    if (fog) { const v = G.viewers.filter((o) => o.pid != null)[1]; await G.setView(v.id); if (!G.view) throw new Error('fog view unavailable: build web/pkg (wasm-pack)'); }
     await G.go(G.game.at(Math.round(G.game.index(G.game.last()) * at)));
   }, [at, !!flags.fog]);
   await settled(page);

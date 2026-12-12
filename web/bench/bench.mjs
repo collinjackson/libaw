@@ -105,7 +105,7 @@ async function main() {
       await settled(fr);
       const first = Date.now() - t0;
       // fog=1: the game seen as its second player sees it (fog rules on), so the fog layer is full.
-      if (COMBOS[name].fog) await fr.evaluate(async () => { const G = window.__game, v = G.viewers.filter((o) => o.pid != null)[1] ?? G.viewers.find((o) => o.pid != null); if (v) await G.setView(v.id); });
+      if (COMBOS[name].fog) await fr.evaluate(async () => { const G = window.__game, v = G.viewers.filter((o) => o.pid != null)[1] ?? G.viewers.find((o) => o.pid != null); await G.setView(v.id); if (!G.view) throw new Error("fog view unavailable: build web/pkg (wasm-pack)"); });
       const before = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
       const m = await fr.evaluate(inViewer, { steps: STEPS });
       const after = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));

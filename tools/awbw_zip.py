@@ -94,24 +94,83 @@ def _gunzip(b):
     return gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b
 
 
+class Snapshots:
+    """The game's snapshots, one a turn, parsed when asked for: a long 50x50 game's are ~1 GB
+    parsed all at once, ~30 MB as text. Indexable and iterable like a list (each read parses)."""
+    def __init__(self, text):
+        # The text once, and where each non-blank line is in it (no copy of the lines).
+        self.text, self.spans, at = text, [], 0
+        while at < len(text):
+            end = text.find(b"\n", at)
+            end = len(text) if end < 0 else end
+            if text[at:end].strip():
+                self.spans.append((at, end))
+            at = end + 1
+
+    def __len__(self):
+        return len(self.spans)
+
+    def line(self, i):
+        a, b = self.spans[i]
+        return self.text[a:b]
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [php(self.line(k)) for k in range(*i.indices(len(self)))]
+        return php(self.line(i))
+
+    def __iter__(self):
+        return (php(self.line(k)) for k in range(len(self)))
+
+
+def _actions(text):
+    """A turn's actions from its line of the actions file: [pid, day, [json, ...]]."""
+    return [json.loads(s) for s in lst(lst(php(text))[2])]
+
+
+class Turns:
+    """The game's turns of actions, [(pid, day, [action dict])], each parsed when read (a long
+    game's actions are hundreds of MB parsed). An entry's actions are a (start, end) span of
+    `text` (the actions file), or a list."""
+    def __init__(self, entries, text=b""):
+        self.entries, self.text = entries, text
+
+    def __len__(self):
+        return len(self.entries)
+
+    def _get(self, e):
+        pid, day, acts = e
+        if isinstance(acts, tuple):
+            acts = _actions(self.text[acts[0]:acts[1]])
+        return pid, day, acts
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self._get(e) for e in self.entries[i]]
+        return self._get(self.entries[i])
+
+    def __iter__(self):
+        return (self._get(e) for e in self.entries)
+
+    def key(self, i):
+        """(pid, day) of turn i, without parsing its actions."""
+        return self.entries[i][:2]
+
+
 def read_zip(data):
     """(game id, [snapshot dict per turn], [(pid, day, [action dict]) per turn])."""
     z = zipfile.ZipFile(io.BytesIO(data))
     names = z.namelist()
     gname = next(n for n in names if re.fullmatch(r"\d+", n))
     aname = "a" + gname
-    states = [php(l) for l in _gunzip(z.read(gname)).split(b"\n") if l.strip()]
-    turns = []
+    states = Snapshots(_gunzip(z.read(gname)))
+    turns, text = [], b""
     if aname in names:
-        for l in _gunzip(z.read(aname)).split(b"\n"):
-            if not l.strip():
-                continue
-            m = re.match(rb"p:(\d+);d:(\d+);a:", l)
-            arr = php(l[m.end():])
-            # [pid, day, [json, ...]]
-            acts = [json.loads(s) for s in lst(lst(arr)[2])]
-            turns.append((int(m.group(1)), int(m.group(2)), acts))
-    return int(gname), states, turns
+        text = _gunzip(z.read(aname))
+        # Each line "p:PID;d:DAY;a:<serialized actions>": kept as where its actions are in the text.
+        for m in re.finditer(rb"^p:(\d+);d:(\d+);a:([^\n]*)", text, re.M):
+            turns.append((int(m.group(1)), int(m.group(2)), m.span(3)))
+    return int(gname), states, Turns(turns, text)
 
 
 # -- Views ------------------------------------------------------------------------------------
@@ -437,17 +496,66 @@ def finished(turns):
     return game_over(turns) is not None
 
 
+def align(states, turns):
+    """The turns of actions, one per snapshot: a turn in which nothing was recorded (seen in long
+    team games, a player's turn ended for them) has a snapshot but no line of actions. Each line
+    is matched to its snapshot by (day, player); a snapshot with no line gets an empty turn."""
+    keys = [(int(st.get("day") or 0), int(st.get("turn") or 0)) for st in states]
+    if len(states) in (len(turns), len(turns) + 1) or not all(k[1] for k in keys):
+        return turns
+    entries = turns.entries if isinstance(turns, Turns) else list(turns)
+    out, j = [], 0
+    for i, (day, pid) in enumerate(keys):
+        if j < len(entries) and (entries[j][1], entries[j][0]) == (day, pid):
+            out.append(entries[j]); j += 1
+        elif i < len(keys) - 1 or j < len(turns):
+            out.append((pid, day, []))
+    if j != len(turns):
+        return turns          # didn't line up: leave it to the caller's check
+    return Turns(out, getattr(turns, "text", b""))
+
+
 def records(data, grid, names=None):
     """The zip's turn records, in order: [(file name, record)]."""
-    gid, states, turns = read_zip(data)
-    # A game in progress has one more snapshot (the turn being played) than turns of actions.
-    if len(states) not in (len(turns), len(turns) + 1):
-        raise ValueError(f"{len(states)} snapshots but {len(turns)} turns of actions")
-    out = []
-    for i, (st, (pid, day, acts)) in enumerate(zip(states, turns)):
-        rec = turn_record(st, acts, day, grid, names, pid)
-        out.append((f"turn-{i:03d}-D{day}-pid{pid}.json", rec))
-    return out
+    return list(iter_records(data, grid, names))
+
+
+def iter_records(data, grid, names=None, parsed=None):
+    """records(), one at a time: a long game's records don't all fit in a small server's memory.
+    `parsed`: read_zip(data), if the caller has it already."""
+    recs = Records(parsed or read_zip(data), grid, names)
+    for i in range(len(recs)):
+        yield recs.name(i), recs[i]
+
+
+class Records:
+    """The zip's turn records as a sequence, each made when read: len(), [i] (each turn's record
+    needs only its own snapshot and actions, so [0] and [-1] are cheap) and iteration."""
+    def __init__(self, parsed, grid, names=None):
+        _, states, turns = parsed
+        turns = align(states, turns)
+        # A game in progress has one more snapshot (the turn being played) than turns of actions.
+        if len(states) not in (len(turns), len(turns) + 1):
+            raise ValueError(f"{len(states)} snapshots but {len(turns)} turns of actions")
+        self.states, self.turns, self.grid, self.names = states, turns, grid, names
+
+    def __len__(self):
+        return min(len(self.states), len(self.turns))
+
+    def name(self, i):
+        pid, day = self.turns.key(i) if isinstance(self.turns, Turns) else self.turns[i][:2]
+        return f"turn-{i:03d}-D{day}-pid{pid}.json"
+
+    def __getitem__(self, i):
+        n = len(self)
+        if not -n <= i < n:
+            raise IndexError(i)
+        i %= n
+        pid, day, acts = self.turns[i]
+        return turn_record(self.states[i], acts, day, self.grid, self.names, pid)
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
 
 
 def main(argv):
@@ -465,7 +573,7 @@ def main(argv):
     grid = terrain_grid(json.loads(Path(argv[1]).read_text()))
     out = Path(argv[2])
     out.mkdir(parents=True, exist_ok=True)
-    for name, rec in records(data, grid):
+    for name, rec in iter_records(data, grid):
         (out / name).write_text(json.dumps(rec))
     return 0
 

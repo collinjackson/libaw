@@ -14,7 +14,8 @@ game() {   # name width players seed days [env...]
   local tmp; tmp=$(mktemp -d)
   python3 -I "$HERE/web/bench/make_map.py" "$w" "$n" "$seed" > "$tmp/start.json"
   local seats; seats=$(python3 -c "print(','.join(['greedy']*$n))")
-  env "$@" MATCH_TURNS="$tmp/turns" "$BIN" --match "$tmp/start.json" --seats "$seats" 1 "$days" "$seed" > /dev/null 2>&1
+  # MATCH_SECRET fixes the run's luck key, so the same seed makes the same game on every machine.
+  env "$@" MATCH_SECRET=1 MATCH_TURNS="$tmp/turns" "$BIN" --match "$tmp/start.json" --seats "$seats" 1 "$days" "$seed" > /dev/null 2>&1
   "$BIN" --game-storyboard "$(ls -d "$tmp"/turns/*/ | head -1)" > "$OUT/games/$name.json" 2>/dev/null
   rm -rf "$tmp"
   echo "made $name ($(du -h "$OUT/games/$name.json" | cut -f1))"
