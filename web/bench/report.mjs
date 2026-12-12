@@ -44,9 +44,15 @@ for (const g of games) {
 if (args.goldens && existsSync(args.goldens)) {
   const G = JSON.parse(readFileSync(args.goldens, 'utf8'));
   const pass = G.rows.filter((r) => r.pass).length;
-  md += `## Goldens: canvas vs SVG, pixel by pixel\n\n${pass}/${G.rows.length} cases pass (a case passes when at most ${G.max_off * 100}% of its pixels differ by more than ${G.tol}/255 in any channel; SVG vs its saved golden: ${G.gold_max_off * 100}% over ${G.gold_tol}).\n\n`;
-  md += '| case | day | weather | units (moved) | exact % | > tol % | mean diff | max diff | SVG vs golden | switched in place | pass |\n|---|---:|---|---:|---:|---:|---:|---:|---|---|---|\n';
-  for (const r of G.rows) md += `| ${r.id} | ${r.day} | ${r.weather} | ${r.units} (${r.moved}) | ${r.exact} | ${r.off_pct} | ${r.mean} | ${r.max} | ${typeof r.golden === 'object' ? `${r.golden.exact}% exact, max ${r.golden.max}` : r.golden ?? ''} | ${r.toggle ? `svg→canvas→svg ${r.toggle.svg_canvas_svg_exact}% exact; svg→canvas ${r.toggle.to_canvas_exact}% of canvas` : ''} | ${r.pass ? 'yes' : '**no**'} |\n`;
+  const main = G.rows.filter((r) => !r.view), views = G.rows.filter((r) => r.view);
+  const cr = (c) => c ? `svg ${c.svg.cols.length + c.svg.rows.length}, canvas ${c.canvas.cols.length + c.canvas.rows.length}` : 'none';
+  md += `## Goldens: canvas vs SVG, pixel by pixel\n\n${pass}/${G.rows.length} cases pass. A case passes when at most ${G.max_off * 100}% of its pixels differ by more than ${G.tol}/255 in any channel (5% with AWBW art, whose pixel art scaled by a non-whole factor picks slightly different source pixels in SVG and canvas), neither renderer has a crack (a line where tiles meet pulled toward the background), and SVG matches its saved golden (${G.gold_max_off * 100}% over ${G.gold_tol}).\n\n`;
+  md += '| case | day | weather | units (moved) | exact % | > tol % | mean diff | max diff | cracks | SVG vs golden | switched in place | pass |\n|---|---:|---|---:|---:|---:|---:|---:|---|---|---|---|\n';
+  for (const r of main) md += `| ${r.id} | ${r.day} | ${r.weather} | ${r.units} (${r.moved}) | ${r.exact} | ${r.off_pct} | ${r.mean} | ${r.max} | ${cr(r.cracks)} | ${typeof r.golden === 'object' ? `${r.golden.exact}% exact, max ${r.golden.max}` : r.golden ?? ''} | ${r.toggle ? `svg→canvas→svg ${r.toggle.svg_canvas_svg_exact}% exact; svg→canvas ${r.toggle.to_canvas_exact}% of canvas` : ''} | ${r.pass ? 'yes' : '**no**'} |\n`;
+  if (views.length) {
+    md += `\n### Cracks across window sizes, devicePixelRatio and zoom\n\nEach case at turn 50%; it fails on a crack in either renderer.\n\n| case | view | exact % | > tol % | cracks (lines) | pass |\n|---|---|---:|---:|---|---|\n`;
+    for (const r of views) md += `| ${r.game.replace(/\.json$/, "")}-${r.variant} | ${r.view.w}x${r.view.h} @${r.view.dpr}${r.view.zoom ? ` zoom ${r.view.zoom}` : ''} | ${r.exact} | ${r.off_pct} | ${cr(r.cracks)} | ${r.pass ? 'yes' : '**no**'} |\n`;
+  }
   md += '\n';
 }
 writeFileSync(join(OUT, 'summary.md'), md);
