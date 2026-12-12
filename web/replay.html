@@ -929,7 +929,11 @@ requestAnimationFrame(() => mark('board'));
   svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') up(e); }, { passive: true });
   // A tap off the board (around it, in the page) closes the tip too.
   document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && !svg.contains(e.target) && e.target !== fit) hideTip(); }, { passive: true });
-  svg.addEventListener('contextmenu', (e) => e.preventDefault());   // a long press on a phone
+  // A long press on a phone or tablet opens no menu (it holds a tile's tip); a mouse's right-click
+  // keeps the browser's menu (Inspect, Save image).
+  let lastPointer = 'mouse';
+  svg.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, { passive: true, capture: true });
+  svg.addEventListener('contextmenu', (e) => { if ((e.pointerType || lastPointer) !== 'mouse') e.preventDefault(); });
   // A trackpad's pinch (ctrl + wheel) zooms about the pointer; a plain wheel scrolls the page.
   svg.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !WHEEL_ZOOMS) return;

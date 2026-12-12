@@ -49,6 +49,10 @@ export class CanvasLayer {
     this.fo = document.createElementNS(SVGNS, 'foreignObject');
     this.fo.setAttribute('pointer-events', 'none');
     this.canvas = document.createElementNS(XHTML, 'canvas');
+    // Easy to find in the inspector: <canvas class="libaw-canvas" data-layer="terrain"> (or fog).
+    this.canvas.className = 'libaw-canvas';
+    const layer = live.id || live.getAttribute('class');
+    if (layer) this.canvas.dataset.layer = layer;
     this.canvas.style.cssText = `display:block;width:100%;height:100%;${pixelated ? 'image-rendering:pixelated;' : ''}`;
     this.fo.appendChild(this.canvas);
     live.replaceChildren(this.fo);
