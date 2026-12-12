@@ -2,7 +2,7 @@
 // picks. Time based: renderAt(t) draws the frame at t seconds, so the page's playback and a
 // headless capture (frame by frame) show the same thing. Callers can add phases of their own
 // (timeline `before`) and draw them (`overlays`).
-import { Board, TILE } from './board.js';
+import { Board, TILE, setBox } from './board.js';
 import { terrainAt, buildingsByTile, key } from './logic.js';
 import { statesOf, applyStep, shots as allShots, timeline, segmentAt, alongPath, remapTime } from './story.js';
 import { GT, ghostPlan, ghostCursor, ghostRest, unitMenu, diamond } from './ghost.js';
@@ -696,7 +696,7 @@ export class Replay {
     const s = this.shake || 0, dx = s * Math.sin(seg.t0 * 97 + (this.shakeT ?? 0) * 71), dy = s * Math.cos(seg.t0 * 53 + (this.shakeT ?? 0) * 89);
     const up = y <= 0 ? (this.board.headroom ?? 0) : 0;   // the top row's tall sprites, as in Board.draw
     const down = this.board.even && y + h >= this.sb.start.height ? (this.board.headroom ?? 0) : 0;
-    this.board.svg.setAttribute('viewBox', `${(x + dx) * TILE} ${(y + dy - up) * TILE} ${w * TILE} ${(h + up + down) * TILE}`);
+    setBox(this.board.svg, (x + dx) * TILE, (y + dy - up) * TILE, w * TILE, (h + up + down) * TILE);
     this.board.svg.style.aspectRatio = `${w} / ${h + up + down}`;
   }
 

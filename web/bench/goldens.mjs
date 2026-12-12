@@ -10,15 +10,16 @@
 // sprites (lib.mjs: AWBW's site is never asked), so the AWBW-art cases test placement, size and
 // layering, not AWBW's pixels; their images are never saved as goldens.
 //
-// Tolerance, and why exact equality isn't possible: canvas mode paints each libaw sprite as an
-// image rasterized at the tile's screen size, where SVG rasterizes the vector in place, so their
-// anti-aliased edges differ by a level or two (mean difference ~0.1-3 of 255). And where a tile
-// ends mid-pixel, SVG lets the board's background show through as a hairline seam between rows
-// and columns; the canvas doesn't. On a light row (snow) that seam is the largest difference
-// (up to ~1.5% of pixels by more than 48). So a case passes when at most MAX_OFF (2.5%) of its
-// pixels differ by more than TOL (48/255) in any channel, and its image sizes match. Exact
-// equality is reported too. Switching renderers in place must give exactly what the target mode
-// draws from the start (SVG after svg -> canvas -> svg: 99.99% exact).
+// Tolerance, and why exact equality isn't reached: the board's scale puts every tile on whole
+// device pixels (board.js setBox), so neither renderer has seams and the two agree on ~97-99.5%
+// of pixels, the rest within a few levels (mean difference under 0.3 of 255). What's left: the
+// canvas paints each libaw sprite from an image of the symbol, where SVG rasterizes it in place,
+// so a few anti-aliased edge pixels differ (up to ~80 of 255 on a thin stroke); and under a
+// weather filter (snow, rain) Chrome can raster SVG's filtered terrain in tiles whose edges show
+// as faint lines on a row or two. So a case passes when at most MAX_OFF (0.5%) of its pixels
+// differ by more than TOL (48/255) in any channel, and the image sizes match. Exact equality is
+// reported too. Switching renderers in place must give what the target mode draws from the
+// start (SVG after svg -> canvas -> svg: 99.99% exact).
 import { readdirSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { parseArgs, serve, launch, context, settled, ROOT } from './lib.mjs';
@@ -27,7 +28,7 @@ const args = parseArgs();
 const GAMES = resolve(args.games ?? 'out/bench');
 const OUT = resolve(args.out ?? join(GAMES, 'goldens-out'));
 const GOLD = resolve(args['golden-dir'] ?? join(ROOT, 'web/bench/goldens'));
-const TOL = Number(args.tol ?? 48), MAX_OFF = Number(args['max-off'] ?? 0.025);   // channel levels; share of pixels
+const TOL = Number(args.tol ?? 48), MAX_OFF = Number(args['max-off'] ?? 0.005);   // channel levels; share of pixels
 const GOLD_TOL = Number(args['gold-tol'] ?? 8), GOLD_MAX_OFF = Number(args['gold-max-off'] ?? 0.002);
 mkdirSync(OUT, { recursive: true });
 
@@ -69,7 +70,7 @@ async function compare(page, a, b) {
 
 const dataUrl = (buf) => `data:image/png;base64,${buf.toString('base64')}`;
 
-async function shot(browser, base, game, flags, at, render, toggles = []) {
+async function shot(browser, base, game, flags, at, render, toggles = [], tip = false) {
   const ctx = await context(browser, { viewport: { width: 1000, height: 1000 } });
   const page = await ctx.newPage();
   const p = new URLSearchParams({ ...BASE, ...flags, game: `/bench-games/${game}`, ...(render ? { render } : {}) });
@@ -85,8 +86,17 @@ async function shot(browser, base, game, flags, at, render, toggles = []) {
   for (const m of toggles) { await page.evaluate((m) => window.__replay.setRender(m), m); await settled(page); }
   const info = await page.evaluate(() => { const s = window.__game.game.stateAt(window.__game.at); return { day: s.day, weather: s.weather ?? 'C', units: Object.keys(s.units).length, moved: Object.values(s.units).filter((u) => u.moved).length }; });
   const png = await page.locator('#board').screenshot({ animations: 'disabled', caret: 'hide' });
+  // The tooltip of a tile with a building: its tile icon (canvas mode draws the tile afresh).
+  let tipPng = null;
+  if (tip) {
+    const at = await page.evaluate(() => { const b = window.__replay.board.state.buildings?.[0]; return b ? [b[0], b[1]] : [0, 0]; });
+    await page.evaluate(([x, y]) => window.__replay.board.onTile(x, y), at);
+    await page.waitForSelector('#tip .ico', { timeout: 10000 });
+    await settled(page);
+    tipPng = await page.locator('#tip .ico').first().screenshot({ animations: 'disabled' });
+  }
   await ctx.close();
-  return { png, info };
+  return { png, info, tipPng };
 }
 
 const games = readdirSync(GAMES).filter((f) => f.endsWith('.json') && !f.startsWith('results')).sort();
@@ -101,11 +111,18 @@ try {
   for (const g of games) for (const v of VARIANTS) for (const at of MOMENTS) {
     if (args.only && !`${g}-${v.name}-${at}`.includes(args.only)) continue;
     const id = `${g.replace(/\.json$/, '')}-${v.name}-${String(Math.round(at * 100)).padStart(2, '0')}`;
-    const svg = await shot(browser, base, g, v.flags, at);
-    const can = await shot(browser, base, g, v.flags, at, 'canvas');
+    const tip = at === 0.5 && !v.flags.fog;
+    const svg = await shot(browser, base, g, v.flags, at, undefined, [], tip);
+    const can = await shot(browser, base, g, v.flags, at, 'canvas', [], tip);
     const c = await compare(cmpPage, dataUrl(svg.png), dataUrl(can.png));
     const row = { id, game: g, variant: v.name, at, ...svg.info, w: c.w, h: c.h, exact: +(c.same * 100).toFixed(3), off_pct: +(c.off * 100).toFixed(3), mean: +c.mean.toFixed(3), max: c.max, size_match: c.sizeMatch };
     row.pass = c.sizeMatch && c.off <= MAX_OFF;
+    if (tip) {
+      const k = await compare(cmpPage, dataUrl(svg.tipPng), dataUrl(can.tipPng));
+      row.tip = { exact: +(k.same * 100).toFixed(3), off_pct: +(k.off * 100).toFixed(3), max: k.max, size_match: k.sizeMatch };
+      // A blank icon (the canvas mode bug this guards against) differs on most of its pixels.
+      if (!k.sizeMatch || k.off > MAX_OFF) { row.pass = false; row.tip.fail = true; }
+    }
     // Against the saved SVG golden (libaw art only).
     if (v.golden) {
       const gf = join(GOLD, `${id}.png`);
@@ -138,7 +155,7 @@ try {
       writeFileSync(join(OUT, `${id}-diff.png`), Buffer.from(c.diff.split(',')[1], 'base64'));
     }
     rows.push(row);
-    console.error(`${row.pass ? 'ok  ' : 'FAIL'} ${id}: exact ${row.exact}%, >${TOL}: ${row.off_pct}%, mean ${row.mean}, max ${row.max}${row.toggle ? ` | toggle svg>canvas>svg ${row.toggle.svg_canvas_svg_exact}% exact, svg>canvas vs canvas ${row.toggle.to_canvas_exact}%` : ''}${row.golden ? ` | golden ${typeof row.golden === 'string' ? row.golden : `${row.golden.exact}% exact, max ${row.golden.max}`}` : ''}`);
+    console.error(`${row.pass ? 'ok  ' : 'FAIL'} ${id}: exact ${row.exact}%, >${TOL}: ${row.off_pct}%, mean ${row.mean}, max ${row.max}${row.toggle ? ` | toggle svg>canvas>svg ${row.toggle.svg_canvas_svg_exact}% exact, svg>canvas vs canvas ${row.toggle.to_canvas_exact}%` : ''}${row.tip ? ` | tip icon ${row.tip.exact}% exact` : ''}${row.golden ? ` | golden ${typeof row.golden === 'string' ? row.golden : `${row.golden.exact}% exact, max ${row.golden.max}`}` : ''}`);
   }
 } finally { await browser.close(); srv.close(); }
 writeFileSync(join(OUT, 'goldens.json'), JSON.stringify({ tol: TOL, max_off: MAX_OFF, gold_tol: GOLD_TOL, gold_max_off: GOLD_MAX_OFF, rows }, null, 1));

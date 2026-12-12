@@ -57,6 +57,39 @@ const isCapture = () => /[?&]capture=1/.test(globalThis.location?.search ?? '') 
 /** The headroom each board SVG has had for its map (see Board.draw). */
 const HEADROOM = new WeakMap();
 
+/** Sets the board's viewBox to show at least (x, y, w, h), at a scale where a tile is a whole
+ *  number of device pixels and the tiles' edges fall on pixel edges. At any other scale each
+ *  tile's anti-aliased edges let the background through as hairline seams between rows and
+ *  columns. The box is centered and grows by under a tile pixel each way; it is kept again
+ *  when the element is resized (and given as is when the element has no size yet). */
+const BOXES = new WeakMap();
+export function setBox(svg, x, y, w, h) {
+  BOXES.set(svg, [x, y, w, h]);
+  if (!RESIZES.has(svg) && typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => { const b = BOXES.get(svg); if (b) applyBox(svg, ...b); });
+    ro.observe(svg); RESIZES.set(svg, ro);
+  }
+  applyBox(svg, x, y, w, h);
+}
+const RESIZES = new WeakMap();
+function applyBox(svg, x, y, w, h) {
+  const r = svg.getBoundingClientRect?.(), d = globalThis.devicePixelRatio || 1;
+  let box = [x, y, w, h];
+  if (r && r.width > 0 && r.height > 0 && w > 0 && h > 0) {
+    const t = Math.floor(Math.min(r.width / w, r.height / h) * d * TILE);   // device px a tile
+    if (t >= 2) {
+      const s = t / TILE, W = (r.width * d) / s, H = (r.height * d) / s;
+      // Where user x = 0 lands, in device px: (0 - X) * s + left; made whole.
+      const left = r.left * d, top = r.top * d;
+      const X = -(Math.round((W / 2 - x - w / 2) * s + left) - left) / s;
+      const Y = -(Math.round((H / 2 - y - h / 2) * s + top) - top) / s;
+      box = [X, Y, W, H];
+    }
+  }
+  const v = box.join(" ");
+  if (svg.getAttribute('viewBox') !== v) svg.setAttribute('viewBox', v);
+}
+
 export class Board {
   /** art: optional art set (web/js/art.js), {unit(u, parent, box), tile(id, entry, owner, parent,
    *  box)}, each -> true when it drew; without one, or when it declines, libaw's own art is used. */
@@ -138,7 +171,7 @@ export class Board {
     HEADROOM.set(s, { map: mapKey, h: this.headroom });
     const head = this.headroom;
     const foot = this.even ? head : 0;
-    s.setAttribute('viewBox', `0 ${-head * TILE} ${state.width * TILE} ${(state.height + head + foot) * TILE}`);
+    setBox(s, 0, -head * TILE, state.width * TILE, (state.height + head + foot) * TILE);
     s.style.aspectRatio = `${state.width} / ${state.height + head + foot}`;
     const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
     // Anything that changes every tile's drawing starts the board afresh.

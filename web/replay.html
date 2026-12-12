@@ -119,7 +119,7 @@
 <script type="module">
 import { Replay, GHOST } from './js/replay.js';
 import { awbwLook } from './js/look.js';
-import { TILE } from './js/board.js';
+import { TILE, setBox } from './js/board.js';
 import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './js/logic.js';
 import { spriteId, AWBW_COUNTRIES } from './js/art.js';
 import { segmentAt } from './js/story.js';
@@ -273,7 +273,7 @@ function applyZoom() {
   // Kept on the board (centred where the view is wider than it).
   zoom.x = w >= b.w ? b.x + (b.w - w) / 2 : Math.min(Math.max(zoom.x, b.x), b.x + b.w - w);
   zoom.y = h >= b.h ? b.y + (b.h - h) / 2 : Math.min(Math.max(zoom.y, b.y), b.y + b.h - h);
-  svg.setAttribute('viewBox', `${zoom.x} ${zoom.y} ${w} ${h}`);
+  setBox(svg, zoom.x, zoom.y, w, h);
   if (tipAt) showTip();
 }
 function resetZoom() {
