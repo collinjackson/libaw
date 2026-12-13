@@ -19,18 +19,21 @@ const settle = async () => { for (let i = 0; i < 200 && (c.game.busy || i < 2); 
 // A turn start (the practice map stands in for a recorded game's) and one step already played:
 // the Tank moved and fired, as a storyboard records it.
 const start = JSON.parse(E.practice_start(JSON.stringify({ co: 'Andy', target_co: 'Max' }))).state;
-const tankAt = Object.values(start.units).find((u) => u.kind === 'Tank' && u.owner === 1);
-const fire = { type: 'move', unit_id: tankAt.id, path: [[5, 4], [6, 4], [7, 4]], then: { type: 'attack', target: [8, 4] } };
+// A fight within reach: two more of each side's units.
+const mk = (id, owner, kind, x, y, fuel, ammo) => ({ id, owner, kind, x, y, hp: { lo: 100, hi: 100 }, fuel, ammo, moved: false, stunned: false, carried_by: null, cargo: [], dived: false });
+Object.assign(start.units, { 50: mk(50, 1, 'Tank', 3, 8, 70, 9), 51: mk(51, 1, 'Artillery', 1, 8, 50, 9), 9: mk(9, 2, 'Tank', 3, 6, 70, 9), 52: mk(52, 2, 'Recon', 5, 7, 80, 0) });
+const tankAt = start.units[50];
+const fire = { type: 'move', unit_id: 50, path: [[3, 8], [3, 7]], then: { type: 'attack', target: [3, 6] } };
 const after = JSON.parse(E.act_luck(JSON.stringify(start), JSON.stringify(fire), 'random', 99)).state;
 const shown = (id) => Math.ceil((after.units[id]?.hp.hi ?? 0) / 10);
 const steps = [{ type: 'move', unit_id: tankAt.id, path: fire.path, trapped: false },
-  { type: 'fire', attacker: { unit_id: tankAt.id, at: [7, 4], display_hp: shown(tankAt.id) }, defender: { unit_id: 9, at: [8, 4], display_hp: shown(9) } }];
+  { type: 'fire', attacker: { unit_id: tankAt.id, at: [3, 7], display_hp: shown(tankAt.id) }, defender: { unit_id: 9, at: [3, 6], display_hp: shown(9) } }];
 await c.request({ type: 'create', luck: 'average', plan: { start, steps, names: { 1: 'alice', 2: 'bob' }, countries: { 1: 'os', 2: 'bm' } } });
 await c.request({ type: 'join', game: 'plan' });
 await tick();
 let st = last('state').state;
 const tank = st.units[tankAt.id], target = st.units[9];
-assert.deepEqual([tank.x, tank.y, tank.moved], [7, 4, true], 'the step already played is on the board');
+assert.deepEqual([tank.x, tank.y, tank.moved], [3, 7, true], 'the step already played is on the board');
 assert.equal(Math.ceil(tank.hp.hi / 10), shown(tankAt.id));
 assert.equal(Math.ceil(target.hp.hi / 10), shown(9), 'with the recorded result');
 assert.deepEqual(c.game.notes, []);

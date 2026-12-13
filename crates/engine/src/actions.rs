@@ -312,6 +312,7 @@ pub fn builds(s: &State) -> Vec<(Pos, U)> {
         }
         for (name, info) in tables().units() {
             if classes.contains(&info.move_type)
+                && builds_here(b.terrain, name)
                 && !s.banned.contains(&name)
                 && crate::rules::lab_allows(s, me, name)
                 && co::price(info.cost as i64, &p.co, &p.power) <= p.funds
@@ -330,10 +331,18 @@ fn build_classes(terrain: u16, p: &crate::state::Player) -> &'static [M] {
         Some(B::Base) => &[M::F, M::B, M::T, M::W, M::P],
         Some(B::Airport) => &[M::A],
         Some(B::Port) => &[M::S, M::L],
+        // libaw's megabase (practice map): ground units and copters (builds_here drops the planes).
+        Some(B::Megabase) => &[M::F, M::B, M::T, M::W, M::P, M::A],
         // Hachi's Merchant Union: ground units from cities.
         Some(B::City) if p.co == "Hachi" && p.power == "S" => &[M::F, M::B, M::T, M::W, M::P],
         _ => &[],
     }
+}
+
+/// Whether a building of this terrain makes this unit, past its classes: a megabase's only
+/// aircraft are copters.
+pub fn builds_here(terrain: u16, kind: U) -> bool {
+    tables().tile(terrain).building != Some(B::Megabase) || tables().unit(kind).move_type != M::A || matches!(kind, U::BCopter | U::TCopter)
 }
 
 /// The build menu of the building at `at` as its owner sees it: every unit it makes (none
@@ -343,7 +352,7 @@ pub fn build_menu(s: &State, at: Pos) -> Vec<(U, i64)> {
     let Some(p) = b.owner.and_then(|o| s.player(o)) else { return vec![] };
     let classes = build_classes(b.terrain, p);
     let mut out: Vec<(U, i64)> = tables().units()
-        .filter(|(name, info)| classes.contains(&info.move_type) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name))
+        .filter(|(name, info)| classes.contains(&info.move_type) && builds_here(b.terrain, *name) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name))
         .map(|(name, info)| (name, co::price(info.cost as i64, &p.co, &p.power)))
         .collect();
     out.sort_by_key(|&(name, cost)| (cost, tables().unit(name).cost));

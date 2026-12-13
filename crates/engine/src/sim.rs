@@ -878,6 +878,9 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
                         (b.owner, tables().tile(b.terrain).building)
                     };
                     let hq = kind == Some(crate::data::BuildingKind::HQ);
+                    // libaw's megabase (practice map): taking it defeats its owner, as an HQ does;
+                    // it stays a megabase, now the captor's.
+                    let megabase = kind == Some(crate::data::BuildingKind::Megabase);
                     // On a map without HQs a player's last lab stands in for one: losing it
                     // eliminates them (four recorded games end this way, e.g. game-1724140).
                     let owns = |p: PlayerId, what: crate::data::BuildingKind| s.buildings.values()
@@ -899,7 +902,7 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
                             let w = s.width as usize;
                             s.terrain[end.1 as usize * w + end.0 as usize] = city;
                         }
-                        if let (true, Some(p)) = (hq || last_lab, prev) {
+                        if let (true, Some(p)) = (hq || last_lab || megabase, prev) {
                             eliminate(s, p, u.owner);
                         }
                         // Capture limit: owning enough income properties wins the game

@@ -68,7 +68,8 @@ export class LocalConn {
         return { type: 'games', games: g ? [this.summary()] : [] };
       case 'create': {
         // A practice sandbox (libaw::practice): the engine's own map, the targets' side passes.
-        const pr = msg.practice ? parse(E.practice_start(JSON.stringify({ co: msg.practice.co, target_co: msg.practice.target_co }))) : null;
+        // The practice map: Orange Star (no CO) against Black Hole under Sturm, a real little game.
+        const pr = msg.practice ? parse(E.practice_start(JSON.stringify({ co: msg.practice.co ?? 'No CO', target_co: msg.practice.target_co ?? 'Sturm' }))) : null;
         // A plan (planning one turn of a recorded game): a storyboard turn's start with the steps
         // already played this turn, played by the engine (storyboard::advance).
         const pl = msg.plan ? parse(E.plan_start(JSON.stringify(msg.plan.start), JSON.stringify(msg.plan.steps ?? []))) : null;
@@ -114,10 +115,11 @@ export class LocalConn {
           r.state.players.forEach((p, i) => { p.name = i === 0 ? 'You' : p.name || `Army ${i + 1}`; });
         }
         if (pr) {
-          for (const p of r.state.players) p.name = p.id === pr.player ? 'You' : 'Targets';
-          this.game.practice = { player: pr.player, targets: pr.targets, respawn: !!msg.practice.respawn,
-            funds: msg.practice.funds === false ? null : pr.funds };
-          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'bot' ? 'engine' : 'pass', url: '' };
+          for (const p of r.state.players) p.name = p.id === pr.player ? 'Orange Star' : 'Black Hole';
+          // A real game now: no restocking; Black Hole is played by libaw's greedy bot in this page.
+          this.game.practice = { player: pr.player, targets: pr.targets, respawn: false, funds: null, real: true };
+          this.game.structures = pr.structures ?? [];
+          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'pass' ? 'pass' : 'engine', url: '' };
           // Orange Star against Black Hole (the targets are the villains), for AWBW's art and colors.
           this.game.countries = { [pr.player]: 'os', [pr.targets]: 'bh' };
         }
@@ -241,7 +243,14 @@ export class LocalConn {
     const g = this.game, before = g.state;
     const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, (g.seed + g.seq * 7919) >>> 0));
     let respawned = false;
-    if (g.practice) {
+    if (g.practice?.real) {
+      // The megabase's free units at the start of Black Hole's first turn (libaw::practice::turn_start).
+      if (r.state.current !== before.current) {
+        const t = parse(E.practice_turn_start(JSON.stringify(r.state)));
+        r.state = t.state;
+        if (t.built?.length) r.built = t.built;
+      }
+    } else if (g.practice) {
       // The engine restocks the sandbox (libaw::practice::keep_going): no one is ever out, and the
       // targets come back when all are down, or each turn with respawn on.
       const P = g.practice, newTurn = r.state.current === P.player && before.current !== P.player;
@@ -252,7 +261,7 @@ export class LocalConn {
     g.state = r.state;
     g.seq += 1;
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
-      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}) });
+      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}), ...(r.built ? { built: r.built } : {}) });
     this.broadcast(out);
     g.over = r.winner != null;
     if (r.winner != null) out.push({ type: 'game_over', game: g.id, winner: r.winner, reason: 'last_standing', day: r.state.day });

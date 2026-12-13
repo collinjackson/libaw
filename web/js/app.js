@@ -243,6 +243,7 @@ function render() {
   const visible = s.fog && ui.me != null
     ? L.visibleTiles(s, ui.me, ui.data.units, (t) => ui.data.terrain[t]?.name) : null;
   board.b.draw(s, { order: order(), visible, marks, selected: ui.selected ?? ui.threat?.id ?? null });
+  if (PRACTICE && $('p-gold')) { const me = s.players.find((p) => p.id === ui.me); if (me) $('p-gold').textContent = me.funds.toLocaleString(); }
   renderPlayers();
   const myTurn = isMyTurn();
   const cur = s.players.find((p) => p.id === s.current);
@@ -255,7 +256,7 @@ function render() {
     $('btn-reset').disabled = busy || !ui.conn?.canUndo;
     if ($('btn-redo')) $('btn-redo').disabled = busy || !ui.conn?.canRedo;
     if (PLAN) planSummary();
-    if (busy) setTurnInfo(`<b>Day ${s.day}</b> · ${esc(playerName(s.current))} ${ui.conn.botKind?.(s.current) === 'pass' ? 'passes' : '(greedy bot) is thinking…'}`);
+    if (busy) setTurnInfo(`<b>Day ${s.day}</b> · ${esc(playerName(s.current))} ${ui.conn.botKind?.(s.current) === 'pass' ? 'passes' : ui.conn?.game?.practice ? 'is thinking…' : '(greedy bot) is thinking…'}`);
   }
   const pw = L.powersNow(ui.legal);
   $('btn-power').disabled = !myTurn || !pw.some((a) => a.power === 'Y');
@@ -374,7 +375,9 @@ function onTile(x, y) {
     render();
     return;
   }
-  if (unit && PRACTICE) { ui.selected = null; practiceThreat(unit); return; }
+  // A unit that can't act now (the enemy's, or one of yours that has moved): its info only; hold
+  // it to see its ranges.
+  if (unit && PRACTICE) { ui.selected = null; ui.threat = null; render(); return; }
   ui.selected = null;
   const builds = L.buildsAt(ui.legal, x, y);
   if (builds.length) { openBuildMenu(builds, x, y); render(); return; }
@@ -769,6 +772,11 @@ async function setupPractice() {
   for (const id of ['p-practice', 'p-units-how']) if ($(id)) $(id).hidden = PLAN;
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
+  const memo = $('p-practice');
+  if (memo?.tagName === 'DETAILS') {
+    if (safeGet('libaw-practice-orders') === 'folded') memo.open = false;
+    memo.addEventListener('toggle', () => safeSet('libaw-practice-orders', memo.open ? 'open' : 'folded'));
+  }
   document.body.classList.toggle('plan', PLAN);
   if (PLAN) { $('p-more').open = true; $('p-more').querySelector('summary').textContent = 'Options, units and log'; }
   const o = practiceOpts();
@@ -788,7 +796,7 @@ async function setupPractice() {
     respawn: $('p-respawn').checked, funds: $('p-funds').checked, opponents: $('p-opp').value, anim: $('p-anim')?.checked }));
   $('p-co').onchange = $('p-target').onchange = () => { save(); if (!HOSTMAP) practiceStart(); };
   // Opponents: they pass (the default), or the engine's greedy baseline plays them, in this page.
-  $('p-opp').value = PLAN ? 'pass' : (o.opponents === 'bot' ? 'bot' : 'pass');
+  $('p-opp').value = PLAN ? 'pass' : 'bot';   // practice and host maps: libaw's greedy bot plays the other side
   $('p-opp').onchange = () => {
     if (!PLAN) save();
     ui.conn?.request({ type: 'opponents', game: ui.game, opponents: $('p-opp').value }).catch(() => {});
@@ -852,7 +860,7 @@ async function mapStart(map) {
     plannerArt();
     practiceChart($('p-unit').value);
     const name = map.name || 'your map';
-    $('p-army').innerHTML = `Map: <b>${esc(name)}</b> · You play the first army; the others ${$('p-opp').value === 'bot' ? 'are played by the greedy bot' : 'pass'}.`;
+    $('p-practice').querySelector('.memo').innerHTML = `<p class="hd">MAP: ${esc(name)}</p><p>You play the first army; the others ${$('p-opp').value === 'bot' ? 'are played by libaw\'s greedy bot' : 'pass'}. Tap a unit, a lit square, then an order. Hold any unit to see its range.</p>`;
     log(`Playing ${name}: you're the first army.`);
   } catch (e) { log(`map: ${e.message}`, 'err'); }
 }
@@ -921,13 +929,14 @@ async function practiceStart() {
   $('log').replaceChildren();
   ui.conn.onMessage = animated;
   try {
-    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value,
-      practice: { co: $('p-co').value, target_co: $('p-target').value, respawn: $('p-respawn').checked, funds: $('p-funds').checked, opponents: $('p-opp').value } });
+    // Orange Star (no CO) against Sturm's Black Hole, played by libaw's greedy bot in this page.
+    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { co: 'No CO', target_co: 'Sturm', opponents: 'bot' } });
+    board.b.structures = ui.conn.game?.structures ?? [];
     const j = await ui.conn.request({ type: 'join', game: c.game });
     Object.assign(ui, { game: c.game, me: j.player, spectator: false, info: j.info });
     plannerArt();
     practiceChart($('p-unit').value);
-    log('Practice: you are Orange Star; the targets are Black Hole. Tap a unit, a square to move to, then Fire.');
+    log('Practice: Orange Star against Sturm\'s Black Hole. Take the megabase or rout them.');
   } catch (e) { log(`practice: ${e.message}`, 'err'); }
 }
 
@@ -938,7 +947,8 @@ function practiceEvent(m) {
   if (!P) return;
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
   else if (ui.conn.botKind?.(m.by) === 'engine') { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
-  else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: the targets pass`); banner('Targets pass · your turn', 1200); }
+  else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }
+  if (m.built?.length) { log(`The megabase built ${m.built.join(', ')}`); banner(`The megabase built ${m.built.join(', ')}!`, 1800); }
   if (m.respawned) { log('The targets are back'); if (!m.ended_turn) banner('Targets down! They’re back', 1400); }
   practiceChart();
 }
@@ -952,13 +962,41 @@ function planEvent(m) {
 }
 
 /** The tapped enemy's ranges: where it could move (blue) and fire (red) from where it stands. */
-async function practiceThreat(unit) {
+/** Press and hold any unit (a long touch, or the left mouse button held) to see its ranges while
+ *  held, as on AWBW: each hold of a unit alternates its movement range and its attack range
+ *  (everything it could hit after moving), with a tag saying which. A right-click still cancels. */
+const hold = { timer: 0, on: false, swallow: false, next: new Map() };
+function setupHold() {
+  const svg = $('board');
+  const end = () => {
+    clearTimeout(hold.timer);
+    if (hold.on) { hold.on = false; hold.swallow = true; ui.threat = null; clearForecast(); render(); setTimeout(() => { hold.swallow = false; }, 400); }
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !ui.state) return;
+    const t = board.b.tileOf(e);
+    const u = t && L.unitsByTile(ui.state).get(L.key(t[0], t[1]));
+    if (!u) return;
+    clearTimeout(hold.timer);
+    hold.timer = setTimeout(() => holdShow(u), 380);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, end);
+  svg.style.webkitTouchCallout = 'none';
+  svg.style.userSelect = 'none';
+}
+async function holdShow(unit) {
+  const mode = hold.next.get(unit.id) ?? 'move';
+  hold.next.set(unit.id, mode === 'move' ? 'attack' : 'move');
+  hold.on = true;
   try {
     const r = await ui.conn.request({ type: 'reach', game: ui.game, unit_id: unit.id });
+    if (!hold.on) return;
     const set = (a) => new Set((a ?? []).map(([x, y]) => L.key(x, y)));
-    ui.threat = { id: unit.id, moves: set(r.moves), attack: set(r.attack) };
+    ui.threat = mode === 'move' ? { id: unit.id, moves: set(r.moves), attack: new Set(), tag: 'Move', at: [unit.x, unit.y] }
+      : { id: unit.id, moves: new Set(), attack: set(r.attack), tag: 'Attack range', at: [unit.x, unit.y] };
   } catch { ui.threat = null; }
   render();
+  if (ui.threat?.tag) showForecast(ui.threat.at[0], ui.threat.at[1], ui.threat.tag);
 }
 
 /** The unit chart: a unit's stats (data/units.json) and, by the engine with this game's COs, the
@@ -1007,8 +1045,9 @@ async function main() {
     if (PRACTICE) { stepBack(); return; }
     ui.aim = null; clearForecast(); ui.selected = null; ui.mode = null; closeMenu(); render();
   });
-  board.b.onTile = onTile;
+  board.b.onTile = (x, y, e) => { if (hold.swallow) { hold.swallow = false; return; } onTile(x, y, e); };
   board.b.onHover = showInfo;
+  setupHold();
   if ($('newstate')) STATES.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.label; $('newstate').append(o); });
   if (PRACTICE) await setupPractice();
   else if (PLANNER) setupPlanner();

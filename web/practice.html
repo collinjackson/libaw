@@ -29,6 +29,31 @@
     /* Black Hole's colors for the targets in libaw's own art (seat 2). */
     body:not(.plan) .p1 { --team: #6a4a8c; --team-dark: #2c1d3d; --team-light: #cdb8e6; }
     .dmgpop { font: 800 22px system-ui, sans-serif; fill: #fff; stroke: #b3261e; stroke-width: 5px; paint-order: stroke; text-anchor: middle; pointer-events: none; transform-box: fill-box; }
+    .army-top { font-size: 14px; white-space: nowrap; }
+    .army-top #p-gold { font-variant-numeric: tabular-nums; font-size: 16px; }
+    /* Field orders: a typed briefing on aged paper (our own look). */
+    details.orders { padding: 0; overflow: hidden; background: #efe4c8; color: #2b2418; border-color: #c9b48a;
+      background-image: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.35), transparent 60%), radial-gradient(ellipse at 90% 100%, rgba(120,80,20,.18), transparent 55%); }
+    details.orders > summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; cursor: pointer; list-style: none; }
+    details.orders > summary::-webkit-details-marker { display: none; }
+    .orders .stamp { font: 700 13px/1 "Courier New", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; color: #a3221a;
+      border: 2px solid #a3221a; padding: 4px 8px; transform: rotate(-2deg); display: inline-block; }
+    .orders .fold { font: 12px "Courier New", ui-monospace, monospace; color: #6b5a3c; }
+    details.orders:not([open]) .fold::before { content: "un"; }
+    .orders .memo { padding: 0 16px 14px; font: 13.5px/1.45 "Courier New", ui-monospace, monospace; }
+    .orders .memo p { margin: 0 0 8px; }
+    .orders .memo .hd { font-size: 11.5px; letter-spacing: .06em; border-bottom: 1px dashed #8a7550; padding-bottom: 6px; }
+    .orders .memo ol { margin: 0 0 8px; padding-left: 20px; }
+    .orders .memo li { margin-bottom: 4px; }
+    .orders .memo .sig { font-style: italic; }
+    [data-theme="dark"] details.orders { background-color: #3a3326; color: #eadfc4; border-color: #5c4e33; }
+    [data-theme="dark"] .orders .stamp { color: #ff8a7a; border-color: #ff8a7a; }
+    [data-theme="dark"] .orders .fold, [data-theme="dark"] .orders .memo .hd { color: #c9b48a; border-color: #8a7550; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) details.orders { background-color: #3a3326; color: #eadfc4; border-color: #5c4e33; }
+      :root:not([data-theme="light"]) .orders .stamp { color: #ff8a7a; border-color: #ff8a7a; }
+      :root:not([data-theme="light"]) .orders .fold { color: #c9b48a; }
+    }
     .army { margin: 0 0 8px; font-size: 13.5px; }
     .army .sw { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -1px; }
     .sw.os { background: #e5603b; } .sw.bh { background: #6a4a8c; }
@@ -61,13 +86,14 @@
   <header class="top">
     <div class="brand"><span class="logo">◆</span> libaw <small>practice</small></div>
     <div class="turninfo" id="turninfo">loading…</div>
+    <div class="army-top practice-only" id="p-top">Your army: <b>Orange Star</b> <span class="sw os"></span> · <b id="p-gold">–</b> G</div>
     <div class="actions">
       <button id="btn-power" class="ghost plan-only" hidden disabled title="CO power">CO Power</button>
       <button id="btn-super" class="ghost plan-only" hidden disabled title="Super power">Super</button>
       <button id="btn-undo" disabled title="Undo the last action (U)">Undo</button>
       <button id="btn-redo" class="plan-only" hidden disabled title="Redo (R)">Redo</button>
       <button id="btn-reset" disabled title="Back to the start">Reset</button>
-      <button id="btn-end" class="primary" disabled title="End turn (E): the targets pass, and it's your turn again">End turn</button>
+      <button id="btn-end" class="primary" disabled title="End turn (E)">End turn</button>
       <button id="btn-resign" hidden disabled>Resign</button>
     </div>
   </header>
@@ -88,21 +114,30 @@
         <p class="safe">Nothing here is sent to AWBW. It's a what-if on your own screen: play your turn out, then make it for real on AWBW.</p>
         <ol class="how">
           <li>Tap one of your units, then a lit square to move there (or the unit itself to stay). Pick what to do there: Fire, Capture, Wait…</li>
-          <li>Fire: tap a marked target to see the damage forecast (the luck range), then <b>Fire</b>. Escape or a right-click steps back.</li>
+          <li>Fire: tap a marked target to see the damage forecast (the luck range), then <b>Fire</b>. Escape or a right-click steps back. Hold any unit to see its range.</li>
           <li><b>Undo</b>/<b>Redo</b> step by step, <b>Reset</b> to the game as it was, <b>End turn</b> to see the next day's income and repairs.</li>
         </ol>
         <p id="p-notes" class="muted small" hidden></p>
       </div>
 
-      <div class="card" id="p-practice">
-        <h3>How to play</h3>
-        <p class="army" id="p-army">Your army: <b>Orange Star</b> <span class="sw os"></span> · Targets: <b>Black Hole</b> <span class="sw bh"></span></p>
-        <ol class="how">
-          <li>Tap one of your units, then a lit square to move there (or the unit itself to stay).</li>
-          <li>Pick <b>Fire</b>, tap a marked target to see the damage, then <b>Fire</b>.</li>
-          <li>Tap a base, airport or port to build. <b>End turn</b>: the targets do nothing, and it's your turn again.</li>
-        </ol>
-      </div>
+      <details class="card orders" id="p-practice" open>
+        <summary><span class="stamp">Field orders</span><span class="fold">fold</span></summary>
+        <div class="memo">
+          <p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; PRIORITY</p>
+          <p><b>SITUATION.</b> Black Hole has raised a megabase to the north. Intelligence reports
+            <b>Sturm</b> commands it: his troops take our fire well, hit softer, and cross any ground like road.</p>
+          <p><b>OBJECTIVE.</b> Take the megabase (march infantry into its gate) or rout its forces.</p>
+          <p><b>ASSETS.</b> Two infantry, two bases, <span id="p-gold-memo">15,000</span> G, and a loaded
+            missile silo on each flank.</p>
+          <p><b>ORDERS.</b></p>
+          <ol>
+            <li>Tap a unit, then a lit square to move (or the unit itself to stay), then pick an order: Fire, Capture, Launch, Wait.</li>
+            <li>Fire: tap a marked target to see the damage, then Fire. Hold any unit to see its range.</li>
+            <li>Tap a base to build. End turn when you're done; Black Hole moves, then it's you again.</li>
+          </ol>
+          <p class="sig">Put an infantry on a silo and Launch: 3 damage to everything within two squares. &mdash; HQ</p>
+        </div>
+      </details>
 
       <div class="card" id="info-card" hidden>
         <h3>Tile</h3>
@@ -117,12 +152,12 @@
 
       <details class="card more" id="p-more">
         <summary>More options</summary>
-        <div class="two practice-only">
+        <div class="two" hidden>
           <label>Your CO <select id="p-co"></select></label>
           <label>Targets' CO <select id="p-target"></select></label>
         </div>
         <div class="two">
-          <label title="What the other side does when you end your turn">Opponents <select id="p-opp">
+          <label class="plan-only" title="What the other side does when you end your turn">Opponents <select id="p-opp">
             <option value="pass">Pass</option>
             <option value="bot">Greedy (in browser)</option>
           </select></label>
@@ -137,22 +172,26 @@
             <option value="libaw">libaw</option>
           </select></label>
         </div>
-        <p class="muted small">Greedy is libaw's simple built-in bot, running in this page: one possible reply, not a prediction. Undo takes its whole turn back.</p>
-        <div class="practice-only">
+        <p class="muted small plan-only">Greedy is libaw's simple built-in bot, running in this page: one possible reply, not a prediction. Undo takes its whole turn back.</p>
+        <div hidden>
           <label class="inline"><input type="checkbox" id="p-respawn"> Targets come back each turn</label>
           <label class="inline"><input type="checkbox" id="p-funds"> Funds topped up each turn</label>
         </div>
         <label class="inline"><input type="checkbox" id="p-anim"> Animate units</label>
+        <div class="plan-only">
         <h4>Units</h4>
         <label>Unit <select id="p-unit"></select></label>
         <div id="p-chart" class="info"></div>
+        </div>
         <div id="players-card" hidden>
           <h4 id="gametitle">Players</h4>
           <div id="players"></div>
           <div class="weather muted" id="weather"></div>
         </div>
+        <div class="plan-only">
         <h4>Log</h4>
         <ol id="log" class="log"></ol>
+        </div>
       </details>
     </aside>
   </main>

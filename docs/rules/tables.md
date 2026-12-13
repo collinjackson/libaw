@@ -118,11 +118,13 @@ Boots is Mech; Lander covers Landers and Black Boats.
 |---|---|---|---|---|---|---|---|---|---|
 | Airport (21 tiles) | 3 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | Base (21 tiles) | 3 | 1 | 1 | 1 | 1 | 1 |  |  | 1 |
+| Megabase Wall | 0 |  |  |  |  |  |  |  |  |
 | City (21 tiles) | 3 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | ComTower (21 tiles) | 3 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | Wood | 2 | 1 | 1 | 2 | 3 | 1 |  |  |  |
 | HQ (20 tiles) | 4 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | Lab (21 tiles) | 3 | 1 | 1 | 1 | 1 | 1 |  |  |  |
+| Black Hole Megabase | 4 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | Missile Silo | 3 | 1 | 1 | 1 | 1 | 1 |  |  |  |
 | Mountain | 4 | 2 | 1 |  |  | 1 |  |  |  |
 | Pipe (10 tiles) | 0 |  |  |  |  |  |  |  | 1 |

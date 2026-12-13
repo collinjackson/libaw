@@ -160,13 +160,13 @@ pub fn capture_amount(s: &State, u: &Unit, display_hp: u8) -> i32 {
 }
 
 pub fn is_income_property(terrain: u16) -> bool {
-    matches!(tables().tile(terrain).building, Some(B::City | B::Base | B::Airport | B::Port | B::HQ))
+    matches!(tables().tile(terrain).building, Some(B::City | B::Base | B::Airport | B::Port | B::HQ | B::Megabase))
 }
 
 /// Properties Kindle's High Society counts: every kind a player can own, com towers and
 /// labs included (not only the ones that pay income).
 pub fn is_urban_property(terrain: u16) -> bool {
-    matches!(tables().tile(terrain).building, Some(B::City | B::Base | B::Airport | B::Port | B::HQ | B::ComTower | B::Lab))
+    matches!(tables().tile(terrain).building, Some(B::City | B::Base | B::Airport | B::Port | B::HQ | B::ComTower | B::Lab | B::Megabase))
 }
 
 /// Whether `pid` may build `kind` under the game's lab-unit setting (`State::lab_units`): a
@@ -197,6 +197,7 @@ pub fn services(terrain: u16, kind: U) -> bool {
         Some(B::City | B::HQ) => matches!(mt, M::F | M::B | M::T | M::W),
         Some(B::Base) => matches!(mt, M::F | M::B | M::T | M::W | M::P),
         Some(B::Airport) => mt == M::A,
+        Some(B::Megabase) => matches!(mt, M::F | M::B | M::T | M::W | M::P) || matches!(kind, U::BCopter | U::TCopter),
         Some(B::Port) => matches!(mt, M::S | M::L),
         _ => false,
     }

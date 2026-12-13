@@ -68,6 +68,9 @@ const unitsSig = (state) => Object.entries(state.units ?? {}).map(([id, u]) => `
 /** The headroom each board SVG has had for its map (see Board.draw). */
 const HEADROOM = new WeakMap();
 
+/** Pictures of libaw's own structures (Board.structures), by kind: our own art (web/assets). */
+const STRUCTURE_ART = { megabase: new URL('../assets/megabase.svg', import.meta.url).href };
+
 /** Sets the board's viewBox to show at least (x, y, w, h), at a scale where a tile is a whole
  *  number of device pixels and the tiles' edges fall on pixel edges. At any other scale each
  *  tile's anti-aliased edges let the background through as hairline seams between rows and
@@ -225,6 +228,7 @@ export class Board {
     if (L.arrows.firstChild) L.arrows.replaceChildren();
     if (L.under.firstChild) L.under.replaceChildren();
     this.arriving(state);
+    this.drawStructures();
     this.drawUnits(state, { order, selected, mirrorOdd, cls });
     if (this._arrive) { this._arrive.open = false; if (!this._arrive.groups.size) this.arrived(); }
     this.art?.retime?.();
@@ -392,7 +396,9 @@ export class Board {
   /** One tile into parent: the art's, or libaw's own (base, shoal edges, road and river arms, the
    *  building in its owner's colours), with its capture points. */
   drawTile(state, x, y, id, b, parent, cls) {
-    const name = (tx, ty) => this.tmap[terrainAt(state, tx, ty)] ?? { base: 'plain' };
+    // Under a structure (libaw's megabase): plain ground, the structure's picture goes over it.
+    if (this.structureAt(x, y)) { id = 1; b = null; }
+    const name = (tx, ty) => (this.structureAt(tx, ty) ? { base: 'plain' } : this.tmap[terrainAt(state, tx, ty)] ?? { base: 'plain' });
     const d = name(x, y);
     if (this.art?.tile?.(id, d, d.building ? (b?.owner ?? null) : null, parent, { x: x * TILE, y: y * TILE, size: TILE })) {
       if (this.capCounts && d.building && b && b.capture < 20) {
@@ -432,6 +438,33 @@ export class Board {
         el('rect', { x: x * TILE + TILE - 17, y: y * TILE + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
         el('text', { x: x * TILE + TILE - 9, y: y * TILE + 10.5, class: 'cap' }, g).textContent = b.capture;
       }
+    }
+  }
+
+  /** The structure (libaw's own multi-tile terrain, e.g. the practice map's megabase) covering
+   *  tile (x, y), or null. Board.structures: [{kind, x, y, w, h}], set by the page. */
+  structureAt(x, y) {
+    for (const t of this.structures ?? []) if (x >= t.x && y >= t.y && x < t.x + t.w && y < t.y + t.h) return t;
+    return null;
+  }
+
+  /** Each structure's picture over its tiles, in libaw's art under either art set (AWBW has none):
+   *  our own pixel art, standing a little over its top row. */
+  drawStructures() {
+    const L = this.layers;
+    if (!L) return;
+    const sig = JSON.stringify(this.structures ?? []);
+    if (L.structures && L.structures.parentNode === this.svg && this._ssig === sig) return;
+    this._ssig = sig;
+    L.structures?.remove();
+    L.structures = el('g', { class: 'structures', 'pointer-events': 'none' });
+    L.terrain.after(L.structures);
+    for (const t of this.structures ?? []) {
+      const href = STRUCTURE_ART[t.kind];
+      if (!href) continue;
+      // The art is 30 x 46 pixels of 4 units: 3 tiles wide, 4 tall, 24 units above the top row.
+      el('image', { href, x: t.x * TILE, y: t.y * TILE - 24 * (t.h / 4), width: t.w * TILE, height: t.h * TILE + 24 * (t.h / 4),
+        preserveAspectRatio: 'none', style: 'image-rendering: pixelated' }, L.structures);
     }
   }
 
@@ -623,6 +656,7 @@ export class Board {
       const b = blds.get(key(x, 0));
       up = Math.max(up, this.art?.overhang?.(terrainAt(state, x, 0), d, d.building ? (b?.owner ?? null) : null, { x: x * TILE, y: 0, size: TILE }) ?? 0);
     }
+    for (const t of this.structures ?? []) if (t.y === 0) up = Math.max(up, (24 * (t.h / 4)) / TILE);
     // HP bars: always room for one on the top row, whether or not a damaged unit is there now.
     if (this.hpBars) up = Math.max(up, 4 / TILE);
     return Math.ceil(up);

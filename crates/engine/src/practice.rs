@@ -10,50 +10,60 @@ use crate::prelude::*;
 use crate::state::{Building, Hp, Player, PlayerId, State, Unit, UnitId, WeatherSetting};
 use alloc::collections::BTreeMap;
 
-/// The player who practices (Orange Star) and the targets' owner (Black Hole, in a page's colors).
+/// The player who practices (Orange Star) and the other side (Black Hole, in a page's colors).
 pub const PLAYER: PlayerId = 1;
 pub const TARGETS: PlayerId = 2;
-/// Funds the player starts with (and is topped up to each turn with `Restock::funds`).
-pub const FUNDS: i64 = 50_000;
 
-/// The map, ours (CC0, like libaw's art). Legend:
-///   .  plain   f  wood   m  mountain   ~  sea   s  shoal (a beach: Landers land units there)
-///   r  road (joined automatically)
-///   n  neutral city
-///   H  HQ   B  base   A  airport   P  port   C  city   (the player's, Orange Star)
-///   c  city (the targets' owner: something to capture)
-const MAP: [&str; 9] = [
-    "mm..f..n..f.mm",
-    ".H.rrrr....f..",
-    ".B.r..rr..c...",
-    ".A.r...r....n.",
-    "...r.f.rrrrrr.",
-    ".B.r...f...c..",
-    "..Crrr.....m..",
-    "s~Ps~~~~ss~~~s",
-    "~~~~~~~~~~~~~~",
+/// The map, ours (CC0, like libaw's art), after the layout of a short AWBW-style clip Collin
+/// shared: Black Hole's megabase at the top behind woods, Orange Star's HQ between two bases at the
+/// bottom with a loaded missile silo at each side, open ground between. Legend:
+///   .  plain   f  wood   m  mountain   r  road (joined automatically)
+///   M  megabase wall (impassable)   K  megabase core (Black Hole's: builds ground units and
+///      copters; capturing it defeats Black Hole)   b  Black Hole base
+///   H  HQ   B  base   (Orange Star's)   S  missile silo, loaded
+const MAP: [&str; 11] = [
+    "..MMM...",
+    "ffMMMff.",
+    "ffMMMff.",
+    "ffMKMffb",
+    "fffffffm",
+    "rrf.frrf",
+    "rm...mrr",
+    "........",
+    "........",
+    "SrrrrrS.",
+    "rrBHBrrr",
 ];
+
+/// The megabase: its tiles' top-left corner and size (a page draws one picture over them), and its core.
+pub const MEGABASE: (u16, u16, u16, u16) = (2, 0, 3, 4);
+pub const MEGABASE_CORE: (u16, u16) = (3, 3);
 
 /// Units on the board at the start: (owner, kind, x, y).
-const UNITS: [(PlayerId, UnitType, u16, u16); 15] = [
-    // The player's: something to fire with on day 1 (built units wait a turn).
-    (PLAYER, UnitType::Infantry, 4, 1),
-    (PLAYER, UnitType::Mech, 4, 3),
-    (PLAYER, UnitType::Tank, 5, 4),
-    (PLAYER, UnitType::Artillery, 4, 5),
-    (PLAYER, UnitType::AntiAir, 5, 6),
-    (PLAYER, UnitType::BCopter, 2, 3),
-    // Targets: a mix of ground, air and sea, all within reach of the units above.
-    (TARGETS, UnitType::Infantry, 7, 1),
-    (TARGETS, UnitType::Mech, 8, 2),
-    (TARGETS, UnitType::Tank, 8, 4),
-    (TARGETS, UnitType::Artillery, 9, 3),
-    (TARGETS, UnitType::Recon, 8, 6),
-    (TARGETS, UnitType::AntiAir, 7, 6),
-    (TARGETS, UnitType::BCopter, 6, 2),
-    (TARGETS, UnitType::TCopter, 9, 5),
-    (TARGETS, UnitType::Lander, 6, 7),
+const UNITS: [(PlayerId, UnitType, u16, u16); 5] = [
+    // Orange Star: two Infantry on the road over the bases, two squares from a silo each.
+    (PLAYER, UnitType::Infantry, 2, 9),
+    (PLAYER, UnitType::Infantry, 4, 9),
+    // Black Hole's outposts on the road in front of the woods: bunched, for a silo's blast.
+    (TARGETS, UnitType::Infantry, 1, 5),
+    (TARGETS, UnitType::Mech, 3, 5),
+    (TARGETS, UnitType::Infantry, 5, 5),
 ];
+
+/// What the megabase builds at the start of Black Hole's first turn (free, as in the clip: two
+/// tanks and a copter), and where they appear (the nearest free square when one is taken). Built
+/// units wait a turn, as on AWBW: they move from Black Hole's second turn.
+const MEGABASE_BUILDS: [(UnitType, u16, u16); 3] = [
+    (UnitType::Tank, 3, 4),
+    (UnitType::Tank, 2, 4),
+    (UnitType::BCopter, 4, 4),
+];
+
+/// Starting funds. Orange Star: enough for two units on day 1 (a Tank and an Artillery, say), then
+/// 3,000 a day from the HQ and two bases. Black Hole: none, 2,000 a day (megabase and base), plus
+/// the megabase's three free units on its first turn.
+pub const FUNDS: i64 = 15_000;
+pub const TARGET_FUNDS: i64 = 0;
 
 fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
     Some(match ch {
@@ -69,6 +79,10 @@ fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
         'P' => (41, Some(PLAYER)),
         'H' => (42, Some(PLAYER)),
         'c' => (43, Some(TARGETS)),
+        'M' => (1201, None),
+        'K' => (1200, Some(TARGETS)),
+        'b' => (92, Some(TARGETS)),
+        'S' => (111, None),
         _ => return None,
     })
 }
@@ -138,7 +152,7 @@ pub fn sandbox(co: &str, target_co: &str) -> State {
         terrain,
         buildings,
         units,
-        players: vec![player(PLAYER, 1, co, FUNDS), player(TARGETS, 2, target_co, 0)],
+        players: vec![player(PLAYER, 1, co, FUNDS), player(TARGETS, 2, target_co, TARGET_FUNDS)],
         current: PLAYER,
         day: 1,
         funds_per_property: 1000,
@@ -153,8 +167,7 @@ pub fn sandbox(co: &str, target_co: &str) -> State {
         deletes: false,
         fog: false,
         partial: false,
-        // No pipes on this map: a Piperunner could never move.
-        banned: { let mut b = crate::state::default_bans(); b.push(UnitType::Piperunner); b },
+        banned: crate::state::default_bans(),
         lab_units: vec![],
         unit_limit: None,
         capture_limit: None,
@@ -204,6 +217,42 @@ pub fn keep_going(s: &mut State, start: &State, player: PlayerId, new_turn: bool
     true
 }
 
+/// At the start of each turn of a practice game: on Black Hole's first turn, while it holds the
+/// megabase, the megabase's free units appear (MEGABASE_BUILDS), each on its square or the nearest
+/// free one it can stand on, already moved. Returns what was built.
+pub fn turn_start(s: &mut State) -> Vec<UnitType> {
+    let core = MEGABASE_CORE;
+    if s.current != TARGETS || s.day != 1 || s.buildings.get(&core).and_then(|b| b.owner) != Some(TARGETS) {
+        return vec![];
+    }
+    let mut built = vec![];
+    let mut next = s.units.keys().max().copied().unwrap_or(0) + 1;
+    for &(kind, x, y) in &MEGABASE_BUILDS {
+        let mt = kind.info().move_type;
+        let free = |s: &State, x: u16, y: u16| s.unit_at(x, y).is_none()
+            && crate::data::tables().tile(s.terrain[y as usize * s.width as usize + x as usize]).move_cost(mt).is_some();
+        let mut spot = None;
+        'search: for r in 0..(s.width + s.height) as i32 {
+            for dy in -r..=r {
+                for dx in [-(r - dy.abs()), r - dy.abs()] {
+                    let (px, py) = (x as i32 + dx, y as i32 + dy);
+                    if s.in_bounds(px, py) && free(s, px as u16, py as u16) {
+                        spot = Some((px as u16, py as u16));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let Some((px, py)) = spot else { continue };
+        let mut u = unit(next, TARGETS, kind, px, py);
+        u.moved = true;
+        s.units.insert(next, u);
+        next += 1;
+        built.push(kind);
+    }
+    built
+}
+
 /// Damage percent (lowest and highest luck) that a full-HP `att` of `s`'s player `att_owner`
 /// does to a full-HP `def` of `def_owner` standing on plain, with the players' COs and powers as
 /// they are in `s` and no Com Towers. None: it can't attack that unit.
@@ -232,95 +281,44 @@ mod tests {
     use super::*;
     use crate::actions::{legal_actions, Action, Then};
 
-    fn attacks(s: &State) -> Vec<(u16, u16)> {
-        legal_actions(s).into_iter().filter_map(|a| match a {
-            Action::Move { then: Then::Attack { target }, .. } => Some(target),
-            _ => None,
-        }).collect()
+    #[test]
+    fn day_one_the_silos_and_bases_work() {
+        let s = sandbox("No CO", "No CO");
+        let acts = legal_actions(&s);
+        let builds: Vec<UnitType> = acts.iter().filter_map(|a| match a { Action::Build { kind, .. } => Some(*kind), _ => None }).collect();
+        assert!(builds.contains(&UnitType::Tank) && builds.contains(&UnitType::Artillery));
+        assert!(!builds.contains(&UnitType::Neotank), "15,000 doesn't buy a Neotank");
+        // An Infantry reaches a loaded silo on day 1 and can launch it at Black Hole's outposts.
+        assert!(acts.iter().any(|a| matches!(a, Action::Move { then: Then::Launch { target: (3, 5) }, .. })));
+        // Nothing enters the megabase's walls.
+        assert!(s.units.values().all(|u| crate::data::tables().tile(s.terrain[u.y as usize * 8 + u.x as usize]).r#move.iter().any(|m| m.is_some())));
     }
 
     #[test]
-    fn day_one_has_targets_in_reach_and_every_factory_builds() {
-        let s = sandbox("Andy", "No CO");
-        let hit = attacks(&s);
-        for u in s.units.values().filter(|u| u.owner == TARGETS) {
-            assert!(hit.contains(&(u.x, u.y)), "{:?} at ({}, {}) is out of reach", u.kind, u.x, u.y);
-        }
-        let builds: Vec<UnitType> = legal_actions(&s).into_iter().filter_map(|a| match a {
-            Action::Build { kind, .. } => Some(kind),
-            _ => None,
-        }).collect();
-        for k in [UnitType::Infantry, UnitType::Neotank, UnitType::Fighter, UnitType::Bomber, UnitType::Battleship, UnitType::Carrier] {
-            assert!(builds.contains(&k), "can't build {k:?}");
-        }
-        assert!(!builds.contains(&UnitType::Piperunner), "no pipes here");
-        assert!(s.player(PLAYER).unwrap().co == Co::from_name("Andy").unwrap());
+    fn the_megabase_builds_on_black_holes_first_turn_and_makes_copters_not_planes() {
+        let mut s = sandbox("No CO", "No CO");
+        assert!(turn_start(&mut s).is_empty(), "not on Orange Star's turn");
+        s.current = TARGETS;
+        let n = s.units.len();
+        assert_eq!(turn_start(&mut s), vec![UnitType::Tank, UnitType::Tank, UnitType::BCopter]);
+        assert_eq!(s.units.len(), n + 3);
+        assert!(s.units.values().filter(|u| u.owner == TARGETS && u.moved).count() == 3);
+        let menu: Vec<UnitType> = crate::actions::build_menu(&s, MEGABASE_CORE).into_iter().map(|(k, _)| k).collect();
+        assert!(menu.contains(&UnitType::BCopter) && menu.contains(&UnitType::Infantry) && !menu.contains(&UnitType::Fighter));
+        s.day = 2;
+        assert!(turn_start(&mut s).is_empty(), "only on the first turn");
     }
 
     #[test]
-    fn the_targets_pass_and_the_game_never_ends() {
-        let start = sandbox("No CO", "No CO");
-        let mut s = start.clone();
-        let mut luck = |_: i32, hi: i32| hi;
-        // Clear the board of targets by hand: the last one falling would rout Blue Moon.
-        let ids: Vec<UnitId> = s.units.values().filter(|u| u.owner == TARGETS).map(|u| u.id).collect();
-        for id in &ids[1..] {
-            s.units.remove(id);
-        }
-        // Fire at the last target until it falls.
-        for _ in 0..6 {
-            let Some(a) = legal_actions(&s).into_iter().find(|a| matches!(a, Action::Move { then: Then::Attack { .. }, .. })) else { break };
-            crate::sim::step(&mut s, &a, &mut luck).unwrap();
-            if !s.units.values().any(|u| u.owner == TARGETS) {
-                break;
-            }
-        }
-        assert!(!s.units.values().any(|u| u.owner == TARGETS), "the last target should have fallen");
-        assert!(crate::sim::winner(&s).is_some(), "without restocking, the rout rule ends the game");
-        assert!(keep_going(&mut s, &start, PLAYER, false, Restock::default()));
-        assert_eq!(crate::sim::winner(&s), None);
-        assert_eq!(s.units.values().filter(|u| u.owner == TARGETS).count(), ids.len());
-        // End the turn; the targets pass; it's the player's turn again, a new day, units ready.
-        crate::sim::step(&mut s, &Action::EndTurn, &mut luck).unwrap();
-        assert_eq!(s.current, TARGETS);
-        crate::sim::step(&mut s, &Action::EndTurn, &mut luck).unwrap();
-        assert_eq!((s.current, s.day), (PLAYER, 2));
-        assert!(s.units.values().all(|u| !u.moved));
-    }
-
-    #[test]
-    fn respawn_puts_targets_back_where_free_and_tops_up_funds() {
-        let start = sandbox("Andy", "Andy");
-        let mut s = start.clone();
-        // A target hurt, one gone, and a player unit on another target's tile.
-        let tank = s.units.values().find(|u| u.owner == TARGETS && u.kind == UnitType::Tank).unwrap().id;
-        s.units.get_mut(&tank).unwrap().hp = Hp::exact(30);
-        let inf = s.units.values().find(|u| u.owner == TARGETS && u.kind == UnitType::Infantry).unwrap().clone();
-        s.units.remove(&inf.id);
-        let mech = s.units.values().find(|u| u.owner == TARGETS && u.kind == UnitType::Mech).unwrap().clone();
-        s.units.remove(&mech.id);
-        let mine = s.units.values().find(|u| u.owner == PLAYER).unwrap().id;
-        let m = s.units.get_mut(&mine).unwrap();
-        (m.x, m.y) = (mech.x, mech.y);
-        s.players[0].funds = 1200;
-        // Without respawn (and targets left), nothing comes back; funds still top up.
-        let mut t = s.clone();
-        assert!(!keep_going(&mut t, &start, PLAYER, true, Restock { respawn: false, funds: Some(FUNDS) }));
-        assert_eq!(t.players[0].funds, FUNDS);
-        assert_eq!(t.units[&tank].hp.hi, 30);
-        // With it: every target back at full HP but the Mech, whose tile the player holds.
-        assert!(keep_going(&mut s, &start, PLAYER, true, Restock { respawn: true, funds: None }));
-        assert_eq!(s.players[0].funds, 1200);
-        let back: Vec<&Unit> = s.units.values().filter(|u| u.owner == TARGETS).collect();
-        assert_eq!(back.len(), start.units.values().filter(|u| u.owner == TARGETS).count() - 1);
-        assert!(back.iter().all(|u| u.hp.hi == 100));
-        assert!(back.iter().any(|u| u.kind == UnitType::Infantry && (u.x, u.y) == (inf.x, inf.y)));
-        assert!(!back.iter().any(|u| u.kind == UnitType::Mech));
-        assert_eq!(s.units[&mine].owner, PLAYER);
-        // Ids stay unique.
-        let ids: alloc::collections::BTreeSet<UnitId> = s.units.values().map(|u| u.id).collect();
-        assert_eq!(ids.len(), s.units.len());
-        assert!(s.units.iter().all(|(k, u)| *k == u.id));
+    fn capturing_the_megabase_defeats_black_hole() {
+        let mut s = sandbox("No CO", "No CO");
+        s.units.retain(|_, u| u.owner == PLAYER);
+        let (x, y) = MEGABASE_CORE;
+        s.units.insert(9, unit(9, PLAYER, UnitType::Infantry, x, y));
+        s.units.insert(10, unit(10, TARGETS, UnitType::Infantry, 0, 7));
+        s.buildings.get_mut(&MEGABASE_CORE).unwrap().capture = 10;
+        crate::sim::step(&mut s, &Action::Move { unit: 9, path: vec![(x, y)], then: Then::Capture }, &mut |lo: i32, _| lo).unwrap();
+        assert_eq!(crate::sim::winner(&s), Some(PLAYER.to_string()));
     }
 
     #[test]

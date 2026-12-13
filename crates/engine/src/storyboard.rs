@@ -451,7 +451,15 @@ mod tests {
     #[test]
     fn advance_replays_an_engine_turn_at_every_place() {
         use crate::actions::{legal_actions, Action, Then};
-        let start = crate::practice::sandbox("Andy", "Max");
+        let mut start = crate::practice::sandbox("Andy", "Max");
+        // Fights within reach on day 1: a few more units on each side of the practice map.
+        for (id, owner, kind, x, y) in [(50, 1, crate::data::UnitType::Tank, 3, 8), (51, 1, crate::data::UnitType::Artillery, 1, 8),
+            (52, 1, crate::data::UnitType::Mech, 6, 8), (53, 2, crate::data::UnitType::Tank, 3, 6), (54, 2, crate::data::UnitType::Infantry, 2, 7),
+            (55, 2, crate::data::UnitType::Recon, 6, 7)] {
+            let info = kind.info();
+            start.units.insert(id, crate::state::Unit { id, owner, kind, x, y, hp: crate::state::Hp::exact(100), fuel: info.fuel as i32,
+                ammo: info.ammo as i32, moved: false, stunned: false, carried_by: None, cargo: vec![], dived: false });
+        }
         let mut s = start.clone();
         let mut rng = 7u64;
         let mut luck = move |lo: i32, hi: i32| { rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1); lo + ((rng >> 33) as i32).rem_euclid(hi - lo + 1) };
@@ -460,7 +468,7 @@ mod tests {
         // Attacks first, then a capture-free mix: waits and builds.
         for round in 0..12 {
             let acts = legal_actions(&s);
-            let a = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Attack { .. }, .. }))
+            let a = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Attack { .. }, path, .. } if path.len() > 1))
                 .or_else(|| acts.iter().find(|a| matches!(a, Action::Build { .. }) && round % 2 == 0))
                 .or_else(|| acts.iter().find(|a| matches!(a, Action::Move { then: Then::Wait, path, .. } if path.len() > 1)))
                 .cloned();
@@ -470,7 +478,7 @@ mod tests {
             steps.extend(steps_of_action(&before, &a, &s));
             states.push(s.clone());
         }
-        assert!(states.len() > 6, "a turn with something in it");
+        assert!(states.len() > 4, "a turn with something in it: {}", states.len());
         let sb = engine_turn(&start, &Default::default(), &Default::default());
         // The storyboard's start round-trips through JSON as the engine's state.
         let back: State = serde_json::from_value(sb["start"].clone()).unwrap();

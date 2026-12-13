@@ -33,7 +33,18 @@ def terrain():
         out[b["AWBWID"]] = {"name": b.get("Name", name), "kind": "Building",
                             "building": b.get("BuildingType"), "defense": b["BaseDefence"],
                             "move": {MOVE[k]: v for k, v in b["MovementCostsPerType"].items()}}
+    out.update(LIBAW_TERRAIN)
     return {str(k): out[k] for k in sorted(out)}
+
+
+# libaw's own terrain, not AWBW's (ids from 1200, clear of AWBW's and the Replay Player's): the
+# practice map's Black Hole megabase. Its core is a property that builds ground units and copters,
+# and capturing it defeats its owner, like an HQ; its walls stand around it and nothing enters them.
+LIBAW_TERRAIN = {
+    1200: {"name": "Black Hole Megabase", "kind": "Building", "building": "Megabase", "defense": 4,
+           "move": {"F": 1, "B": 1, "T": 1, "W": 1, "A": 1}},
+    1201: {"name": "Megabase Wall", "kind": "Building", "defense": 0, "move": {}},
+}
 
 
 def cos():

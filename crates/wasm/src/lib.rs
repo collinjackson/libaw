@@ -300,7 +300,18 @@ pub fn view(state: &str, pid: u32, fog: bool) -> String {
 pub fn practice_start(opts: &str) -> String {
     let o: Value = serde_json::from_str(opts).unwrap_or(json!({}));
     let s = libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO"));
-    done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS}))
+    let (x, y, w, h) = libaw::practice::MEGABASE;
+    done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS,
+        "structures": [{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "core": libaw::practice::MEGABASE_CORE}]}))
+}
+
+/// At the start of each turn of a practice game (`practice::turn_start`): the megabase's free
+/// units on Black Hole's first turn. Returns {"state", "built": [unit names]}.
+#[wasm_bindgen]
+pub fn practice_turn_start(state: &str) -> String {
+    let mut s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let built = libaw::practice::turn_start(&mut s);
+    json!({"state": s, "built": built}).to_string()
 }
 
 /// After each action of a practice game (`practice::keep_going`): no one is out, and the targets
