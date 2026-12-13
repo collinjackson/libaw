@@ -438,9 +438,8 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                 let rd = &a["defender"];
                 let (aid, did) = (num(&ra["units_id"]) as u32, num(&rd["units_id"]) as u32);
                 // Sasha's War Bonds: `gainedFunds` maps player id -> funds earned by this attack
-                // (cost x displayed HP lost / 20, as sim::attack pays).
-                // Newer records give just the amount, earned by the player to move (her power
-                // lasts her own turn): game-1760883 day 13.
+                // (the victim's price x displayed HP lost / 20, as sim::attack pays). Newer records
+                // give just the amount, earned by the player to move: game-1760883 day 13.
                 let gained: Vec<(u32, i64)> = match &a["gainedFunds"] {
                     Value::Object(g) => g.iter().filter_map(|(p, v)| Some((p.parse::<u32>().ok()?, v.as_i64()?))).collect(),
                     v => v.as_i64().map(|amt| vec![(s.current, amt)]).unwrap_or_default(),
@@ -451,10 +450,24 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                         let (vid, rv) = if s.units.get(&aid).is_some_and(|u| u.owner == pid) { (did, rd) } else { (aid, ra) };
                         if let (Some(d), true) = (s.units.get(&vid), pid != 0) {
                             let lost = d.hp.display_hi() as i64 - hp_display(&rv["units_hit_points"]) as i64;
-                            let want = tables().unit(d.kind).cost as i64 * lost.max(0) / 20;
+                            let want = libaw::sim::owner_price(s, d.owner, d.kind) * lost.max(0) / 20;
                             r.check("fire.war_bonds", want == amt, || tag(c, format!("{} lost {lost}: engine {want}, recorded {amt}", d.kind)));
                         }
                         if let Some(p) = s.player_mut(pid) { p.funds += amt; }
+                    }
+                }
+                // War Bonds lasts through the opponent's turn and pays for her counters then, but
+                // those records leave the amount out; it shows in her next turn's funds
+                // (game-1635249 day 18: +1100, the attackers' lost HP at their price / 20). Pay
+                // it as the engine does.
+                if a["gainedFunds"].is_null() && ra["units_hit_points"].as_str() != Some("?") {
+                    if let (Some(at), Some(df)) = (s.units.get(&aid), s.units.get(&did)) {
+                        if df.owner != s.current && co_of(s, df.owner) == "Sasha" && pw(s, df.owner) == "S" {
+                            let lost = at.hp.display_hi() as i64 - hp_display(&ra["units_hit_points"]) as i64;
+                            let amt = libaw::sim::owner_price(s, at.owner, at.kind) * lost.max(0) / 20;
+                            let owner = df.owner;
+                            if let Some(p) = s.player_mut(owner) { p.funds += amt; }
+                        }
                     }
                 }
                 if aid == 0 || did == 0 {
