@@ -196,8 +196,8 @@ pub enum Effect {
         grants: Vec<Grant>,
     },
     /// Units of `owner` on `tiles` ("doors": the megabase's) lose `amount` HP (of 100), never below
-    /// `min`.
-    Damage { owner: PlayerId, tiles: Tiles, amount: i32, #[serde(default = "one_hp")] min: i32 },
+    /// `min`; `news` for the orders when any are hit ("{n}": how many).
+    Damage { owner: PlayerId, tiles: Tiles, amount: i32, #[serde(default = "one_hp")] min: i32, #[serde(default)] news: Option<String> },
 }
 
 fn one_hp() -> i32 { 10 }

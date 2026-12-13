@@ -294,7 +294,7 @@ export class LocalConn {
       if (g.practice.campaign) {
         const a = parse(E.practice_after(JSON.stringify(before), JSON.stringify(action), JSON.stringify(r.state)));
         r.state = a.state; r.winner = a.winner;
-        r.campaign = { completed: a.report.completed, shown: [], phase: null, events: [] };
+        r.campaign = { completed: a.report.completed, shown: [], phase: null, events: a.report.events ?? [], news: a.report.news ?? [], arrived: a.report.arrived ?? [], hit: a.report.hit ?? [] };
       }
       // At each turn's start: the megabase's free units, the campaign's phases and objectives.
       if (r.state.current !== before.current) {
@@ -303,7 +303,8 @@ export class LocalConn {
         if (t.built?.length) r.built = t.built;
         if (t.campaign) {
           r.campaign.completed.push(...t.campaign.completed);
-          r.campaign.shown = t.campaign.shown; r.campaign.phase = t.campaign.phase; r.campaign.events = t.campaign.events ?? [];
+          r.campaign.shown = t.campaign.shown; r.campaign.phase = t.campaign.phase;
+          for (const k of ['events', 'news', 'arrived', 'hit']) r.campaign[k] = [...(r.campaign[k] ?? []), ...(t.campaign[k] ?? [])];
           if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? this.botFor() : 'pass';
         }
       }

@@ -37,8 +37,8 @@
     { "acts": false, "builds": [], "income": 0, "co": "No CO" },
     { "acts": true, "builds": [], "income": 0, "co": "No CO" },
     { "acts": true, "builds": ["Infantry"], "income": 2000, "co": "No CO" },
-    { "acts": true, "builds": ["Infantry"], "income": 2000, "co": "No CO" },
-    { "acts": true, "builds": ["Infantry", "Tank", "B-Copter"], "income": 3000, "co": "No CO" },
+    { "acts": true, "builds": ["Infantry", "Lander", "Cruiser", "B-Copter", "T-Copter"], "income": 4000, "co": "No CO" },
+    { "acts": true, "builds": ["Infantry", "Tank", "B-Copter", "Lander", "Cruiser", "T-Copter"], "income": 5000, "co": "No CO" },
     { "acts": true, "builds": null, "income": null, "co": "Sturm", "doors_open": true }
   ],
   "objectives": [
@@ -49,6 +49,7 @@
     { "id": 5, "text": "Survive to day 9", "reward": 6000, "show": { "phase": 2 }, "goal": { "day": 9 }, "unlocks": ["Md.Tank", "Rocket"] },
     { "id": 7, "text": "Capture the harbor's port", "reward": 4000, "show": { "phase": 3 }, "goal": { "captured": [7, 14] }, "unlocks": ["Lander", "Cruiser", "Sub"] },
     { "id": 8, "text": "Capture the airfield", "reward": 4000, "show": { "phase": 3 }, "goal": { "captured": [2, 13] }, "unlocks": ["T-Copter", "B-Copter", "Fighter"] },
+    { "id": 10, "text": "Capture Black Hole's islet port", "reward": 4000, "show": { "phase": 3 }, "goal": { "captured": [11, 4] } },
     { "id": 9, "text": "Repel the landing", "reward": 3000, "show": { "all": [{ "phase": 3 }, { "fired": "landing" }] }, "goal": { "wiped": "landing" } },
     { "id": 6, "text": "Capture a megabase door", "reward": 0, "show": { "phase": 5 }, "goal": null }
   ],
@@ -59,27 +60,29 @@
       { "line": "Enough waiting. Black Hole advances!" } ] },
     { "id": "infantry", "when": { "all": [{ "phase_is": 1 }, { "any": [{ "day": 5 }, { "kills": 3 }] }] }, "effects": [
       { "phase": 2 },
-      { "news": "The megabase has started building Infantry (2,000 G a day), and three have come out at its doors. A unit standing on a door stops that door building." },
+      { "news": "The megabase has started building Infantry (2,000 G a day) at its doors. Intel: a unit parked on a door stops it producing." },
       { "line": "The megabase wakes. Infantry, roll out!" },
-      { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }] } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
     { "id": "reveal", "when": { "all": [{ "phase_is": 2 }, { "any": [{ "day": 6 }, { "kills": 6 }] }] }, "effects": [
       { "phase": 3 },
-      { "news": "The fog lifts: our scouts report a harbor and an airfield to the south. We're on an island! Take the port and the airport for ships and planes. Black Hole holds a port across the water to the east." },
+      { "news": "Our scouts report a harbor and an airfield to the south: we're on an island! Take the port and the airport for ships and planes. Black Hole's islet to the east has a port and an airport, and now builds ships and copters there." },
       { "line": "So you found the sea. My navy has been waiting." },
       { "reveal": { "region": null, "grants": [{ "at": [11, 4], "terrain": 94, "owner": 2 }, { "at": [12, 4], "terrain": 93, "owner": 2 }, { "at": [12, 5], "terrain": 91, "owner": 2 }] } },
-      { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4] }] } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4], "cargo": ["B-Copter", "B-Copter"] }], "news": "A Black Hole Cruiser arrives from the east with air support: two B-Copters aboard." } } ] },
     { "id": "armor", "when": { "all": [{ "phase_is": 3 }, { "any": [{ "day": 7 }, { "kills": 10 }] }] }, "effects": [
       { "phase": 4 },
-      { "news": "Black Hole's megabase now builds Tanks and B-Copters (3,000 G a day), and a Tank has rolled out." },
+      { "news": "Black Hole's megabase now builds Tanks and B-Copters (4,000 G a day). Its turrets now fire on anything parked at its doors: 2 HP each Black Hole turn." },
       { "line": "Armor! Copters! Now it gets interesting." },
-      { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }] } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
     { "id": "sturm", "when": { "all": [{ "phase_is": 4 }, { "day": 10 }] }, "effects": [
       { "phase": 5 },
-      { "news": "Sturm has taken command himself: full production at 4,000 G a day, and his troops take our fire well and cross any ground like road." },
+      { "news": "Sturm has taken command himself: full production, Fighters and Bombers too, and his troops take our fire well and cross any ground like road." },
       { "line": "Enough games. I'll handle you personally." },
-      { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }] } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
+    { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": { "phase": 4 }, "effects": [
+      { "damage": { "owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The megabase's turrets hit {n} of our units at its doors." } } ] },
     { "id": "landing", "when": { "all": [{ "phase": 3 }, { "captured": [7, 14] }] }, "effects": [
-      { "news": "A Black Hole landing party has beached on our south shore: a Lander with troops aboard, and more already ashore. Throw them back into the sea." },
+      { "news": "Landing party! A Black Hole Lander has beached on our south shore with an Infantry and a Mech aboard, and an Infantry is already ashore. Throw them back into the sea." },
       { "line": "Did you think the sea only works one way?" },
       { "spawn": { "owner": 2, "units": [{ "kind": "Lander", "at": [9, 14], "cargo": ["Infantry", "Mech"] }, { "kind": "Infantry", "at": [9, 13] }] } } ] }
   ]

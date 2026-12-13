@@ -89,10 +89,14 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   port[2].owner = P.player;
   await endTurn();
   const evs = seen.filter((m) => m.type === 'event' && m.campaign?.events?.length);
-  assert.equal(evs.length, 1, 'the event happens once');
-  assert.deepEqual(evs[0].campaign.events, [info.events[0].id]);
+  assert.equal(evs.filter((m) => m.campaign.events.includes('landing')).length, 1, 'the landing happens once');
+  const landing = info.events.find((e) => e.id === 'landing');
+  assert.ok(evs.some((m) => m.campaign.events.includes('landing')), 'the landing happens');
+  const ev1 = evs.find((m) => m.campaign.events.includes('landing'));
+  assert.deepEqual(ev1.campaign.arrived.map((a) => a[0]), ['Lander', 'Infantry'], 'the page is told where they arrive');
+  assert.match(landing.news, /^Landing party!/);
   info = (await c.request({ type: 'campaign', game: 'plan' })).info;
-  const html = ordersHTML(info, { news: [{ text: info.events[0].news, day: 4, key: 'e1' }], day: 4 });
-  assert.ok(html.includes(info.events[0].news.slice(0, 20)));
+  const html = ordersHTML(info, { news: [{ text: landing.news, day: 4, key: 'e1' }], day: 4 });
+  assert.ok(html.includes(landing.news.slice(0, 20)));
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');

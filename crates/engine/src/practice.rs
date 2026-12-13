@@ -435,7 +435,11 @@ fn unit_list(kinds: &[UnitType]) -> String {
     let mut groups: Vec<(UnitType, usize)> = vec![];
     for &k in kinds { if let Some(g) = groups.iter_mut().find(|g| g.0 == k) { g.1 += 1 } else { groups.push((k, 1)) } }
     let words = ["a", "two", "three", "four", "five", "six"];
-    let parts: Vec<String> = groups.iter().map(|&(k, n)| format!("{} {}", words.get(n - 1).copied().unwrap_or("several"), k.name())).collect();
+    let parts: Vec<String> = groups.iter().map(|&(k, n)| {
+        let name = k.name();
+        if n == 1 { return format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }); }
+        format!("{} {name}{}", words.get(n - 1).copied().unwrap_or("several"), if k == UnitType::Infantry { "" } else { "s" })
+    }).collect();
     match parts.len() {
         0 => String::new(),
         1 => parts[0].clone(),
@@ -542,13 +546,16 @@ fn run_triggers(s: &mut State, m: &Mission, at: When, lost: &[Unit], r: &mut Rep
                     let c = s.campaign.as_mut().unwrap();
                     for &k in kinds { if !c.unlocked.contains(&k) { c.unlocked.push(k); } }
                 }
-                Effect::Damage { owner, tiles, amount, min } => {
+                Effect::Damage { owner, tiles, amount, min, news } => {
                     let at: Vec<(u16, u16)> = match tiles { mission::Tiles::Doors => doors(s), mission::Tiles::List(v) => v.clone() };
+                    let hits = r.hit.len();
                     for u in s.units.values_mut().filter(|u| u.owner == *owner && u.carried_by.is_none() && at.contains(&(u.x, u.y))) {
                         let hp = u.hp.hi as i32;
                         let to = (hp - amount).max((*min).min(hp));
                         if to < hp { u.hp = crate::state::Hp::exact(to as u8); r.hit.push((u.id, hp - to)); }
                     }
+                    let n = r.hit.len() - hits;
+                    if let (true, Some(text)) = (n > 0, news) { r.news.push(text.replace("{n}", &n.to_string())); }
                 }
             }
         }
@@ -921,6 +928,71 @@ mod tests {
         let runs: Vec<(Option<u32>, usize)> = (1..=6).map(|seed| playtest_with(seed, 25, true)).collect();
         std::println!("campaign with the landing: (win day, fewest units on days 3-6) {runs:?}");
         assert!(runs.iter().filter(|r| r.0.is_some()).count() >= 5, "{runs:?}");
+    }
+
+    /// Megabase reinforcements come out of free doors only (announced either way); the turrets
+    /// hit units on the doors from the armor phase; the reveal's Cruiser carries two B-Copters.
+    #[test]
+    fn reinforcements_use_the_doors_and_turrets_guard_them() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        while s.day < 4 || s.current != PLAYER { end_turn(&mut s); }
+        // Orange Star on two of the three doors when the Infantry phase comes (day 5).
+        let ids: Vec<UnitId> = s.units.values().filter(|u| u.owner == PLAYER).map(|u| u.id).take(2).collect();
+        for (id, d) in ids.iter().zip(doors(&s)) { let u = s.units.get_mut(id).unwrap(); (u.x, u.y) = d; }
+        end_turn(&mut s);
+        let r = end_turn(&mut s);
+        assert_eq!(r.phase, Some(2));
+        assert_eq!(r.arrived.len(), 1, "{r:?}");
+        assert_eq!(r.arrived[0].1, doors(&s)[2].0);
+        assert_eq!(r.news, vec![String::from("Black Hole reinforcements: an Infantry rolled out of the megabase.")]);
+        assert_eq!(unit_list(&[U::Tank, U::BCopter, U::BCopter, U::Infantry, U::Infantry]), "a Tank, two B-Copters and two Infantry");
+        // Every door taken: nothing comes out, and the orders say why.
+        let third = s.units.values().find(|u| u.owner == TARGETS && (u.x, u.y) == doors(&s)[2]).unwrap().id;
+        s.units.remove(&third);
+        let spare = s.units.keys().max().unwrap() + 1;
+        let d = doors(&s)[2];
+        s.units.insert(spare, unit(spare, PLAYER, U::Infantry, d.0, d.1));
+        let mut news = vec![];
+        let mut cruiser = None;
+        while s.day < 7 || s.current != PLAYER {
+            let r = end_turn(&mut s);
+            news.extend(r.news.clone());
+            if r.revealed { cruiser = s.units.values().find(|u| u.owner == TARGETS && u.kind == U::Cruiser).cloned(); }
+        }
+        assert!(news.iter().any(|n| n.contains("kept Black Hole's reinforcements in")), "{news:?}");
+        let cruiser = cruiser.expect("the reveal's Cruiser");
+        assert_eq!(cruiser.cargo.iter().map(|id| s.units[id].kind).collect::<Vec<_>>(), vec![U::BCopter, U::BCopter]);
+        // Armor phase (day 7): on Black Hole's turn the turrets take 2 HP off each unit on a door.
+        let ids: Vec<UnitId> = ids.iter().copied().chain([spare]).collect();
+        let hp: Vec<u8> = ids.iter().map(|id| s.units[id].hp.hi).collect();
+        let r = end_turn(&mut s);
+        assert_eq!(r.hit.len(), 3, "{r:?}");
+        assert!(ids.iter().zip(&hp).all(|(id, &h)| s.units[id].hp.hi == h.saturating_sub(20).max(10)));
+        assert!(r.news.iter().any(|n| n.contains("turrets hit 3")), "{:?}", r.news);
+    }
+
+    /// Black Hole's islet produces after the reveal (the greedy baseline on both sides).
+    #[test]
+    fn black_hole_builds_on_its_islet() {
+        let islet = [(11u16, 4u16), (12, 4)];
+        let mut found = vec![];
+        for seed in 1..=3u32 {
+            let mut s = campaign_start();
+            let mut x = seed.wrapping_mul(2654435761) | 1;
+            let mut luck = move |lo: i32, hi: i32| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; lo + (x % ((hi - lo + 1) as u32)) as i32 };
+            for _ in 0..3000 {
+                if crate::sim::winner(&s).is_some() || s.day > 12 { break; }
+                let a = if s.current == PLAYER || campaign_acts(&s) { crate::baseline::choose(&s) } else { Action::EndTurn };
+                if let Action::Build { at, kind } = &a { if s.current == TARGETS && islet.contains(at) { found.push((s.day, *kind)); } }
+                let (turn, before) = (s.current, s.clone());
+                crate::sim::step(&mut s, &a, &mut luck).unwrap();
+                campaign_after(&before, &a, &mut s);
+                if s.current != turn { campaign_turn_start(&mut s); }
+            }
+        }
+        std::println!("islet builds (day, unit): {found:?}");
+        assert!(!found.is_empty());
     }
 
     #[test]

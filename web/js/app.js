@@ -1109,8 +1109,18 @@ function campaignEvent(m) {
     camp.line = ev.line ?? camp.line;
     camp.newOrders = true;
   }
+  // The mission's own lines (arrivals, turret fire): in the orders, the last one as a banner.
+  const day = m.day + (m.by !== practiceMe() && m.action?.type === 'end_turn' ? 1 : 0);
+  (c.news ?? []).forEach((text, i) => {
+    const key = `n${camp.news.length}`;
+    camp.news.push({ text, day, key });
+    camp.fresh.add(key);
+    camp.newOrders = true;
+    if (i === c.news.length - 1) banner(text, 3200);
+  });
+  if (c.arrived?.length || c.hit?.length) arrivalFx(c.arrived ?? [], c.hit ?? []);
   if (c.shown?.length) camp.newOrders = true;
-  if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length) campaignRefresh();
+  if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length || c.news?.length) campaignRefresh();
 }
 // A turn's steps (local.js turn_steps): ours are kept for Sturm's answer; after his, his word,
 // and the orders open if there are new ones.
@@ -1124,6 +1134,32 @@ function campaignTurn(m) {
   camp.line = null;
   if (line && !ui.over) showTaunt(line);
   if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
+}
+/** Scripted arrivals made visible: the ghost cursor points at each spawn tile while the unit drops
+ *  in with a ring; units hit by an effect (the megabase's turrets) flash. */
+async function arrivalFx(arrived, hit) {
+  await new Promise((r) => setTimeout(r, 60));   // the new state drawn first
+  const svg = $('board');
+  const NS = 'http://www.w3.org/2000/svg', still = REDUCED || !animOn();
+  const unitAt = (x, y) => Object.values(ui.state?.units ?? {}).find((u) => u.x === x && u.y === y && u.carried_by == null);
+  for (const [, x, y] of arrived) {
+    const g = ghostLayer();
+    ghostCursorAt(g, [x, y]);
+    const ring = document.createElementNS(NS, 'circle');
+    Object.entries({ class: 'arrival', cx: (x + 0.5) * TILE, cy: (y + 0.5) * TILE, r: TILE * 0.45, fill: 'none', stroke: '#ff5a4a', 'stroke-width': 3 }).forEach(([k, v]) => ring.setAttribute(k, v));
+    g.append(ring);
+    const u = unitAt(x, y), el = u && svg.querySelector(`g[data-id="${u.id}"]`);
+    if (!still) {
+      ring.animate?.([{ r: TILE * 0.2, opacity: 1 }, { r: TILE * 0.9, opacity: 0 }], { duration: 900, iterations: 2 });
+      el?.animate?.([{ opacity: 0, transform: 'translateY(-16px)' }, { opacity: 1, transform: 'none' }], { duration: 650, easing: 'ease-out' });
+    }
+    await new Promise((r) => setTimeout(r, still ? 900 : 1200));
+    g.remove();
+  }
+  for (const [id] of hit) {
+    const el = svg.querySelector(`g[data-id="${id}"]`);
+    if (el && !still) el.animate?.([{ opacity: 1 }, { opacity: 0.25 }, { opacity: 1 }], { duration: 500, iterations: 2 });
+  }
 }
 function flashGold() {
   const g = $('p-gold');
@@ -1609,7 +1645,7 @@ function practiceEvent(m) {
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
   else if (['engine', 'hosted'].includes(ui.conn.botKind?.(m.by))) { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
   else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }
-  if (m.built?.length) { log(`The megabase built ${m.built.join(', ')}`); banner(`The megabase built ${m.built.join(', ')}!`, 1800); }
+  if (m.built?.length && !P.campaign) { log(`The megabase built ${m.built.join(', ')}`); banner(`The megabase built ${m.built.join(', ')}!`, 1800); }
   if (m.respawned) { log('The targets are back'); if (!m.ended_turn) banner('Targets down! They’re back', 1400); }
   practiceChart();
 }
