@@ -358,3 +358,25 @@ pub fn plan_start(start: &str, steps: &str) -> String {
     let (s, notes) = libaw::storyboard::advance(&s, &st);
     json!({"state": s, "notes": notes, "winner": sim::winner(&s)}).to_string()
 }
+
+/// The storyboard steps (docs/storyboard.md) for one engine action, from the states before and
+/// after it (`storyboard::steps_of_action`): a page records its own turns as storyboards (a reel).
+#[wasm_bindgen]
+pub fn story_steps(before: &str, action: &str, after: &str) -> String {
+    let b = match load(before) { Ok(s) => s, Err(e) => return err(e) };
+    let a = match load(after) { Ok(s) => s, Err(e) => return err(e) };
+    let v: Value = match serde_json::from_str(action) { Ok(v) => v, Err(e) => return err(e) };
+    let act = match action_from_contract(&b, &v) { Ok(a) => a, Err(e) => return err(e) };
+    Value::Array(libaw::storyboard::steps_of_action(&b, &act, &a)).to_string()
+}
+
+/// A storyboard of one turn: its start, the steps played (story_steps), names and countries.
+#[wasm_bindgen]
+pub fn story_doc(start: &str, steps: &str, names: &str, countries: &str) -> String {
+    let s = match load(start) { Ok(s) => s, Err(e) => return err(e) };
+    let n: serde_json::Map<String, Value> = serde_json::from_str(names).unwrap_or_default();
+    let c: serde_json::Map<String, Value> = serde_json::from_str(countries).unwrap_or_default();
+    let mut doc = libaw::storyboard::engine_turn(&s, &n, &c);
+    doc["steps"] = serde_json::from_str(steps).unwrap_or(json!([]));
+    doc.to_string()
+}

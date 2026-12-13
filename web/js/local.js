@@ -171,6 +171,8 @@ export class LocalConn {
         g.future.push(g.state);
         g.undone.push(g.log.splice(g.logLens.pop() ?? g.log.length));
         g.state = g.history.pop();
+        // The turn's record steps back too (a whole other turn undone: it starts again from here).
+        if (g.turn) { const t = g.turn; if (t.lens.length) t.steps.length = t.lens.pop(); else g.turn = { start: g.state, steps: [], lens: [] }; }
         g.seq += 1;
         this.broadcast(out);
         return { type: 'ok', seq: g.seq };
@@ -181,6 +183,7 @@ export class LocalConn {
         if (g.busy) throw new Error('the bot is still moving');
         g.future = []; g.log = []; g.logLens = []; g.undone = [];
         g.state = g.start;
+        g.turn = null;
         g.over = false;
         g.seq += 1;
         this.broadcast(out);
@@ -258,11 +261,25 @@ export class LocalConn {
         JSON.stringify({ player: P.player, new_turn: newTurn, respawn: P.respawn, ...(P.funds != null ? { funds: P.funds } : {}) })));
       r.state = k.state; r.winner = k.winner; respawned = k.respawned;
     }
+    // Practice records each turn as a storyboard; at its end the page gets it (a reel of the turn).
+    let reel = null;
+    if (g.practice?.real) {
+      g.turn ??= { start: before, steps: [], lens: [] };
+      g.turn.lens.push(g.turn.steps.length);
+      try { g.turn.steps.push(...parse(E.story_steps(JSON.stringify(before), JSON.stringify(action), JSON.stringify(r.state)))); } catch { /* no steps */ }
+      if (r.state.current !== before.current || r.winner != null) {
+        const names = { [g.practice.player]: 'Orange Star', [g.practice.targets]: 'Black Hole' };
+        reel = { type: 'reel', game: g.id, player: before.current, day: before.day,
+          doc: parse(E.story_doc(JSON.stringify(g.turn.start), JSON.stringify(g.turn.steps), JSON.stringify(names), JSON.stringify(g.countries ?? {}))) };
+        g.turn = { start: r.state, steps: [], lens: [] };
+      }
+    }
     g.state = r.state;
     g.seq += 1;
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
       label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}), ...(r.built ? { built: r.built } : {}) });
     this.broadcast(out);
+    if (reel) out.push(reel);
     g.over = r.winner != null;
     if (r.winner != null) out.push({ type: 'game_over', game: g.id, winner: r.winner, reason: 'last_standing', day: r.state.day });
     return r;

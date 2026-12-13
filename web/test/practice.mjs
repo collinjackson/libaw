@@ -49,6 +49,11 @@ assert.equal(st.current, P.player, 'back to Orange Star');
 assert.equal(st.day, 2);
 assert.ok(seen.some((m) => m.type === 'event' && m.built?.join(',') === 'Tank,B-Copter,Tank'), 'the megabase built');
 assert.ok(targets(st).length >= wave + 3);
+// Each turn comes back as a storyboard (the page's instant replay): ours with the launch and the build.
+const reels = seen.filter((m) => m.type === 'reel');
+assert.ok(reels.length >= 2, 'a reel for each side');
+assert.ok(reels[0].doc.steps.some((x) => x.type === 'launch') && reels[0].doc.steps.some((x) => x.type === 'build'));
+assert.equal(reels[0].doc.start.day, 1);
 assert.equal(st.players.find((p) => p.id === P.player).funds, 8000 + 3000, 'income from the HQ and two bases');
 
 // The unit chart: Tank on Tank has a luck range; Infantry can't touch a Fighter.

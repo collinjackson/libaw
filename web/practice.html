@@ -35,6 +35,7 @@
     body:not(.plan) .layout { grid-template-columns: minmax(0, 1fr) auto; }
     body:not(.plan) aside.side { width: min(50vw - 24px, 720px); transition: width .28s ease; }
     body:not(.plan).orders-folded aside.side { width: 176px; }
+    body:not(.plan).orders-folded:has(#p-reel:not([hidden])) aside.side { width: 360px; }
     body:not(.plan) .orders .memo { font-size: 15.5px; line-height: 1.5; padding: 4px 22px 18px; }
     body:not(.plan) .orders .memo .hd { font-size: 12.5px; }
     body.orders-folded details.orders > summary .fold { display: none; }
@@ -44,6 +45,10 @@
       body:not(.plan) aside.side, body:not(.plan).orders-folded aside.side { width: auto; order: -1; }
       body:not(.plan) .orders .memo { font-size: 14.5px; padding: 0 16px 14px; }
     }
+    details.reelcard { padding: 8px 10px; }
+    details.reelcard > summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+    details.reelcard iframe { display: block; width: 100%; height: 300px; border: 0; border-radius: 8px; margin-top: 8px; background: #111; }
+    @media (max-width: 860px) { details.reelcard iframe { height: 240px; } }
     .army-top { font-size: 14px; white-space: nowrap; }
     .army-top #p-gold { font-variant-numeric: tabular-nums; font-size: 16px; }
     /* Field orders: a typed briefing on aged paper (our own look). */
@@ -152,6 +157,11 @@
           </ol>
           <p class="sig">Put an infantry on a silo and Launch: 3 damage to everything within two squares. &mdash; HQ</p>
         </div>
+      </details>
+
+      <details class="card reelcard" id="p-reel" hidden>
+        <summary><span>Instant replay</span> <span class="who muted small"></span></summary>
+        <iframe title="Instant replay of the last turn"></iframe>
       </details>
 
       <div class="card" id="info-card" hidden>

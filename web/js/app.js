@@ -7,6 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
+import { shots as storyShots, statesOf } from './story.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -189,6 +190,9 @@ function onMessage(m) {
       if (m.ended_turn) { const nx = nextPlayer(m.by); banner(nx === ui.me ? 'Your turn' : `${playerName(nx)}'s turn`); }
       break;
     }
+    case 'reel':
+      if (PRACTICE && !PLAN && m.game === ui.game) showReel(m);
+      break;
     case 'game_over': {
       ui.over = m;
       // The winner is a team id; name its players (a 1v1 team is one player).
@@ -785,6 +789,52 @@ function setupPlanner() {
   });
 }
 
+// ---------- practice: the instant replay ----------
+// After each turn, its highlights in libaw's reel (reel.html) under the orders: Andy speaks for
+// Orange Star's turns, Sturm for Black Hole's, in lines made here from the turn's own steps.
+const REEL_NOTABLE = new Set(['fire', 'capture', 'build', 'launch']);
+function reelLines(doc, voice) {
+  const states = statesOf(doc), all = storyShots(doc);
+  const picked = all.filter((sh) => REEL_NOTABLE.has(doc.steps[sh.to - 1]?.type)).slice(-4);
+  const captions = {}, speakers = {};
+  const me = ui.me, andy = voice === 'Andy';
+  for (const sh of picked) {
+    const k = sh.to - 1, st = doc.steps[k], before = states[k];
+    const kind = (id) => before.units[id]?.kind ?? 'unit';
+    let line = '';
+    if (st.type === 'fire' && st.attacker && st.defender) {
+      const d = st.defender, a = st.attacker, mine = before.units[a.unit_id]?.owner === me;
+      const pct = Math.max(0, (before.units[d.unit_id]?.hp?.hi ?? 100) - (d.hp?.hi ?? (d.display_hp ?? 0) * 10));
+      const lost = (a.display_hp ?? 1) <= 0;
+      if (andy) line = mine ? (d.display_hp <= 0 ? `Scratch one ${kind(d.unit_id)}!` : lost ? `We lost the ${kind(a.unit_id)} on that one…` : `Direct hit, ${pct}%!`)
+        : (d.display_hp <= 0 ? `They took out our ${kind(d.unit_id)}…` : `Hold on! Our ${kind(d.unit_id)} took ${pct}%.`);
+      else line = mine ? `Your ${kind(a.unit_id)} breaks on my armor.` : (d.display_hp <= 0 ? `Your ${kind(d.unit_id)} is scrap.` : `Feel that? ${pct}%.`);
+    } else if (st.type === 'launch') line = andy ? 'Silo away!' : 'Missiles away. Scatter, worms.';
+    else if (st.type === 'build') line = andy ? `Fresh ${st.unit?.kind ?? 'unit'} off the line!` : `Another ${st.unit?.kind ?? 'unit'} for my army.`;
+    else if (st.type === 'capture') line = andy ? (st.done ? 'The flag is ours!' : `Taking it! ${st.capture} to go.`) : (st.done ? 'Mine now.' : 'This ground is mine.');
+    if (line) { captions[k] = line; speakers[k] = voice; }
+  }
+  return { pick: picked.map((sh) => sh.from), captions, speakers };
+}
+let reelBlob = null;
+function showReel(m) {
+  const card = $('p-reel');
+  if (!card) return;
+  const voice = m.player === ui.me ? 'Andy' : 'Sturm';
+  const extra = reelLines(m.doc, voice);
+  if (!extra.pick.length) return;   // nothing worth replaying this turn
+  const doc = { ...m.doc, ...extra };
+  if (reelBlob) URL.revokeObjectURL(reelBlob);
+  reelBlob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+  const p = new URLSearchParams({ face: 'sides', loop: '1', art: $('art')?.value === 'libaw' ? 'libaw' : 'awbw',
+    theme: document.documentElement.dataset.theme || 'auto', anim: animOn() ? '1' : '0' });
+  if (!REDUCED) p.set('autoplay', '1');
+  if (params.get('water')) p.set('water', params.get('water'));
+  card.hidden = false;
+  card.querySelector('.who').textContent = `Day ${m.day} · ${voice === 'Andy' ? 'Orange Star' : 'Black Hole'}`;
+  card.querySelector('iframe').src = `reel.html?${p}&sb=${encodeURIComponent(reelBlob)}`;
+}
+
 // ---------- practice: animation ----------
 // Practice and plans animate as the replay viewer does (unless the reader prefers reduced motion or
 // turns it off): AWBW's animated sprites, a move walks its path (js/story.js's pace), and an attack
@@ -801,15 +851,48 @@ let chain = Promise.resolve();
 let popFrom = null;
 function animated(m) {
   chain = chain.then(async () => {
+    if (m.type === 'event' && m.game === ui.game && ui.state) sfxFrom = { before: ui.state, action: m.action };
     if (m.type === 'event' && m.game === ui.game && ui.state) {
       if (animOn() && m.action?.type === 'move' && m.action.path?.length > 1) await walk(ui.state, m.action);
       popFrom = m.action?.then?.type === 'attack' ? { before: ui.state, action: m.action } : null;
     }
     onMessage(m);
+    if (m.type === 'state' && m.game === ui.game) hostSound(m.state);
     if (m.type === 'state' && popFrom && m.game === ui.game) { const p = popFrom; popFrom = null; if (animOn()) damagePops(p.before, m.state, p.action); }
   }).catch((e) => console.warn(e));
 }
 const frame = () => new Promise((r) => requestAnimationFrame(r));
+
+// A host page with sound (Battle Lab) hears the game: each action as storyboard-like steps
+// ({type: 'libaw-sfx', steps: [{step, kind, seconds}]}, for its stepSounds) and whose turn it is
+// ({type: 'libaw-turn', side: 'player' | 'enemy', co}). Practice only; nothing when not framed.
+let sfxFrom = null, lastSide = null;
+function hostSound(after) {
+  if (window.parent === window || !PRACTICE || PLAN) return;
+  const post = (msg) => window.parent.postMessage(msg, location.origin);
+  const f = sfxFrom; sfxFrom = null;
+  if (f?.action) {
+    const a = f.action, b = f.before, out = [];
+    if (a.type === 'build') out.push({ step: { type: 'build' } });
+    if (a.type === 'move') {
+      const u = b.units[a.unit_id];
+      if (a.path?.length > 1) out.push({ step: { type: 'move', path: a.path }, kind: u?.kind, seconds: (a.path.length - 1) * TILE_S });
+      const t = a.then?.type;
+      if (t === 'attack') {
+        const tgt = Object.values(b.units).find((v) => v.x === a.then.target[0] && v.y === a.then.target[1] && v.carried_by == null);
+        const gone = (id) => id != null && !after.units[id];
+        out.push({ step: { type: 'fire', attacker: { display_hp: gone(a.unit_id) ? 0 : 1 }, defender: { display_hp: gone(tgt?.id) ? 0 : 1 } }, seconds: 1.1 });
+      } else if (t === 'capture') {
+        const end = a.path[a.path.length - 1], bl = after.buildings?.find?.(([x, y]) => x === end[0] && y === end[1]);
+        out.push({ step: { type: 'capture', done: bl ? bl[2]?.owner === u?.owner : false } });
+      } else if (t === 'launch') out.push({ step: { type: 'fire', attacker: { display_hp: 1 }, defender: { display_hp: 0 } }, seconds: 1 });
+      else if (t === 'join') out.push({ step: { type: 'join' } });
+    }
+    if (out.length) post({ type: 'libaw-sfx', steps: out });
+  }
+  const side = after.current === ui.me ? 'player' : 'enemy';
+  if (side !== lastSide) { lastSide = side; post({ type: 'libaw-turn', side, co: side === 'player' ? 'Andy' : 'Sturm' }); }
+}
 const TILE_S = 0.14;   // seconds a tile (story.js DUR.tile)
 async function walk(before, action) {
   const u = before.units[action.unit_id];
@@ -862,6 +945,11 @@ async function setupPractice() {
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
   // The Field Orders: open on the first visit; then as last left (phones: folded unless last left open).
+  const reelCard = $('p-reel');
+  if (reelCard && !PLAN) {
+    reelCard.open = safeGet('libaw-practice-reel') !== 'folded';
+    reelCard.addEventListener('toggle', () => safeSet('libaw-practice-reel', reelCard.open ? 'open' : 'folded'));
+  }
   const memo = $('p-practice');
   if (memo?.tagName === 'DETAILS' && !PLAN) {
     const kept = safeGet('libaw-practice-orders'), seen = safeGet('libaw-practice-seen');
