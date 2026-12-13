@@ -194,7 +194,10 @@ pub fn at_unit_limit(s: &State, pid: PlayerId) -> bool {
 pub fn services(terrain: u16, kind: U) -> bool {
     let mt = kind.info().move_type;
     match tables().tile(terrain).building {
-        Some(B::City | B::HQ) => matches!(mt, M::F | M::B | M::T | M::W),
+        // A Piperunner can only stand on a city if the map put it there; the city still repairs
+        // and resupplies it (games 1584226, 1754025, 1746365, 1769307: +2 HP, ammo back to 9).
+        Some(B::City) => matches!(mt, M::F | M::B | M::T | M::W | M::P),
+        Some(B::HQ) => matches!(mt, M::F | M::B | M::T | M::W),
         Some(B::Base) => matches!(mt, M::F | M::B | M::T | M::W | M::P),
         Some(B::Airport) => mt == M::A,
         Some(B::Megabase) => matches!(mt, M::F | M::B | M::T | M::W | M::P) || matches!(kind, U::BCopter | U::TCopter),
