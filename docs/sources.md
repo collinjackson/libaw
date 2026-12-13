@@ -172,3 +172,11 @@ license).
   - Used for: one renderer in `web/bench/renderers.mjs`, the "WebGL through a library" case.
     Installed into `web/bench/node_modules` for the bench only (not committed, not loaded by
     libaw's pages, no CDN).
+- **Advance Wars mission guides**: [Wars World News](https://warsworldnews.com/) campaign walkthroughs
+  (AW2 and Dual Strike missions), the [Let's Play Archive](https://lparchive.org/Advance-Wars-2/)
+  Advance Wars 2 thread, and [StrategyWiki](https://strategywiki.org/) (search snippets only),
+  read 2026-12-13.
+  - Terms: Wars World News and the Let's Play Archive publish no license, so all rights reserved;
+    StrategyWiki is CC BY-SA 3.0.
+  - Used for: background on how the original games' Black Hole structures and pipe seams play,
+    ideas only (no text or art copied).
