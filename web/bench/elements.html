@@ -226,6 +226,74 @@ window.__el = {
     }
     return out;
   },
+  // A burst: the board at i jumps to j at once, only the changed elements touched.
+  async burst(i, j) {
+    const st = G.stateAt(G.at(j));
+    const t0 = performance.now();
+    const touched = update(st);
+    void document.body.offsetHeight;
+    const t1 = performance.now();
+    await frame();
+    return { ms: performance.now() - t0, sync: t1 - t0, touched };
+  },
+  /** Index of the first place of the turn after place i's turn ends (a whole turn caught up). */
+  turnAfter(i) { const p = G.at(i); return G.index(G.nextTurn(p)); },
+  /** A catch-up animation: n units slide from where they were to where they are over dur ms.
+   *  n 'real': the units that moved between places i and j (the board built at i, ending at j).
+   *  A number: that many sprites added at random tiles of the board at j, each sliding to another
+   *  (several tiles away), so any count can be tried. mode: 'raf' (each frame, JS writes every
+   *  moving sprite's position: style transform / left-top for spans, the transform attribute for
+   *  SVG), 'css' (a CSS transition on transform; SVG <image> takes CSS transform too) or 'waapi'
+   *  (element.animate on transform). Returns the frames seen while it ran. */
+  async animate({ i, j, n, mode, dur = 500 }) {
+    const lt = q.get('r') === 'spans-lt', isSvg = (q.get('r') ?? 'svg').startsWith('svg');
+    let movers = [];   // [el, [x0, y0], [x1, y1]] in tiles
+    if (n === 'real') {
+      build(G.stateAt(G.at(i)));
+      const next = look(G.stateAt(G.at(j)));
+      for (const [id, u] of Object.entries(next.units)) { const was = cur.units[id], e = unitEls.get(id); if (was && e && (was.x !== u.x || was.y !== u.y)) movers.push([e, [was.x, was.y], [u.x, u.y]]); }
+    } else {
+      build(G.stateAt(G.at(j)));
+      let seed = 12345; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+      const names = Object.values(cur.units).map((u) => u.name);
+      for (let k = 0; k < n; k++) {
+        const x0 = Math.floor(rnd() * W), y0 = Math.floor(rnd() * H);
+        const x1 = Math.min(W - 1, Math.max(0, x0 + Math.round((rnd() - 0.5) * 12))), y1 = Math.min(H - 1, Math.max(0, y0 + Math.round((rnd() - 0.5) * 12)));
+        const e = R.unit(names[k % names.length], size); R.move(e, x0, y0, size); movers.push([e, [x0, y0], [x1, y1]]);
+      }
+    }
+    await frame();
+    const px = ([x, y]) => unitXY(x, y, size);
+    const cssT = ([x, y]) => `translate(${x}px, ${y}px)`;
+    if (mode !== 'raf') for (const [e, a] of movers) { e.style.transform = cssT(px(a)); if (lt) { e.style.left = '0px'; e.style.top = '0px'; } }
+    void document.body.offsetHeight;
+    await frame();
+    const frames = [];
+    const t0 = performance.now();
+    let done = false;
+    const tick = (t) => { frames.push(t); if (!done) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    if (mode === 'raf') {
+      await new Promise((ok) => {
+        const step = (t) => {
+          const f = Math.min(1, (t - t0) / dur);
+          for (const [e, a, b] of movers) R.move(e, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, size);
+          if (f < 1) requestAnimationFrame(step); else ok();
+        };
+        requestAnimationFrame(step);
+      });
+    } else if (mode === 'css') {
+      for (const [e, , b] of movers) { e.style.transition = `transform ${dur}ms linear`; e.style.transform = cssT(px(b)); }
+      await new Promise((ok) => setTimeout(ok, dur + 50));
+    } else {
+      const anims = movers.map(([e, a, b]) => e.animate([{ transform: cssT(px(a)) }, { transform: cssT(px(b)) }], { duration: dur, easing: 'linear', fill: 'forwards' }));
+      await Promise.all(anims.map((x) => x.finished));
+    }
+    done = true;
+    await frame();
+    const fr = frames.filter((t) => t >= t0 && t <= t0 + dur + 34), gaps = fr.slice(1).map((t, k) => t - fr[k]);
+    return { movers: movers.length, isSvg, frames: fr.length, dropped: gaps.reduce((m, g) => m + Math.max(0, Math.round(g / (1000 / 60)) - 1), 0), max_gap: Math.max(0, ...gaps), ms: performance.now() - t0 };
+  },
   nodes() { const b = document.getElementById('board'); return { nodes: document.getElementsByTagName('*').length, board_nodes: b.getElementsByTagName('*').length, units: unitEls.size }; },
 };
 window.__elReady = true;

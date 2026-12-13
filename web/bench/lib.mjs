@@ -4,7 +4,7 @@ import { createServer } from 'http';
 import { readFileSync, statSync, existsSync } from 'fs';
 import { extname, join, resolve, basename } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { deflateSync } from 'zlib';
+import { deflateSync, gzipSync } from 'zlib';
 
 export const ROOT = resolve(fileURLToPath(import.meta.url), '../../..');
 
@@ -19,14 +19,22 @@ export function parseArgs(argv = process.argv.slice(2)) {
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.gif': 'image/gif' };
-/** Serves the repo at / and the files of `games` at /bench-games/NAME. */
-export function serve(games) {
+/** Serves the repo at / and the files of `games` at /bench-games/NAME. gzip: text files gzipped
+ *  for a client that accepts it, as a real host serves them (for network-throttled loads). */
+const gzipped = new Map();
+export function serve(games, { gzip = false } = {}) {
   const srv = createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = p.startsWith('/bench-games/') ? join(games, basename(p)) : join(ROOT, p);
     if (!file.startsWith(ROOT) && !file.startsWith(games)) { res.writeHead(403); return res.end(); }
     if (!existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    const type = TYPES[extname(file)] ?? 'application/octet-stream';
+    if (gzip && /gzip/.test(req.headers['accept-encoding'] ?? '') && /json|javascript|svg|css|html|wasm/.test(type)) {
+      if (!gzipped.has(file)) gzipped.set(file, gzipSync(readFileSync(file)));
+      res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip', 'cache-control': 'no-store' });
+      return res.end(gzipped.get(file));
+    }
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
     res.end(readFileSync(file));
   });
   return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok(srv)));
@@ -77,13 +85,90 @@ export function standIn(url) {
   return buf;
 }
 
+/** A GIF89a (global palette of up to 256 [r, g, b], index 0 transparent) from frames of palette
+ *  indices, each {px: Uint8Array(w*h), delay: hundredths of a second}; disposal per frame. */
+export function gif(w, h, palette, frames, disposal = 2) {
+  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, palette.length)))), size = 1 << bits;
+  const out = [...Buffer.from('GIF89a'), w & 255, w >> 8, h & 255, h >> 8, 0x80 | 0x70 | (bits - 1), 0, 0];
+  for (let i = 0; i < size; i++) out.push(...(palette[i] ?? [0, 0, 0]));
+  out.push(0x21, 0xff, 11, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0);   // loop forever
+  const minCode = Math.max(2, bits);
+  for (const f of frames) {
+    out.push(0x21, 0xf9, 4, (disposal << 2) | 1, f.delay & 255, f.delay >> 8, 0, 0);
+    out.push(0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, minCode);
+    const data = lzw(f.px, minCode);
+    for (let i = 0; i < data.length; i += 255) { const c = data.slice(i, i + 255); out.push(c.length, ...c); }
+    out.push(0);
+  }
+  out.push(0x3b);
+  return Buffer.from(out);
+}
+function lzw(px, minCode) {
+  const clear = 1 << minCode, eoi = clear + 1, out = [];
+  let size = minCode + 1, next = eoi + 1, dict = new Map(), cur = 0, nbits = 0;
+  const emit = (c) => { cur |= c << nbits; nbits += size; while (nbits >= 8) { out.push(cur & 255); cur >>>= 8; nbits -= 8; } };
+  emit(clear);
+  let prefix = px[0];
+  for (let i = 1; i < px.length; i++) {
+    const k = px[i], key = prefix * 256 + k;
+    const hit = dict.get(key);
+    if (hit !== undefined) { prefix = hit; continue; }
+    emit(prefix);
+    if (next === 4096) { emit(clear); dict = new Map(); size = minCode + 1; next = eoi + 1; }
+    else { if (next >= 1 << size) size++; dict.set(key, next++); }
+    prefix = k;
+  }
+  emit(prefix); emit(eoi);
+  if (nbits) out.push(cur & 255);
+  return out;
+}
+
+/** An animated stand-in, with AWBW's frame counts and timings (read once off three of its GIFs'
+ *  headers, 2026-12-12; nothing of AWBW's kept): units 16x16, 4 frames of 160/160/320/160 ms,
+ *  disposed to background; owned buildings their declared height, 3 frames of 300/1200/100 ms.
+ *  Other terrain stays the still PNG (null here). The stripes shift each frame, so every frame
+ *  differs and the browser has to repaint. */
+const UNIT_RE = /infantry|mech|tank|recon|apc|artillery|rocket|missile|anti|piperunner|fighter|bomber|stealth|bomb|copter|battleship|cruiser|sub|lander|boat|carrier/i;
+const COUNTRY_RE = /^(orangestar|bluemoon|greenearth|yellowcomet|blackhole|redfire|greysky|browndesert|amberblossom|jadesun|cobaltice|pinkcosmos|tealgalaxy|purplelightning|acidrain|whitenova|azureasteroid|noireclipse|silverclaw|umberwilds)/;
+const BUILDING_H = [[/hq$/, 31], [/(base|comtower)$/, 25], [/^missilesilo$|lab$/, 24], [/airport$/, 18], [/(city|port)$/, 22]];
+const gifCache = new Map();
+export function animatedStandIn(url) {
+  const name = basename(new URL(url).pathname).replace(/\.\w+$/, '');
+  if (gifCache.has(name)) return gifCache.get(name);
+  const unit = UNIT_RE.test(name) && !COUNTRY_RE.test(name), owned = COUNTRY_RE.test(name);
+  let buf = null;
+  if (unit || owned) {
+    let hsh = 2166136261; for (const ch of name) hsh = Math.imul(hsh ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const r = hsh & 255, g = (hsh >> 8) & 255, b = (hsh >> 16) & 255, stripe = 2 + ((hsh >> 24) & 3);
+    const w = 16, h = unit ? 16 : (BUILDING_H.find(([re]) => re.test(name))?.[1] ?? 16);
+    const pal = [[0, 0, 0], [70, 64, 58], [r, g, b], [255 - r, 255 - g, 255 - b]];
+    const delays = unit ? [16, 16, 32, 16] : [30, 120, 10];
+    const frames = delays.map((delay, f) => {
+      const px = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let v;
+        if (unit && (x < 3 || x > 12 || y < 3 + (f % 2))) v = 0;   // units bob a pixel, as AWBW's march
+        else if (x === 0 || y === 0 || x === w - 1 || y === h - 1) v = 1;
+        else v = (x + y + f) % stripe === 0 ? 3 : 2;
+        px[y * w + x] = v;
+      }
+      return { px, delay };
+    });
+    buf = gif(w, h, pal, frames, unit ? 2 : 1);
+  }
+  gifCache.set(name, buf);
+  return buf;
+}
+
 /** A browser context whose requests to AWBW's site get the stand-in sprites. */
-/** artLatency: ms each stand-in sprite takes to arrive (a real network's), default none. */
-export async function context(browser, { artLatency = 0, ...opts } = {}) {
+/** artLatency: ms each stand-in sprite takes to arrive (a real network's), default none.
+ *  animated: units and owned buildings as animated GIF stand-ins (animatedStandIn). */
+export async function context(browser, { artLatency = 0, animated = false, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce', ...opts });
   await ctx.route(/^https:\/\/awbw\.amarriner\.com\//, async (route) => {
     if (artLatency) await new Promise((ok) => setTimeout(ok, artLatency));
-    route.fulfill({ status: 200, contentType: 'image/png', body: standIn(route.request().url()) });
+    const a = animated ? animatedStandIn(route.request().url()) : null;
+    route.fulfill({ status: 200, contentType: a ? 'image/gif' : 'image/png', body: a ?? standIn(route.request().url()) });
   });
   return ctx;
 }

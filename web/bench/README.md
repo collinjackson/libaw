@@ -25,6 +25,17 @@ same pixels as the SVG one. CI runs both on every push to main that touches `web
   `<image>` / `<use>`. Nodes, build, per-step update, zoom (CSS transform or resizing every span;
   the SVG viewBox), rebuild, heap; `--check` diffs their pixels and looks for seams at device scale
   1.25; `--chrome-gpu` runs the installed Google Chrome, headless, with GPU flags.
+- `burst.mjs`: the same renderers when many sprites change at once (a jump across the game, a
+  day's catch-up) and when hundreds to thousands slide at once (per-frame JS, CSS transitions,
+  `element.animate`); `--cpu 4` slows the CPU as a phone's.
+- `anim.mjs`: animated GIF stand-ins (AWBW's frame counts and timings, `lib.mjs`
+  `animatedStandIn`) against still ones, for the viewer (SVG, canvas) and the minimal renderers:
+  per-step cost and what an idle board costs (main thread, frames, raster and decode work).
+- `phone.mjs`: the viewer on an emulated phone (390x844 at 3x, touch, CPU 4x slower, Fast 3G
+  for the first load, files gzipped): load marks, step cost, pinch and long-press responsiveness.
+- `themes.mjs`: the board in light and dark, standalone and embedded (Battle Lab's `bg=`):
+  screenshots, the map's pixels unchanged by the theme, and WCAG contrast of what's drawn over
+  and around the board.
 - `goldens.mjs`: screenshots of fixed moments in both modes, diffed pixel by pixel; the SVG ones
   also against `goldens/` (libaw's art only; `--update` writes them; make them in CI, where fonts
   match: the workflow's `update_goldens` input uploads them).
