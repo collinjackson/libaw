@@ -35,8 +35,25 @@ assert.deepEqual(menu.units.map((u) => u.unit), ['Infantry', 'Mech'], 'only what
 assert.equal(menu.locked, undefined, 'locked units are never listed');
 // The orders list the first objectives with their rewards; the door is the final one, sealed.
 const html = ordersHTML(info);
-assert.match(html, /Launch a silo &mdash; <b>\+2,000 G<\/b>/);
-assert.match(html, /sealed until Sturm arrives/);
+assert.match(html, /Launch a silo <span class="rw">\+2,000 G<\/span>/);
+assert.match(html, /sealed until Sturm comes/);
+assert.match(html, /Operation Hard Rain &middot; Day 1/);
+assert.match(html, /<details class="brief" open>/, 'the briefing is open on day 1');
+assert.match(ordersHTML(info, { day: 2 }), /<details class="brief">/, 'and folded after');
+assert.match(ordersHTML(info, { day: 2, brief: true }), /<details class="brief" open>/, 'unless the player opened it');
+{
+  // Done objectives: shown checked with the reward on the day they're done, then counted in
+  // "N completed"; news shows on its day only; at most MAX_SHOWN lines open.
+  const o = (id, extra = {}) => ({ id, text: `Goal ${id}`, reward: 1000 * id, shown: true, done: false, ...extra });
+  const fake = { ...info, objectives: [o(1, { done: true }), o(2), o(3), o(4), o(5), o(6)] };
+  const today = ordersHTML(fake, { day: 4, wired: { 1: true }, doneDay: { 1: 4 }, news: [{ text: 'Fresh news', day: 4, key: 'x' }, { text: 'Old news', day: 3, key: 'y' }] });
+  assert.match(today, /\u2611<\/span> Goal 1 <b>\+1,000 G \u2713<\/b>/);
+  assert.match(today, /Fresh news/); assert.doesNotMatch(today, /Old news/);
+  assert.match(today, /<summary>2 more<\/summary>/, 'three open objectives shown, two behind "more"');
+  const later = ordersHTML(fake, { day: 5, wired: { 1: true }, doneDay: { 1: 4 } });
+  assert.doesNotMatch(later, /Goal 1 <b>/); assert.match(later, /<summary>1 completed<\/summary>/);
+  assert.doesNotMatch(later, /Fresh news/);
+}
 // A launch pays.
 const launch = last('turn').legal.find((a) => a.then?.type === 'launch' && a.then.target.join(',') === '5,6');
 await c.request({ type: 'act', game: 'plan', action: launch });
@@ -75,7 +92,7 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   assert.equal(evs.length, 1, 'the event happens once');
   assert.deepEqual(evs[0].campaign.events, [info.events[0].id]);
   info = (await c.request({ type: 'campaign', game: 'plan' })).info;
-  const html = ordersHTML(info, { news: [{ text: info.events[0].news, day: 4, key: 'e1' }] });
+  const html = ordersHTML(info, { news: [{ text: info.events[0].news, day: 4, key: 'e1' }], day: 4 });
   assert.ok(html.includes(info.events[0].news.slice(0, 20)));
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');

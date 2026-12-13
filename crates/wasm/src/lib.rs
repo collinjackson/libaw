@@ -295,17 +295,23 @@ pub fn view(state: &str, pid: u32, fog: bool) -> String {
 
 /// The practice sandbox (`libaw::practice`): day 1 of an original small map, the first player
 /// with factories, funds and units, the second player's units standing in reach as targets.
-/// `opts`: {"co": name, "target_co": name}, or {"campaign": true} (`practice::campaign_start`: the
-/// escalating game; `practice_campaign` describes it as it goes).
+/// `opts`: {"co": name, "target_co": name}, {"campaign": true} (`practice::campaign_start`: the
+/// escalating game; `practice_campaign` describes it as it goes), or {"mission": id} (a built-in
+/// mission, `libaw::mission`).
 #[wasm_bindgen]
 pub fn practice_start(opts: &str) -> String {
     let o: Value = serde_json::from_str(opts).unwrap_or(json!({}));
-    let s = if o["campaign"].as_bool() == Some(true) { libaw::practice::campaign_start() }
+    let s = if let Some(id) = o["mission"].as_str() {
+        match libaw::practice::mission_start(id) { Some(s) => s, None => return err(format!("no mission {id:?}")) }
+    } else if o["campaign"].as_bool() == Some(true) { libaw::practice::campaign_start() }
         else { libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO")) };
-    let (x, y, w, h) = libaw::practice::MEGABASE;
-    let o = libaw::practice::origin(&s);
+    let (x, y, w, h) = match libaw::practice::mission_of(&s) {
+        Some(m) => match &m.megabase { Some(b) => b.at, None => (0, 0, 0, 0) },
+        None => libaw::practice::MEGABASE,
+    };
+    let structures = if w == 0 { json!([]) } else { json!([{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "doors": libaw::practice::doors(&s)}]) };
     done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS,
-        "structures": [{"kind": "megabase", "x": x + o.0, "y": y + o.1, "w": w, "h": h, "doors": libaw::practice::doors(&s)}]}))
+        "structures": structures}))
 }
 
 /// At the start of each turn of a practice game (`practice::turn_start`): the megabase's free
@@ -343,18 +349,23 @@ pub fn practice_after(before: &str, action: &str, after: &str) -> String {
 pub fn practice_campaign(state: &str) -> String {
     use libaw::practice as p;
     let s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
-    let Some(c) = &s.campaign else { return "null".into() };
-    let ph = p::PHASES[c.phase as usize];
-    json!({"phase": c.phase, "acts": ph.acts, "news": ph.news, "line": ph.line, "kills": c.kills, "launches": c.launches,
-        "doors_open": c.phase >= p::DOORS_OPEN, "doors": p::doors(&s),
+    let (Some(c), Some(m)) = (&s.campaign, p::mission_of(&s)) else { return "null".into() };
+    let ph = &m.phases[c.phase as usize];
+    let trig = |i: usize| m.phase_trigger(i as u8);
+    json!({"mission": m.id, "title": m.title, "phase": c.phase, "acts": ph.acts,
+        "news": trig(c.phase as usize).map_or("", |t| t.news()), "line": trig(c.phase as usize).map_or("", |t| t.line()),
+        "kills": c.kills, "launches": c.launches,
+        "doors_open": ph.doors_open, "doors": p::doors(&s),
         // The part of the map in play ({x, y, w, h}; null: all), for the page's camera.
         "region": c.region.map(|(x, y, w, h)| json!({"x": x, "y": y, "w": w, "h": h})),
-        "reveal_phase": p::PHASES.iter().position(|x| x.reveal),
-        "phases": p::PHASES.iter().map(|x| json!({"news": x.news, "line": x.line})).collect::<Vec<_>>(),
-        "events": p::EVENTS.iter().map(|e| json!({"id": e.id, "news": e.news, "line": e.line})).collect::<Vec<_>>(),
+        "reveal_phase": (0..m.phases.len()).position(|i| trig(i).is_some_and(|t| t.reveals())),
+        "phases": (0..m.phases.len()).map(|i| json!({"news": trig(i).map_or("", |t| t.news()), "line": trig(i).map_or("", |t| t.line())})).collect::<Vec<_>>(),
+        // Other triggers with words for the page: their news and the CO's line, by id.
+        "events": m.triggers.iter().filter(|t| !t.changes_phase() && (!t.news().is_empty() || !t.line().is_empty()))
+            .map(|t| json!({"id": t.id, "news": t.news(), "line": t.line()})).collect::<Vec<_>>(),
         // equipment: completing it unlocks something not yet buildable (the page says only that).
-        "objectives": p::OBJECTIVES.iter().map(|o| json!({"id": o.id, "text": o.text, "reward": o.reward,
-            "shown": p::shown(c, o), "done": c.done.contains(&o.id), "phase": o.shown,
+        "objectives": m.objectives.iter().map(|o| json!({"id": o.id, "text": o.text, "reward": o.reward,
+            "shown": p::shown(&s, o), "done": c.done.contains(&o.id), "phase": o.show.phase(),
             "equipment": !c.done.contains(&o.id) && o.unlocks.iter().any(|&k| !s.quota_allows(p::PLAYER, k))})).collect::<Vec<_>>(),
         "locked": p::campaign_locked(&s).into_iter().map(|(k, why)| json!({"kind": k, "hint": why})).collect::<Vec<_>>()}).to_string()
 }

@@ -47,12 +47,20 @@
     details.orders > summary .close { border: 0; background: none; font: 400 26px/1 system-ui, sans-serif; color: #6b5a3c; cursor: pointer; padding: 0 4px; margin: -4px -4px -4px 8px; border-radius: 6px; }
     details.orders > summary .close:hover, details.orders > summary .close:focus-visible { background: rgba(0,0,0,.08); color: #2b2418; }
     details.orders > summary { cursor: default; }
-    .orders .memo .objectives { list-style: none; padding-left: 4px; margin: 0 0 10px; }
-    .orders .memo .objectives li { margin-bottom: 4px; }
-    .orders .memo .objectives li.done { color: #5b6b3a; }
+    .orders .memo .objectives { list-style: none; padding-left: 4px; margin: 0 0 8px; }
+    .orders .memo .objectives li { margin-bottom: 3px; }
+    /* AA on the paper, light and dark: open objectives in the ink, done ones muted (still 4.5:1). */
+    .orders .memo .objectives li.done { color: #5c4f38; }
     .orders .memo .objectives .box { font-size: 1.15em; }
     .orders .memo .objectives .final { font-style: italic; }
-    .orders .memo .wired { color: #2f6b2a; font-weight: 700; }
+    .orders .memo .rw, .orders .memo .eq { font-weight: 700; white-space: nowrap; }
+    .orders .memo details > summary { cursor: pointer; color: #5c4f38; font-weight: 700; list-style: none; }
+    .orders .memo details > summary::-webkit-details-marker { display: none; }
+    .orders .memo details > summary::after { content: " \25B8"; }
+    .orders .memo details[open] > summary::after { content: " \25BE"; }
+    .orders .memo details.past, .orders .memo details.brief { margin: 0 0 6px; }
+    .orders .memo details.brief > p, .orders .memo details.brief > ol { margin-top: 6px; }
+    .orders .memo li.more { list-style: none; }
     .orders .memo p.new { border-left: 3px solid #a3221a; padding-left: 10px; }
     .orders .memo .newstamp { display: inline-block; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #a3221a; border: 2px solid #a3221a; padding: 1px 6px; transform: rotate(-2deg); margin-right: 6px; font-size: .82em; }
     .orders .memo p.new.fresh { background: rgba(163,34,26,.07); }
@@ -113,10 +121,16 @@
     [data-theme="dark"] details.orders { background-color: #3a3326; color: #eadfc4; border-color: #5c4e33; }
     [data-theme="dark"] .orders .stamp { color: #ff8a7a; border-color: #ff8a7a; }
     [data-theme="dark"] .orders .fold, [data-theme="dark"] .orders .memo .hd { color: #c9b48a; border-color: #8a7550; }
+    [data-theme="dark"] .orders .memo .objectives li.done, [data-theme="dark"] .orders .memo details > summary { color: #cdbd98; }
+    [data-theme="dark"] .orders .memo p.new { border-color: #ff8a7a; }
+    [data-theme="dark"] .orders .memo .newstamp { color: #ff8a7a; border-color: #ff8a7a; }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) details.orders { background-color: #3a3326; color: #eadfc4; border-color: #5c4e33; }
       :root:not([data-theme="light"]) .orders .stamp { color: #ff8a7a; border-color: #ff8a7a; }
       :root:not([data-theme="light"]) .orders .fold { color: #c9b48a; }
+      :root:not([data-theme="light"]) .orders .memo .objectives li.done, :root:not([data-theme="light"]) .orders .memo details > summary { color: #cdbd98; }
+      :root:not([data-theme="light"]) .orders .memo p.new { border-color: #ff8a7a; }
+      :root:not([data-theme="light"]) .orders .memo .newstamp { color: #ff8a7a; border-color: #ff8a7a; }
     }
     .army { margin: 0 0 8px; font-size: 13.5px; }
     .army .sw { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -1px; }

@@ -1,0 +1,86 @@
+{
+  "format": "libaw-mission",
+  "version": 1,
+  "id": "hard-rain",
+  "title": "Operation Hard Rain",
+  "map": [
+    "~~~~~~~~~~~~~",
+    "~~..MMM...~~~",
+    "~~ffMMMff.~~~",
+    "~~ffMMMff.~s~",
+    "~~ffKKKffb~qa",
+    "~~fffffffm~fn",
+    "~~rrf.frrf~~~",
+    "~~rm...mrr~~~",
+    "~~........~~~",
+    "~~........~~~",
+    "~~SrrrrrS.~~~",
+    "~~rrBHBrrr~~~",
+    "~s.r.n..r.s~~",
+    "~sarrrrrr.s~~",
+    "~~s..n.q.s~~~",
+    "~~~~~~~~~~~~~"
+  ],
+  "origin": [2, 1],
+  "region": [2, 1, 8, 11],
+  "megabase": { "at": [4, 1, 3, 4], "doors": [[4, 4], [5, 4], [6, 4]] },
+  "players": [{ "co": "No CO", "funds": 8000 }, { "co": "No CO", "funds": 0 }],
+  "units": [
+    { "owner": 1, "kind": "Infantry", "at": [4, 10] },
+    { "owner": 1, "kind": "Infantry", "at": [6, 10] },
+    { "owner": 2, "kind": "Infantry", "at": [3, 6] },
+    { "owner": 2, "kind": "Mech", "at": [5, 6] },
+    { "owner": 2, "kind": "Infantry", "at": [7, 6] }
+  ],
+  "builds": ["Infantry", "Mech"],
+  "phases": [
+    { "acts": false, "builds": [], "income": 0, "co": "No CO" },
+    { "acts": true, "builds": [], "income": 0, "co": "No CO" },
+    { "acts": true, "builds": ["Infantry"], "income": 2000, "co": "No CO" },
+    { "acts": true, "builds": ["Infantry"], "income": 2000, "co": "No CO" },
+    { "acts": true, "builds": ["Infantry", "Tank", "B-Copter"], "income": 3000, "co": "No CO" },
+    { "acts": true, "builds": null, "income": null, "co": "Sturm", "doors_open": true }
+  ],
+  "objectives": [
+    { "id": 1, "text": "Launch a silo", "reward": 2000, "goal": { "launches": 1 } },
+    { "id": 2, "text": "Destroy 3 Black Hole units", "reward": 4000, "goal": { "kills": 3 }, "unlocks": ["Tank", "Artillery", "Recon"] },
+    { "id": 3, "text": "Survive to day 4", "reward": 3000, "show": { "phase": 1 }, "goal": { "day": 4 }, "unlocks": ["Tank", "Artillery", "Recon"] },
+    { "id": 4, "text": "Destroy 8 Black Hole units", "reward": 5000, "show": { "phase": 2 }, "goal": { "kills": 8 }, "unlocks": ["Anti-Air", "B-Copter", "APC"] },
+    { "id": 5, "text": "Survive to day 9", "reward": 6000, "show": { "phase": 2 }, "goal": { "day": 9 }, "unlocks": ["Md.Tank", "Rocket"] },
+    { "id": 7, "text": "Capture the harbor's port", "reward": 4000, "show": { "phase": 3 }, "goal": { "captured": [7, 14] }, "unlocks": ["Lander", "Cruiser", "Sub"] },
+    { "id": 8, "text": "Capture the airfield", "reward": 4000, "show": { "phase": 3 }, "goal": { "captured": [2, 13] }, "unlocks": ["T-Copter", "B-Copter", "Fighter"] },
+    { "id": 9, "text": "Repel the landing", "reward": 3000, "show": { "all": [{ "phase": 3 }, { "fired": "landing" }] }, "goal": { "wiped": "landing" } },
+    { "id": 6, "text": "Capture a megabase door", "reward": 0, "show": { "phase": 5 }, "goal": null }
+  ],
+  "triggers": [
+    { "id": "advance", "when": { "all": [{ "phase_is": 0 }, { "day": 3 }] }, "effects": [
+      { "phase": 1 },
+      { "news": "Black Hole is on the move: its units now attack, and a unit you attack shoots back if it survives. Woods and mountains cut the damage a unit takes." },
+      { "line": "Enough waiting. Black Hole advances!" } ] },
+    { "id": "infantry", "when": { "all": [{ "phase_is": 1 }, { "any": [{ "day": 5 }, { "kills": 3 }] }] }, "effects": [
+      { "phase": 2 },
+      { "news": "The megabase has started building Infantry (2,000 G a day), and three have come out at its doors. A unit standing on a door stops that door building." },
+      { "line": "The megabase wakes. Infantry, roll out!" },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }] } } ] },
+    { "id": "reveal", "when": { "all": [{ "phase_is": 2 }, { "any": [{ "day": 6 }, { "kills": 6 }] }] }, "effects": [
+      { "phase": 3 },
+      { "news": "The fog lifts: our scouts report a harbor and an airfield to the south. We're on an island! Take the port and the airport for ships and planes. Black Hole holds a port across the water to the east." },
+      { "line": "So you found the sea. My navy has been waiting." },
+      { "reveal": { "region": null, "grants": [{ "at": [11, 4], "terrain": 94, "owner": 2 }, { "at": [12, 4], "terrain": 93, "owner": 2 }, { "at": [12, 5], "terrain": 91, "owner": 2 }] } },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4] }] } } ] },
+    { "id": "armor", "when": { "all": [{ "phase_is": 3 }, { "any": [{ "day": 7 }, { "kills": 10 }] }] }, "effects": [
+      { "phase": 4 },
+      { "news": "Black Hole's megabase now builds Tanks and B-Copters (3,000 G a day), and a Tank has rolled out." },
+      { "line": "Armor! Copters! Now it gets interesting." },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }] } } ] },
+    { "id": "sturm", "when": { "all": [{ "phase_is": 4 }, { "day": 10 }] }, "effects": [
+      { "phase": 5 },
+      { "news": "Sturm has taken command himself: full production at 4,000 G a day, and his troops take our fire well and cross any ground like road." },
+      { "line": "Enough games. I'll handle you personally." },
+      { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }] } } ] },
+    { "id": "landing", "when": { "all": [{ "phase": 3 }, { "captured": [7, 14] }] }, "effects": [
+      { "news": "A Black Hole landing party has beached on our south shore: a Lander with troops aboard, and more already ashore. Throw them back into the sea." },
+      { "line": "Did you think the sea only works one way?" },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Lander", "at": [9, 14], "cargo": ["Infantry", "Mech"] }, { "kind": "Infantry", "at": [9, 13] }] } } ] }
+  ]
+}

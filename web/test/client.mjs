@@ -59,7 +59,7 @@ async function page(touch, url = base, plan = null) {
   };
   // After Fire: the target (touch: tap to see the forecast, tap again to fire).
   const fire = async (target) => { await tap(...target); if (touch) await tap(...target); await p.waitForTimeout(600); };
-  return { p, ctx, errors, tap, menu, info, log, yourTurn, move, fire };
+  return { p, ctx, errors, tap, menu, choose, info, log, yourTurn, move, fire };
 }
 
 for (const touch of [false, true]) {
@@ -72,6 +72,10 @@ for (const touch of [false, true]) {
   assert.match(await t.menu(), /^Infantry[^|]*\|Mech[^|]*$/, `${how}: build menu ${await t.menu()}`);
   await t.p.keyboard.press('Escape'); await t.p.waitForTimeout(300);
   if (await t.menu()) await t.tap(5, 11);
+  // The orders on day 1: the operation and day, the briefing open.
+  const memo = () => t.p.locator('#p-practice .memo');
+  assert.match(await memo().locator('.op').innerText(), /Day 1$/i);
+  assert.equal(await memo().locator('details.brief[open]').count(), 1, `${how}: briefing open on day 1`);
   // Day 1: two Infantry forward (Wait alone: no menu), then End turn: Black Hole's idle turn
   // passes by itself, twice, with no input on his turn.
   await t.move([4, 10], [4, 7], 'Wait');
@@ -90,6 +94,22 @@ for (const touch of [false, true]) {
   await t.move([4, 6], [4, 6], 'Fire');
   await t.fire([5, 6]);
   assert.match((await t.log()).split('\n')[0], /\(4, 6\) -> \(4, 6\), attack \(5, 6\)/, `${how}: attack in place`);
+  // Nothing left to do (the other unit waits, both bases build): the turn ends by itself, and a
+  // click doesn't stop it. Undo then brings day 3 back, and it stays.
+  await t.move([7, 7], [7, 7], 'Wait');
+  for (const b of [[4, 11], [6, 11]]) { await t.tap(...b); await t.choose('Infantry'); }
+  await t.p.waitForFunction(() => /^No moves left/.test(document.getElementById('banner')?.textContent ?? ''), null, { timeout: 5000 });
+  assert.equal(await t.p.locator('#banner').innerText(), 'No moves left, ending turn…');
+  await t.tap(9, 7);
+  assert.ok(await t.yourTurn(4), `${how}: the turn ended by itself despite the click (${await t.info()})`);
+  // Day 4: the briefing folded, today's done objective shown checked with its reward.
+  await t.p.waitForTimeout(600);
+  assert.match(await memo().locator('.op').innerText(), /Day 4$/i);
+  assert.equal(await memo().locator('details.brief[open]').count(), 0, `${how}: briefing folded after day 1`);
+  assert.ok((await memo().locator('.objectives > li:not(.more)').count()) <= 5, `${how}: a short list`);
+  await t.p.locator('#btn-undo').click();
+  await t.p.waitForTimeout(2500);
+  assert.match(await t.info(), /Day 3\b.*your turn/, `${how}: undo brings day 3 back and it stays`);
   assert.deepEqual(t.errors, []);
   await t.ctx.close();
 }
@@ -148,4 +168,4 @@ for (const touch of [false, true]) {
 }
 await browser.close();
 server.close();
-console.log('client ok: idle days pass by themselves; attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
+console.log('client ok: idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');

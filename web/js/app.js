@@ -795,6 +795,7 @@ function openMenu(x, y, items, head, kind = '') {
 function closeMenu() { $('menu').hidden = true; }
 
 async function act(action) {
+  autoHeld = false;
   ui.aim = null;
   clearForecast();
   ui.selected = null;
@@ -810,35 +811,24 @@ async function act(action) {
 }
 
 /** Practice (not plans): with nothing left to do (no unit can act, nothing to build), the turn ends
- *  by itself after a beat, saying so; any click or key first stops it (once for this position). */
+ *  by itself after a beat, saying so. Clicks don't stop it; Undo afterwards does (a position
+ *  reached by Undo, Redo or Reset waits for the player's next action). */
 const AUTO_END_MS = 1100;
-let autoTimer = 0, autoKey = '', autoStopped = '';
+let autoTimer = 0, autoHeld = false;
 function autoEnd() {
   clearTimeout(autoTimer);
-  if (!PRACTICE || PLAN || !isMyTurn() || ui.conn?.game?.busy) return;
+  if (!PRACTICE || PLAN || autoHeld || !isMyTurn() || ui.conn?.game?.busy) return;
   const left = ui.legal.filter((a) => a.type === 'move' || a.type === 'build');
   if (left.length) return;
-  const key = `${ui.state.day}:${ui.conn?.game?.seq ?? ''}:${Object.keys(ui.state.units).length}:${ui.state.players.map((p) => p.funds).join(',')}`;
-  if (autoStopped === key) return;
-  autoKey = key;
-  banner('No moves left, ending turn… (click to stay)', 0);
+  banner('No moves left, ending turn…', 0);
   autoTimer = setTimeout(() => {
     autoTimer = 0;
     $('banner').hidden = true;
     if (isMyTurn()) act({ type: 'end_turn' });
   }, AUTO_END_MS);
 }
-function stopAutoEnd() {
-  if (!autoTimer) return;
-  clearTimeout(autoTimer);
-  autoTimer = 0;
-  autoStopped = autoKey;
-  banner('Staying on this turn', 900);
-}
-addEventListener('pointerdown', stopAutoEnd, true);
 // The menu is fixed beside its tile: a scroll would leave it behind, so it closes.
 addEventListener('scroll', (e) => { if ($('menu').contains(e.target)) return; if (!$('menu').hidden && !matchMedia('(max-width: 640px)').matches) { closeMenu(); ui.aim = null; clearForecast(); render(); } }, true);
-addEventListener('keydown', stopAutoEnd, true);
 
 function banner(text, ms = 1600) {
   const b = $('banner');
@@ -941,6 +931,7 @@ async function plannerRequest(type) {
   // Undo plays the undone actions backwards, redo forwards (practice, animation on); a new one
   // finishes the one playing first.
   if (rewind.playing) rewind.playing.cut = true;
+  if (PRACTICE) { autoHeld = true; clearTimeout(autoTimer); autoTimer = 0; if (/^No moves left/.test($('banner').textContent)) $('banner').hidden = true; }
   if (PRACTICE && (type === 'undo' || type === 'redo')) {
     const from = type === 'undo' ? rewind.done : rewind.undone;
     rewind.next = { dir: type === 'undo' ? -1 : 1, acts: from.at(-1) ?? [], from: ui.state };
@@ -1061,7 +1052,10 @@ function setupPlanner() {
 // fold into the pouch at the first touch on the board. Sturm has a word after his turn.
 // Orange Star's id (ui.me follows the player to move, as in the planner).
 const practiceMe = () => ui.conn?.game?.practice?.player ?? ui.me;
-const camp = { info: null, news: [], fresh: new Set(), wired: {}, mine: null, phase: 0, line: null, newOrders: false };
+const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false };
+// The briefing stays as the player left it (open or folded) across the memo's redraws.
+// (A click on its summary: a redraw with it open fires 'toggle' too, so that isn't the player.)
+document.getElementById('p-practice')?.addEventListener('click', (e) => { const d = e.target.closest?.('summary')?.parentElement; if (d?.classList.contains('brief')) camp.brief = !d.open; });
 const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaign;
 async function campaignRefresh() {
   if (!campaignOn()) return;
@@ -1081,10 +1075,10 @@ async function campaignRefresh() {
   if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
   else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
   const memo = $('p-practice')?.querySelector('.memo');
-  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired });
+  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief });
 }
 function campaignReset() {
-  Object.assign(camp, { info: null, news: [], fresh: new Set(), wired: {}, mine: null, phase: 0, line: null, newOrders: false });
+  Object.assign(camp, { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false });
   hideTaunt();
   $('p-over')?.setAttribute('hidden', '');
 }
@@ -1094,6 +1088,7 @@ function campaignEvent(m) {
   if (!c) return;
   for (const [id, reward] of c.completed ?? []) {
     camp.wired[id] = true;
+    camp.doneDay[id] = m.day + (m.by !== practiceMe() && m.action?.type === 'end_turn' ? 1 : 0);
     const o = camp.info?.objectives?.find((x) => x.id === id);
     banner(`${o ? `☑ ${o.text}` : 'Objective complete'}${reward ? ` · HQ has wired ${reward.toLocaleString('en-US')} G` : ''}`, 2600);
     flashGold();
@@ -1121,6 +1116,7 @@ function campaignEvent(m) {
 // and the orders open if there are new ones.
 function campaignTurn(m) {
   if (m.player === practiceMe()) { camp.mine = m; return; }
+  campaignRefresh();   // a new day: today's orders and objectives
   const phaseThen = camp.phase;
   camp.phase = camp.news.at(-1)?.phase ?? camp.phase;
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,

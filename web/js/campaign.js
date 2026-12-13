@@ -24,32 +24,41 @@ export function unlockNews(kinds) {
 
 const G = (n) => `${Number(n).toLocaleString('en-US')} G`;
 
-/** The Field Orders (HTML) for the campaign as `info` (practice_campaign) has it. `news`: [{phase,
- *  day}] as they came; `fresh`: the phases whose orders are new this turn; `wired`: {id: true} for
- *  objectives paid this turn. */
-export function ordersHTML(info, { news = [], fresh = new Set(), wired = {} } = {}) {
-  const rows = info.objectives.filter((o) => o.shown && o.text !== 'Capture a megabase door').map((o) =>
-    `<li class="${o.done ? 'done' : ''}"><span class="box" aria-hidden="true">${o.done ? '\u2611' : '\u2610'}</span> ${esc(o.text)}${o.reward ? ` &mdash; <b>+${G(o.reward)}</b>` : ''}${o.equipment ? ' <b>+ new equipment</b>' : ''}${wired[o.id] ? ` <span class="wired">HQ has wired ${G(o.reward)}.</span>` : ''}</li>`).join('');
-  const door = info.objectives.find((o) => o.text === 'Capture a megabase door');
+/** The Field Orders (HTML) for the campaign as `info` (practice_campaign) has it, on `day`. Short
+ *  by design: the operation and day, new orders on the day they come, the open objectives (at most
+ *  MAX_SHOWN, the rest behind "more"), objectives done today (checked, with their reward; they go
+ *  the next day, counted in "N completed"), and the briefing (open on day 1, else folded).
+ *  `news`: [{phase, day} | {text, day, key}]; `fresh`: news keys new this turn (their stamp); `wired`:
+ *  {id: true} paid this session; `doneDay`: {id: day completed}; `brief`: the briefing is open (null: on day 1 only). */
+export const MAX_SHOWN = 4;
+export function ordersHTML(info, { news = [], fresh = new Set(), wired = {}, day = 1, doneDay = {}, brief = null } = {}) {
+  const shown = info.objectives.filter((o) => o.shown && o.text !== 'Capture a megabase door');
+  const reward = (o) => (o.reward ? ` <span class="rw">+${G(o.reward)}</span>` : '');
+  const line = (o) => `<li><span class="box" aria-hidden="true">\u2610</span> ${esc(o.text)}${reward(o)}${o.equipment ? ' <span class="eq">+ new equipment</span>' : ''}</li>`;
+  const open = shown.filter((o) => !o.done);
+  const today = shown.filter((o) => o.done && wired[o.id] && (doneDay[o.id] ?? day) === day);
+  const past = shown.filter((o) => o.done && !today.includes(o));
   const final = info.doors_open
-    ? `<li><span class="box" aria-hidden="true">\u2610</span> <b>${esc(door?.text ?? 'Capture a megabase door')}</b> (or rout Black Hole) to win</li>`
-    : `<li class="final"><span class="box" aria-hidden="true">\u2610</span> Final: capture a megabase door (sealed until Sturm arrives), or rout Black Hole once its megabase is building</li>`;
-  const orders = news.map(({ phase, day, text, key }) => {
+    ? '<li class="final"><span class="box" aria-hidden="true">\u2610</span> <b>Win: take a megabase door</b> or rout Black Hole</li>'
+    : '<li class="final"><span class="box" aria-hidden="true">\u2610</span> Win: take a megabase door (sealed until Sturm comes) or rout Black Hole</li>';
+  const head = open.slice(0, MAX_SHOWN - 1), rest = open.slice(MAX_SHOWN - 1);
+  const more = rest.length ? `<li class="more"><details><summary>${rest.length} more</summary><ul class="objectives">${rest.map(line).join('')}</ul></details></li>` : '';
+  const done = today.map((o) => `<li class="done"><span class="box" aria-hidden="true">\u2611</span> ${esc(o.text)}${o.reward ? ` <b>+${G(o.reward)} \u2713</b>` : ' \u2713'}</li>`).join('');
+  const pastLine = past.length ? `<details class="past"><summary>${past.length} completed</summary><ul class="objectives">${past.map((o) => `<li class="done"><span class="box" aria-hidden="true">\u2611</span> ${esc(o.text)}</li>`).join('')}</ul></details>` : '';
+  const orders = news.filter((n) => n.day === day).map(({ phase, text, key }) => {
     const body = text ?? info.phases[phase]?.news;
-    return body ? `<p class="new${fresh.has(key ?? phase) ? ' fresh' : ''}"><span class="newstamp">New orders &middot; day ${day}</span> ${esc(body)}</p>` : '';
+    return body ? `<p class="new${fresh.has(key ?? phase) ? ' fresh' : ''}"><span class="newstamp">New orders</span> ${esc(body)}</p>` : '';
   }).join('');
-  return `<p class="op">${esc(OPERATION)}</p>
-<p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; FROM: ANDY</p>
-<p><b>SITUATION.</b> Black Hole has raised a megabase to the north. Its outposts on the road are idle for now: use the quiet to learn the ropes. More orders will follow.</p>
+  return `<p class="op">${esc(OPERATION)} &middot; Day ${day}</p>
+${orders}<ul class="objectives">${done}${head.map(line).join('')}${more}${final}</ul>
+${pastLine}<details class="brief"${(brief ?? day <= 1) ? ' open' : ''}><summary>Briefing</summary>
+<p>Black Hole has a megabase to the north. Its outposts are idle for now: learn the ropes.</p>
 <ol class="how">
-<li>Tap a unit: blue squares are where it can go, red targets the enemies it can hit from there. Tap a square to move (or the unit itself to stay), or click an enemy to attack it (touch: tap it to see the damage, tap again to fire).</li>
-<li>Pick an order: Fire, Capture, Launch, Wait. After Fire or Launch, point at a target to see the damage or blast and click it (touch: tap it, then tap again). Hold any unit to see its range.</li>
-<li>Tap a base to build. Objectives unlock more units and wire you funds.</li>
-</ol>
-<p><b>OBJECTIVES.</b></p>
-<ul class="objectives">${rows}${final}</ul>
-${orders}
-<p class="sig">Put an infantry on a silo and Launch: 3 damage to everything within two squares. &mdash; Andy</p>`;
+<li>Tap a unit, then a blue square to move (or the unit again to stay). Click a red enemy to attack it (touch: tap twice).</li>
+<li>Pick an order: Fire, Capture, Launch, Wait. Hold a unit to see its range.</li>
+<li>Tap a base to build. Objectives unlock units and pay funds.</li>
+<li>An Infantry on a silo can Launch: 3 damage to all within two squares.</li>
+</ol></details>`;
 }
 
 // ---- Sturm's word after his turn ----

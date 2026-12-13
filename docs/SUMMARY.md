@@ -13,6 +13,10 @@
 - [Replay viewer](replay-viewer.md)
 - [Storyboards](storyboard.md)
 
+# Making missions
+
+- [Mission format](missions.md)
+
 # Rules
 
 - [Rules tables](rules/tables.md)
