@@ -39,7 +39,10 @@ Where libaw's rules and data come from, under what terms, and what each is used 
   **[awbw_sim](https://github.com/hevol-awbw/awbw-engine)** (hevol-awbw).
   - Terms: MIT (both).
   - Used for: an opponent bot in libaw-arena and in bot exhibitions, run only as a sandboxed
-    module; no code copied.
+    module; no code copied into libaw. The arena runs a fork,
+    [collinjackson/awbw-sim-greedy](https://github.com/collinjackson/awbw-sim-greedy) (MIT, upstream's
+    license kept), which treats teammates as allies in team games; offered upstream as
+    [hevol-awbw/awbw-sim-greedy#1](https://github.com/hevol-awbw/awbw-sim-greedy/pull/1).
 - **[openskill.py](https://github.com/vivekjoshy/openskill.py)** (PyPI `openskill`, 6.2.0, checked
   2026-11-28).
   - Terms: MIT (the repo's LICENSE; PyPI's license field says MIT; no runtime dependencies).
