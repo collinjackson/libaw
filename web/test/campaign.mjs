@@ -59,4 +59,23 @@ assert.equal(info.acts, true);
 assert.equal(c.game.bot.kind, 'engine');
 assert.match(info.phases[1].line, /Black Hole advances/);
 assert.ok(info.objectives.find((o) => o.text === 'Survive to day 4').shown);
-console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders');
+// Events: hidden until they happen; the page gets their news and an objective joins the orders.
+assert.ok(info.events.length >= 1 && info.events.every((e) => e.news && e.line));
+const late = info.objectives.filter((o) => !o.shown && o.phase <= 1);
+assert.deepEqual(late, [], 'nothing hidden but later phases and events');
+{
+  // Jump to after the reveal with the harbor's port taken (a planned position): the next turn of
+  // ours brings the event.
+  const s = c.game.state;
+  s.campaign.phase = 3; s.campaign.region = null;
+  const port = s.buildings.find(([x, y]) => x === 7 && y === 14);
+  port[2].owner = P.player;
+  await endTurn();
+  const evs = seen.filter((m) => m.type === 'event' && m.campaign?.events?.length);
+  assert.equal(evs.length, 1, 'the event happens once');
+  assert.deepEqual(evs[0].campaign.events, [info.events[0].id]);
+  info = (await c.request({ type: 'campaign', game: 'plan' })).info;
+  const html = ordersHTML(info, { news: [{ text: info.events[0].news, day: 4, key: 'e1' }] });
+  assert.ok(html.includes(info.events[0].news.slice(0, 20)));
+}
+console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');

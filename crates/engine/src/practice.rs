@@ -246,9 +246,14 @@ fn turn_start_free(s: &mut State, free: &[(UnitType, u16, u16)]) -> Vec<UnitType
 /// Black Hole's units `free` (kind, square), each on its square or the nearest free one it can
 /// stand on, already moved. Returns what was placed.
 fn place(s: &mut State, free: &[(UnitType, u16, u16)]) -> Vec<UnitType> {
+    let o = origin(s);
+    place_ids(s, free, o).into_iter().map(|(k, _)| k).collect()
+}
+
+/// `place` with squares moved by `o`; returns (kind, id) of each unit placed.
+fn place_ids(s: &mut State, free: &[(UnitType, u16, u16)], o: (u16, u16)) -> Vec<(UnitType, UnitId)> {
     let mut built = vec![];
     let mut next = s.units.keys().max().copied().unwrap_or(0) + 1;
-    let o = origin(s);
     for &(kind, x, y) in free {
         let (x, y) = (x + o.0, y + o.1);
         let mt = kind.info().move_type;
@@ -270,8 +275,8 @@ fn place(s: &mut State, free: &[(UnitType, u16, u16)]) -> Vec<UnitType> {
         let mut u = unit(next, TARGETS, kind, px, py);
         u.moved = true;
         s.units.insert(next, u);
+        built.push((kind, next));
         next += 1;
-        built.push(kind);
     }
     built
 }
@@ -302,6 +307,11 @@ pub struct Campaign {
     /// buildings are neutral until revealed (no income, no builds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<(u16, u16, u16, u16)>,
+    /// EVENTS that have happened (ids), and the units each put on the board (event id, unit id).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked: Vec<(u8, UnitId)>,
 }
 
 /// One of Black Hole's phases: it starts at the start of Orange Star's turn on `day`, or once
@@ -349,7 +359,33 @@ pub const PHASES: [Phase; 6] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Goal { Launch(u32), Kills(u32), Day(u32), Door, Capture(u16, u16) }
+pub enum Goal {
+    Launch(u32), Kills(u32), Day(u32), Door, Capture(u16, u16),
+    /// Every unit an event put on the board destroyed (the event has happened).
+    Wipe(u8),
+}
+
+/// Something that happens once, apart from the phases: from phase `after`, at the start of Orange
+/// Star's turn once `when` holds, Black Hole's units `free` (kind, square on the map; a square
+/// taken: the nearest free one) arrive, with `cargo` (index into `free`, kind) aboard; the orders
+/// get `news`, Sturm says `line`, and objectives with this `event` join the orders.
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub id: u8,
+    pub after: u8,
+    pub when: Goal,
+    pub free: &'static [(UnitType, u16, u16)],
+    pub cargo: &'static [(usize, UnitType)],
+    pub news: &'static str,
+    pub line: &'static str,
+}
+
+pub const EVENTS: [Event; 1] = [
+    Event { id: 1, after: 3, when: Goal::Capture(PORT.0, PORT.1),
+        free: &[(UnitType::Lander, 9, 14), (UnitType::Infantry, 9, 13)], cargo: &[(0, UnitType::Infantry), (0, UnitType::Mech)],
+        news: "A Black Hole landing party has beached on our south shore: a Lander with troops aboard, and more already ashore. Throw them back into the sea.",
+        line: "Did you think the sea only works one way?" },
+];
 
 /// An objective in the Field Orders: shown from phase `shown`, completing it wires `reward` and
 /// unlocks `unlocks` for Orange Star to build.
@@ -358,10 +394,16 @@ pub struct Objective {
     pub id: u8,
     pub text: &'static str,
     pub reward: i64,
-    /// The phase it joins the orders in.
+    /// The phase it joins the orders in, and the event it waits for (0: none).
     pub shown: u8,
+    pub event: u8,
     pub goal: Goal,
     pub unlocks: &'static [UnitType],
+}
+
+/// Whether objective `o` is in the orders.
+pub fn shown(c: &Campaign, o: &Objective) -> bool {
+    o.shown <= c.phase && (o.event == 0 || c.events.contains(&o.event))
 }
 
 /// The phase from which the megabase's doors can be captured (they're sealed before).
@@ -376,17 +418,18 @@ pub fn sealed(s: &State, at: (u16, u16)) -> bool {
 pub const STARTER: [UnitType; 2] = [UnitType::Infantry, UnitType::Mech];
 pub const CAMPAIGN_FUNDS: i64 = 8_000;
 
-pub const OBJECTIVES: [Objective; 8] = {
+pub const OBJECTIVES: [Objective; 9] = {
     use UnitType as U;
     [
-        Objective { id: 1, text: "Launch a silo", reward: 2000, shown: 0, goal: Goal::Launch(1), unlocks: &[] },
-        Objective { id: 2, text: "Destroy 3 Black Hole units", reward: 4000, shown: 0, goal: Goal::Kills(3), unlocks: &[U::Tank, U::Artillery, U::Recon] },
-        Objective { id: 3, text: "Survive to day 4", reward: 3000, shown: 1, goal: Goal::Day(4), unlocks: &[U::Tank, U::Artillery, U::Recon] },
-        Objective { id: 4, text: "Destroy 8 Black Hole units", reward: 5000, shown: 2, goal: Goal::Kills(8), unlocks: &[U::AntiAir, U::BCopter, U::APC] },
-        Objective { id: 5, text: "Survive to day 9", reward: 6000, shown: 2, goal: Goal::Day(9), unlocks: &[U::MdTank, U::Rocket] },
-        Objective { id: 7, text: "Capture the harbor's port", reward: 4000, shown: 3, goal: Goal::Capture(PORT.0, PORT.1), unlocks: &[U::Lander, U::Cruiser, U::Sub] },
-        Objective { id: 8, text: "Capture the airfield", reward: 4000, shown: 3, goal: Goal::Capture(AIRPORT.0, AIRPORT.1), unlocks: &[U::TCopter, U::BCopter, U::Fighter] },
-        Objective { id: 6, text: "Capture a megabase door", reward: 0, shown: DOORS_OPEN, goal: Goal::Door, unlocks: &[] },
+        Objective { id: 1, text: "Launch a silo", reward: 2000, shown: 0, event: 0, goal: Goal::Launch(1), unlocks: &[] },
+        Objective { id: 2, text: "Destroy 3 Black Hole units", reward: 4000, shown: 0, event: 0, goal: Goal::Kills(3), unlocks: &[U::Tank, U::Artillery, U::Recon] },
+        Objective { id: 3, text: "Survive to day 4", reward: 3000, shown: 1, event: 0, goal: Goal::Day(4), unlocks: &[U::Tank, U::Artillery, U::Recon] },
+        Objective { id: 4, text: "Destroy 8 Black Hole units", reward: 5000, shown: 2, event: 0, goal: Goal::Kills(8), unlocks: &[U::AntiAir, U::BCopter, U::APC] },
+        Objective { id: 5, text: "Survive to day 9", reward: 6000, shown: 2, event: 0, goal: Goal::Day(9), unlocks: &[U::MdTank, U::Rocket] },
+        Objective { id: 7, text: "Capture the harbor's port", reward: 4000, shown: 3, event: 0, goal: Goal::Capture(PORT.0, PORT.1), unlocks: &[U::Lander, U::Cruiser, U::Sub] },
+        Objective { id: 8, text: "Capture the airfield", reward: 4000, shown: 3, event: 0, goal: Goal::Capture(AIRPORT.0, AIRPORT.1), unlocks: &[U::TCopter, U::BCopter, U::Fighter] },
+        Objective { id: 9, text: "Repel the landing", reward: 3000, shown: 3, event: 1, goal: Goal::Wipe(1), unlocks: &[] },
+        Objective { id: 6, text: "Capture a megabase door", reward: 0, shown: DOORS_OPEN, event: 0, goal: Goal::Door, unlocks: &[] },
     ]
 };
 
@@ -472,6 +515,8 @@ pub struct Report {
     pub built: Vec<UnitType>,
     /// The rest of the map came into play.
     pub revealed: bool,
+    /// EVENTS that happened.
+    pub events: Vec<u8>,
 }
 
 fn complete(s: &mut State, id: u8, r: &mut Report) {
@@ -483,20 +528,52 @@ fn complete(s: &mut State, id: u8, r: &mut Report) {
     r.completed.push((id, o.reward));
 }
 
+/// Whether a goal is met.
+fn met(s: &State, c: &Campaign, g: Goal) -> bool {
+    match g {
+        Goal::Launch(n) => c.launches >= n,
+        Goal::Kills(n) => c.kills >= n,
+        Goal::Day(n) => s.current == PLAYER && s.day >= n,
+        Goal::Door => false,
+        Goal::Capture(x, y) => s.buildings.get(&(x, y)).and_then(|b| b.owner) == Some(PLAYER),
+        Goal::Wipe(e) => c.events.contains(&e) && !c.marked.iter().any(|&(m, id)| m == e && s.units.contains_key(&id)),
+    }
+}
+
 /// Objectives whose counters are met, done now.
 fn check(s: &mut State, r: &mut Report) {
     let Some(c) = s.campaign.clone() else { return };
-    for o in OBJECTIVES.iter().filter(|o| o.shown <= c.phase) {
-        let met = match o.goal {
-            Goal::Launch(n) => c.launches >= n,
-            Goal::Kills(n) => c.kills >= n,
-            Goal::Day(n) => s.current == PLAYER && s.day >= n,
-            Goal::Door => false,
-            Goal::Capture(x, y) => s.buildings.get(&(x, y)).and_then(|b| b.owner) == Some(PLAYER),
-        };
-        if met { complete(s, o.id, r); }
+    for o in OBJECTIVES.iter().filter(|o| shown(&c, o)) {
+        if met(s, &c, o.goal) { complete(s, o.id, r); }
     }
     set_quotas(s);
+}
+
+/// Events whose time has come, at the start of Orange Star's turn.
+fn fire_events(s: &mut State, r: &mut Report) {
+    for e in EVENTS {
+        let c = s.campaign.clone().unwrap();
+        if c.events.contains(&e.id) || c.phase < e.after || !met(s, &c, e.when) { continue; }
+        let placed = place_ids(s, e.free, (0, 0));
+        for &(i, kind) in e.cargo {
+            let Some(&(_, tid)) = placed.get(i) else { continue };
+            let (x, y) = { let t = &s.units[&tid]; (t.x, t.y) };
+            let id = s.units.keys().max().copied().unwrap_or(0) + 1;
+            let mut u = unit(id, TARGETS, kind, x, y);
+            u.moved = true;
+            u.carried_by = Some(tid);
+            s.units.insert(id, u);
+            s.units.get_mut(&tid).unwrap().cargo.push(id);
+            s.campaign.as_mut().unwrap().marked.push((e.id, id));
+            r.built.push(kind);
+        }
+        let cm = s.campaign.as_mut().unwrap();
+        cm.events.push(e.id);
+        cm.marked.extend(placed.iter().map(|&(_, id)| (e.id, id)));
+        r.built.extend(placed.iter().map(|&(k, _)| k));
+        r.events.push(e.id);
+        r.shown.extend(OBJECTIVES.iter().filter(|o| o.event == e.id && o.shown <= cm.phase).map(|o| o.id));
+    }
 }
 
 /// Whether Black Hole moves this turn (else it only ends its turns).
@@ -529,7 +606,9 @@ pub fn campaign_turn_start(s: &mut State) -> Report {
         }
         r.built.extend(place(s, next.free));
     }
-    r.shown = OBJECTIVES.iter().filter(|o| r.phase.is_some() && o.shown > phase0 && o.shown <= s.campaign.as_ref().unwrap().phase).map(|o| o.id).collect();
+    let c = s.campaign.as_ref().unwrap();
+    r.shown = OBJECTIVES.iter().filter(|o| r.phase.is_some() && o.shown > phase0 && shown(c, o)).map(|o| o.id).collect();
+    fire_events(s, &mut r);
     check(s, &mut r);
     r
 }
@@ -760,8 +839,13 @@ mod tests {
     /// marching on the doors, otherwise the greedy baseline holding a line in the south half while
     /// Black Hole's army is a match for ours (Artillery behind Tanks). Returns (win day, lowest
     /// unit count Orange Star fell to on days 3 to 6), or None for the day if it didn't win by `max`.
-    pub(crate) fn playtest(seed: u32, max: u32) -> (Option<u32>, usize) {
+    pub(crate) fn playtest(seed: u32, max: u32) -> (Option<u32>, usize) { playtest_with(seed, max, false) }
+
+    /// `port`: Orange Star is handed the harbor's port once the map opens (as if it had taken it),
+    /// so the landing party comes.
+    pub(crate) fn playtest_with(seed: u32, max: u32, port: bool) -> (Option<u32>, usize) {
         let mut s = campaign_start();
+        let mut handed = false;
         let mut x = seed.wrapping_mul(2654435761) | 1;
         let mut luck = move |lo: i32, hi: i32| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; lo + (x % ((hi - lo + 1) as u32)) as i32 };
         let enemy_value = |s: &State, at: (u16, u16)| s.units.values().filter(|u| u.owner == TARGETS && crate::rules::dist((u.x, u.y), at) <= 2)
@@ -772,6 +856,10 @@ mod tests {
             if let Some(w) = crate::sim::winner(&s) { return ((w == PLAYER.to_string()).then_some(s.day), low); }
             if s.day > max { return (None, low); }
             if (3..=6).contains(&s.day) { low = low.min(s.units.values().filter(|u| u.owner == PLAYER).count()); }
+            if port && !handed && s.current == PLAYER && s.campaign.as_ref().unwrap().region.is_none() {
+                s.buildings.get_mut(&PORT).unwrap().owner = Some(PLAYER);
+                handed = true;
+            }
             let a = if s.current == PLAYER {
                 let acts = legal_actions(&s);
                 let launch = acts.iter().filter_map(|a| match a { Action::Move { then: Then::Launch { target }, .. } => Some((enemy_value(&s, *target), a)), _ => None })
@@ -804,6 +892,39 @@ mod tests {
             if s.current != turn { campaign_turn_start(&mut s); }
         }
         (None, low)
+    }
+
+    #[test]
+    fn a_landing_party_follows_the_port() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        while s.day < 6 || s.current != PLAYER { end_turn(&mut s); }
+        assert!(s.campaign.as_ref().unwrap().events.is_empty(), "not before the port is ours");
+        s.buildings.get_mut(&PORT).unwrap().owner = Some(PLAYER);
+        end_turn(&mut s);
+        let r = end_turn(&mut s);
+        assert_eq!(r.events, vec![1]);
+        assert!(r.shown.contains(&9));
+        let c = s.campaign.clone().unwrap();
+        let kinds = |k| c.marked.iter().filter(|m| s.units[&m.1].kind == k).count();
+        assert_eq!((kinds(U::Lander), kinds(U::Infantry), kinds(U::Mech)), (1, 2, 1));
+        let lander = c.marked.iter().map(|m| &s.units[&m.1]).find(|u| u.kind == U::Lander).unwrap();
+        assert_eq!((lander.cargo.len(), (lander.x, lander.y)), (2, (9, 14)));
+        // Once only.
+        end_turn(&mut s);
+        assert!(end_turn(&mut s).events.is_empty());
+        // Every landed unit destroyed: +3,000.
+        let before = s.clone();
+        s.units.retain(|id, _| !c.marked.iter().any(|m| m.1 == *id));
+        let r = campaign_after(&before, &Action::EndTurn, &mut s);
+        assert!(r.completed.contains(&(9, 3000)), "{r:?}");
+    }
+
+    #[test]
+    fn the_campaign_can_be_won_with_the_landing() {
+        let runs: Vec<(Option<u32>, usize)> = (1..=6).map(|seed| playtest_with(seed, 25, true)).collect();
+        std::println!("campaign with the landing: (win day, fewest units on days 3-6) {runs:?}");
+        assert!(runs.iter().filter(|r| r.0.is_some()).count() >= 5, "{runs:?}");
     }
 
     #[test]

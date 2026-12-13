@@ -351,9 +351,10 @@ pub fn practice_campaign(state: &str) -> String {
         "region": c.region.map(|(x, y, w, h)| json!({"x": x, "y": y, "w": w, "h": h})),
         "reveal_phase": p::PHASES.iter().position(|x| x.reveal),
         "phases": p::PHASES.iter().map(|x| json!({"news": x.news, "line": x.line})).collect::<Vec<_>>(),
+        "events": p::EVENTS.iter().map(|e| json!({"id": e.id, "news": e.news, "line": e.line})).collect::<Vec<_>>(),
         // equipment: completing it unlocks something not yet buildable (the page says only that).
         "objectives": p::OBJECTIVES.iter().map(|o| json!({"id": o.id, "text": o.text, "reward": o.reward,
-            "shown": o.shown <= c.phase, "done": c.done.contains(&o.id), "phase": o.shown,
+            "shown": p::shown(c, o), "done": c.done.contains(&o.id), "phase": o.shown,
             "equipment": !c.done.contains(&o.id) && o.unlocks.iter().any(|&k| !s.quota_allows(p::PLAYER, k))})).collect::<Vec<_>>(),
         "locked": p::campaign_locked(&s).into_iter().map(|(k, why)| json!({"kind": k, "hint": why})).collect::<Vec<_>>()}).to_string()
 }

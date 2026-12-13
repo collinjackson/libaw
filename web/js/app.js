@@ -1104,8 +1104,18 @@ function campaignEvent(m) {
     camp.line = camp.info?.phases?.[c.phase]?.line ?? null;
     camp.newOrders = true;
   }
+  // Events (practice::EVENTS): their news in the orders, Sturm's line after his turn.
+  for (const id of c.events ?? []) {
+    const ev = camp.info?.events?.find((x) => x.id === id);
+    if (!ev) continue;
+    const key = `e${id}`;
+    camp.news.push({ text: ev.news, day: m.day + (m.by !== practiceMe() ? 1 : 0), key });
+    camp.fresh.add(key);
+    camp.line = ev.line ?? camp.line;
+    camp.newOrders = true;
+  }
   if (c.shown?.length) camp.newOrders = true;
-  if (c.phase != null || c.completed?.length || c.shown?.length) campaignRefresh();
+  if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length) campaignRefresh();
 }
 // A turn's steps (local.js turn_steps): ours are kept for Sturm's answer; after his, his word,
 // and the orders open if there are new ones.
