@@ -123,7 +123,7 @@ export class LocalConn {
           this.game.practice = { player: pr.player, targets: pr.targets, respawn: false, funds: null, real: true, campaign: !!camp };
           this.game.structures = pr.structures ?? [];
           // The campaign's first days: Black Hole only ends its turns.
-          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'pass' || camp?.acts === false ? 'pass' : 'engine', url: '' };
+          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'pass' || camp?.acts === false ? 'pass' : this.botFor(), url: '' };
           // Orange Star against Black Hole (the targets are the villains), for AWBW's art and colors.
           this.game.countries = { [pr.player]: 'os', [pr.targets]: 'bh' };
         }
@@ -278,7 +278,7 @@ export class LocalConn {
         if (t.campaign) {
           r.campaign.completed.push(...t.campaign.completed);
           r.campaign.shown = t.campaign.shown; r.campaign.phase = t.campaign.phase;
-          if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? 'engine' : 'pass';
+          if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? this.botFor() : 'pass';
         }
       }
     } else if (g.practice) {
@@ -329,7 +329,7 @@ export class LocalConn {
   planSeats(state) {
     const P = this.game.plan, team = state.players.find((p) => p.id === P.player)?.team;
     return Object.fromEntries(state.players.filter((p) => p.id !== P.player)
-      .map((p) => [p.id, P.opponents === 'bot' && p.team !== team ? 'engine' : 'pass']));
+      .map((p) => [p.id, P.opponents === 'bot' && p.team !== team ? (this.hosted ? 'hosted' : 'engine') : 'pass']));
   }
 
   /** A plan line before the action: what an attack is expected to do (the engine's preview). */
@@ -371,7 +371,8 @@ export class LocalConn {
       let action;
       try {
         const kind = this.botKind(player);
-        action = kind === 'pass' ? { type: 'end_turn' } : kind === 'flakbot' ? await this.askFlakBot(g) : this.engineMove(g);
+        action = kind === 'pass' ? { type: 'end_turn' } : kind === 'flakbot' ? await this.askFlakBot(g)
+          : kind === 'hosted' ? await this.askHosted(g) : this.engineMove(g);
       } catch (e) {
         this.onMessage({ type: 'error', message: `bot: ${e.message}; it ends its turn` });
         action = { type: 'end_turn' };
@@ -383,12 +384,52 @@ export class LocalConn {
         const r = this.apply(action, out);
         if (entry && action.type !== 'end_turn') { entry.label = r.label; entry.result = this.planResult(entry, r.state); g.log.push(entry); }
       } catch (e) {
-        this.onMessage({ type: 'error', message: `bot move refused (${e.message}); it ends its turn` });
-        this.apply({ type: 'end_turn' }, out);
+        // A hosted bot's illegal answer: the greedy bot plays this action instead.
+        if (this.botKind(player) === 'hosted' && action.type !== 'end_turn') {
+          this.hostedFailed(g, 'its move was refused');
+          try { this.apply(this.engineMove(g), out); } catch { this.apply({ type: 'end_turn' }, out); }
+        } else {
+          this.onMessage({ type: 'error', message: `bot move refused (${e.message}); it ends its turn` });
+          this.apply({ type: 'end_turn' }, out);
+        }
       }
       emit(out);
-      if (this.botKind(player) === 'flakbot' || this.botKind(player) === 'engine') await new Promise((r) => setTimeout(r, 150));   // watchable
+      if (['flakbot', 'engine', 'hosted'].includes(this.botKind(player))) await new Promise((r) => setTimeout(r, 150));   // watchable
     }
+  }
+
+  /** The opponent the page was given: a hosted bot's relay (this.hosted: {url, name}) or the greedy bot. */
+  botFor() { return this.hosted ? 'hosted' : 'engine'; }
+
+  /** A hosted bot (Search AI) through the host's relay, which holds its token: one act-v1 request
+   *  per action. Offline, an error or a timeout: the greedy bot plays the rest of this turn (a note
+   *  says so) and the hosted bot is asked again next turn. */
+  async askHosted(g) {
+    const s = g.state;
+    const key = `${s.day}:${s.current}`;
+    if (g.hostedDown === key) return this.engineMove(g);
+    const t0 = performance.now();
+    try {
+      const body = { state: parse(E.turn_file(JSON.stringify(s), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
+        powers: !!s.powers, dives: !!s.dives, banned: s.banned ?? [], think_ms: 8000 };
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 17000);
+      // text/plain: a simple request (no preflight); the relay reads the JSON either way.
+      const r = await fetch(this.hosted.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), signal: ctl.signal })
+        .finally(() => clearTimeout(timer));
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j?.ok || !j.action) throw new Error(j?.error || `${r.status}`);
+      g.hostedStats ??= { n: 0, ms: 0 };
+      g.hostedStats.n += 1; g.hostedStats.ms += performance.now() - t0;
+      this.onMessage({ type: 'hosted', game: g.id, name: this.hosted.name, ok: true, ms: Math.round(performance.now() - t0) });
+      return j.action;
+    } catch (e) {
+      this.hostedFailed(g, e.name === 'AbortError' ? 'it took too long' : 'it is offline');
+      return this.engineMove(g);
+    }
+  }
+  hostedFailed(g, why) {
+    g.hostedDown = `${g.state.day}:${g.state.current}`;
+    this.onMessage({ type: 'hosted', game: g.id, name: this.hosted?.name ?? 'The bot', ok: false, note: `${this.hosted?.name ?? 'The bot'} isn't answering (${why}); libaw's greedy bot plays this turn.` });
   }
 
   /** The engine's greedy baseline, one action at a time. */

@@ -237,6 +237,9 @@ use serde_json::{json, Map};
 /// are dropped rather than left stale; the contract only promises the core keys.
 pub fn to_turn_json(s: &State, template: &Value) -> Value {
     let mut v = template.clone();
+    if !v["gameState"].is_object() {
+        v["gameState"] = json!({});
+    }
     let tgs = &template["gameState"];
     let tplayers: Vec<&Value> = items(&tgs["players"]);
     let tp = |id: PlayerId| tplayers.iter().find(|p| num(&p["players_id"]) as u32 == id).copied();
@@ -332,6 +335,20 @@ pub fn to_turn_json(s: &State, template: &Value) -> Value {
     }).collect();
 
     let gs = v["gameState"].as_object_mut().expect("template has gameState");
+    // No map in the template (a libaw-made game, such as practice): the terrain from the state, as
+    // AWBW's columns of tiles (state_from reads it back).
+    if !gs.get("terrain").is_some_and(|t| t.is_object() || t.is_array()) {
+        let mut tcols = Map::new();
+        for x in 0..s.width {
+            let mut col = Map::new();
+            for y in 0..s.height {
+                let tid = s.terrain_at(x, y);
+                col.insert(y.to_string(), json!({"tiles_x": x, "tiles_y": y, "terrain_id": tid, "terrain_name": tables().tile(tid).name}));
+            }
+            tcols.insert(x.to_string(), Value::Object(col));
+        }
+        gs.insert("terrain".into(), Value::Object(tcols));
+    }
     for k in ["unit_map", "players_units", "players_units_count", "players_buildings"] {
         gs.remove(k);
     }
@@ -611,5 +628,17 @@ mod traced_path_tests {
         assert!(path_check(&c, 50, &[(0, 10), (0, 9), (0, 8)]).is_none());
         assert_eq!(path_check(&c, 50, &[(0, 10), (1, 10), (1, 9)]), Some(2));
         assert!(path_check(&c, 50, &[(0, 10), (1, 10), (1, 9), (1, 8), (1, 7), (2, 7), (3, 7), (4, 7)]).is_none(), "past the APC's 6 moves");
+    }
+}
+
+#[cfg(test)]
+mod turn_file_tests {
+    #[test]
+    fn a_practice_state_writes_a_turn_file_without_a_template() {
+        let s = crate::practice::campaign_start();
+        let t = super::to_turn_json(&s, &serde_json::json!({}));
+        let back = super::state_from(&t);
+        assert_eq!(back.units.len(), s.units.len());
+        assert_eq!(back.terrain, s.terrain);
     }
 }

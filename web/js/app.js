@@ -190,6 +190,11 @@ function onMessage(m) {
       if (m.ended_turn) { const nx = nextPlayer(m.by); banner(nx === ui.me ? 'Your turn' : `${playerName(nx)}'s turn`); }
       break;
     }
+    case 'hosted':
+      // A hosted bot's answer (latency in the log) or its fallback note (once a turn).
+      if (m.ok) log(`${m.name}: ${m.ms} ms`, 'muted');
+      else { log(m.note, 'err'); banner(m.note, 3200); }
+      break;
     case 'turn_steps':
       if (campaignOn() && m.game === ui.game) campaignTurn(m);
       break;
@@ -1166,6 +1171,10 @@ function practiceOpts() {
 
 async function setupPractice() {
   ui.conn = await new LocalConn().open();
+  // ?bot=URL&botname=NAME: a hosted bot through the host's relay plays the other side (it holds the
+  // bot's token; the page never does). https, or this page's own origin.
+  const hb = params.get('bot');
+  if (hb && (/^https:\/\//.test(hb) || hb.startsWith(location.origin + '/'))) ui.conn.hosted = { url: hb, name: (params.get('botname') || 'The bot').slice(0, 40) };
   await waterReady;
   for (const id of ['p-practice', 'p-units-how']) if ($(id)) $(id).hidden = PLAN;
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
@@ -1355,7 +1364,7 @@ function practiceEvent(m) {
   if (!P) return;
   if (P.campaign) campaignEvent(m);
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
-  else if (ui.conn.botKind?.(m.by) === 'engine') { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
+  else if (['engine', 'hosted'].includes(ui.conn.botKind?.(m.by))) { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
   else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }
   if (m.built?.length) { log(`The megabase built ${m.built.join(', ')}`); banner(`The megabase built ${m.built.join(', ')}!`, 1800); }
   if (m.respawned) { log('The targets are back'); if (!m.ended_turn) banner('Targets down! They’re back', 1400); }
