@@ -543,7 +543,7 @@ export class Board {
           ? '.74 .03 .03 0 0  .02 .78 .05 0 0  .03 .06 .86 0 .05  0 0 0 1 0'
           : '.62 .16 .06 0 .17  .06 .72 .06 0 .17  .06 .10 .68 0 .21  0 0 0 1 0';
         el('feColorMatrix', { type: 'matrix', values }, el('filter', { id, 'color-interpolation-filters': 'sRGB' }, L.defs));
-        // Falling rain or snow: one tile of streaks or flakes, repeated.
+        // Falling rain or snow: one tile of streaks or specks, repeated.
         pat = el('pattern', { id: `${id}-fall`, width: 80, height: 80, patternUnits: 'userSpaceOnUse' }, L.defs);
         if (w.code === 'R')
           for (const [x, y] of [[8, 4], [30, 22], [52, 8], [70, 34], [18, 46], [44, 58], [64, 66], [4, 70]])

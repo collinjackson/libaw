@@ -49,9 +49,9 @@ assert.ok(!c.canUndo);
 console.log(`planner ok: attack ${JSON.stringify(attack.then)} leaves the defender at ${best}-${worst} (preview ${p.high_luck.defender_hp}-${p.low_luck.defender_hp})`);
 
 // A bot on the other side: end the turn, the bot answers with its whole turn, undo takes it back.
-// FlakBot runs when FLAKBOT_URL points at `awbw-bot serve PORT`; the engine baseline always.
+// the search bot runs when SEARCHBOT_URL points at `awbw-bot serve PORT`; the engine baseline always.
 const bots = [['engine', '']];
-if (process.env.FLAKBOT_URL) bots.push(['flakbot', process.env.FLAKBOT_URL]);
+if (process.env.SEARCHBOT_URL) bots.push(['searchbot', process.env.SEARCHBOT_URL]);
 for (const [kind, url] of bots) {
   await c.request({ type: 'reset', game: 'plan' });
   const me = st0.current, other = st0.players.find((q) => q.id !== me).id;

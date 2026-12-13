@@ -71,7 +71,7 @@
       { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4], "cargo": ["B-Copter", "B-Copter"] }], "news": "A Black Hole Cruiser arrives from the east with air support: two B-Copters aboard." } } ] },
     { "id": "armor", "when": { "all": [{ "phase_is": 3 }, { "any": [{ "day": 7 }, { "kills": 10 }] }] }, "effects": [
       { "phase": 4 },
-      { "news": "Black Hole's megabase now builds Tanks, its islet ships and copters (5,000 G a day). Its turrets now fire on anything parked at its doors: 2 HP each Black Hole turn." },
+      { "news": "Black Hole's megabase now builds Tanks, its islet ships and copters (5,000 G a day). Its turrets are now armed: 2 HP each Black Hole turn." },
       { "line": "Armor! Copters! Now it gets interesting." },
       { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "sturm", "when": { "all": [{ "phase_is": 4 }, { "day": 10 }] }, "effects": [

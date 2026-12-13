@@ -13,7 +13,7 @@
 // player to move plans; the other seats pass, or with opponents 'bot' the engine's greedy baseline
 // plays every seat outside the planner's team. Undo, redo, and a log of the plan (planLines).
 //
-// A bot can take one player: FlakBot through awbw-bot's HTTP contract on this machine (POST /act
+// A bot can take one player: the search bot through awbw-bot's HTTP contract on this machine (POST /act
 // with an AWBW turn file; awbw-bot allows localhost pages), or the engine's greedy baseline in the
 // page. Its whole turn is one step back for undo: undo returns to before the end_turn that gave
 // it the move.
@@ -412,7 +412,7 @@ export class LocalConn {
       let action;
       try {
         const kind = this.botKind(player);
-        action = kind === 'pass' ? { type: 'end_turn' } : kind === 'flakbot' ? await this.askFlakBot(g)
+        action = kind === 'pass' ? { type: 'end_turn' } : kind === 'searchbot' ? await this.askSearchBot(g)
           : kind === 'hosted' ? await this.askHosted(g) : this.engineMove(g);
       } catch (e) {
         this.onMessage({ type: 'error', message: `bot: ${e.message}; it ends its turn` });
@@ -435,7 +435,7 @@ export class LocalConn {
         }
       }
       emit(out);
-      if (['flakbot', 'engine', 'hosted'].includes(this.botKind(player))) await new Promise((r) => setTimeout(r, 150));   // watchable
+      if (['searchbot', 'engine', 'hosted'].includes(this.botKind(player))) await new Promise((r) => setTimeout(r, 150));   // watchable
     }
   }
 
@@ -485,11 +485,11 @@ export class LocalConn {
     return parse(E.bot_move(JSON.stringify(g.state))).action;
   }
 
-  async askFlakBot(g) {
-    if (!g.template) throw new Error('FlakBot needs a position loaded from an AWBW turn file');
+  async askSearchBot(g) {
+    if (!g.template) throw new Error('The search bot needs a position loaded from an AWBW turn file');
     const s = g.state;
     const body = { player_id: s.current, seed: g.seq, game: `planner-${g.seed}`, powers: !!s.powers, banned: s.banned ?? [],
-      state: parse(E.turn_file(JSON.stringify(s), JSON.stringify(g.template))), bot: 'plan2~FlakBot' };
+      state: parse(E.turn_file(JSON.stringify(s), JSON.stringify(g.template))), bot: 'plan2~SearchBot' };
     const r = await fetch(`${g.bot.url.replace(/\/$/, '')}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const a = await r.json();
     if (a.error) throw new Error(a.error);

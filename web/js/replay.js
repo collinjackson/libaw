@@ -27,8 +27,8 @@ export const HEAVY = new Set(['Bomber', 'Black Bomb', 'Battleship', 'Mega Tank']
  *  tanks, the big guns). */
 export const CHUNKY = new Set(['Mech', 'Md.Tank', 'Neotank', 'Artillery', 'Rocket', 'Rockets', 'Piperunner', 'Missile', 'Missiles', 'Carrier', 'Cruiser', 'Stealth']);
 
-/** Guns: bullets and flak, not shells. Their kills are a rattle of hits and flak puffs, with no
- *  fireball or smoke cloud (player feedback, 2026-11-20: the Anti-Air is bullets or flak). */
+/** Guns: bullets and puffs, not shells. Their kills are a rattle of hits and puffs, with no
+ *  fireball or smoke cloud (player feedback, 2026-11-20: the Anti-Air is bullets or puffs). */
 export const GUNS = new Set(['Infantry', 'Recon', 'Anti-Air']);
 
 /** How big a kill by `kind` goes up: 'heavy', 'chunky', 'plain' or 'guns'. */
@@ -762,7 +762,7 @@ export class Replay {
    *  whose cap billows the same way. Shakes the camera while it lands. (`true` still means heavy.) */
   blast(x, y, r, size = 'plain') {
     if (size === true) size = 'heavy'; else if (size === false) size = 'plain';
-    if (size === 'guns') return this.flak(x, y, r);
+    if (size === 'guns') return this.gunPuffs(x, y, r);
     const heavy = size === 'heavy', chunky = size === 'chunky';
     const cx = (x + 0.5) * TILE, cy = (y + 0.5) * TILE, L = this.fxLayer, k = heavy ? 1.6 : chunky ? 1.25 : 1;
     const out = (a) => 1 - (1 - a) ** 3, clamp = (a) => Math.max(0, Math.min(1, a));
@@ -820,9 +820,9 @@ export class Replay {
     this.billow(cx, top, capW, capH / capW, 1 - cool, cool, grp);
   }
 
-  /** A kill by guns at (x, y), r from 0 to 1: hit sparks rattle across the unit, then flak puffs
+  /** A kill by guns at (x, y), r from 0 to 1: hit sparks rattle across the unit, then puffs
    *  pop around it one after another (a flash, then a small dark puff that drifts and fades). */
-  flak(x, y, r) {
+  gunPuffs(x, y, r) {
     const cx = (x + 0.5) * TILE, cy = (y + 0.5) * TILE, L = this.fxLayer;
     this.shake = Math.max(this.shake || 0, 0.1 * Math.max(0, 1 - r / 0.4));
     this.shakeT = r;

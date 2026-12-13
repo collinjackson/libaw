@@ -1,5 +1,5 @@
 // The libaw web client: lobby, board, play. Talks to libaw-server over the socket API
-// (docs/socket-api.md). Static files only; serve the repo root (web/play_flakbot.sh does) so
+// (docs/socket-api.md). Static files only; serve the repo root (web/play_searchbot.sh does) so
 // the page can read ../data/*.json and the bundled states.
 import { Conn } from './net.js';
 import { LocalConn } from './local.js';
@@ -1042,7 +1042,7 @@ async function plannerBot() {
   const kind = $('botkind').value;
   try {
     await ui.conn.request({ type: 'bot', game: ui.game, player: v === '' ? null : Number(v), kind, url: $('boturl').value.trim() });
-    log(v === '' ? 'no bot: you play every side' : `${kind === 'flakbot' ? 'FlakBot' : 'the engine baseline'} plays ${playerName(Number(v))}`);
+    log(v === '' ? 'no bot: you play every side' : `${kind === 'searchbot' ? 'the search bot' : 'the engine baseline'} plays ${playerName(Number(v))}`);
   } catch (e) { log(e.message, 'err'); }
 }
 
@@ -1059,7 +1059,7 @@ function setupPlanner() {
     if (params.get('turn') && $('gameturn')) $('gameturn').value = params.get('turn');
     if ($('gameturn')) $('gameturn').onkeydown = (e) => { if (e.key === 'Enter') plannerLoad('game'); };
   }
-  // FlakBot answers from awbw-bot on the viewer's own machine; elsewhere the engine baseline.
+  // the search bot answers from awbw-bot on the viewer's own machine; elsewhere the engine baseline.
   if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) $('botkind').value = 'engine';
   if ($('art')) {
     if (['awbw', 'libaw'].includes(params.get('art'))) $('art').value = params.get('art');
