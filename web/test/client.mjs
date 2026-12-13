@@ -414,6 +414,60 @@ if (!process.env.CLIENT_BASE) {
   assert.deepEqual(errors, []);
   await ctx.close();
 }
+// Black Hole's turn on a phone is acted out by the ghost (the greedy bot here; a hosted bot's
+// actions go the same way): for its attack on day 3 the cursor, the unit's range, its path and the
+// target marked, then the HP lost. Scrolling the page skips nothing; a tap skips the rest of the
+// turn. With reduced motion each action is one still frame of the same ghost, and the HP lost.
+if (!process.env.CLIENT_BASE) for (const reduced of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  const p = await ctx.newPage();
+  const errors = [], how = reduced ? 'reduced motion' : 'ghost';
+  p.on('pageerror', (e) => errors.push(e.message));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await p.goto(`${origin}/web/practice.html?art=libaw&bot=${encodeURIComponent(`${origin}/__bot-down`)}&botname=${encodeURIComponent('Search AI')}`);
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  await p.waitForTimeout(800);
+  const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
+  const tap = async (x, y) => { const [a, b] = await at(x, y); await p.touchscreen.tap(a, b); await p.waitForTimeout(400); };
+  const yourTurn = async (day) => { for (let i = 0; i < 300; i++) { if (new RegExp(`Day ${day}\\b.*your turn`).test(await p.locator('#turninfo').innerText())) return true; await p.waitForTimeout(100); } return false; };
+  // An Infantry forward on day 1, in reach of Black Hole's when it wakes on day 3.
+  await tap(9, 9); await tap(4, 10); await tap(4, 7); await tap(4, 7);
+  if (await p.locator('#menu:not([hidden]) button', { hasText: 'Wait' }).count()) await p.locator('#menu:not([hidden]) button', { hasText: 'Wait' }).first().tap();
+  await p.waitForTimeout(500);
+  for (const day of [2, 3]) { await p.locator('#btn-end').tap(); assert.ok(await yourTurn(day), `${how}: day ${day}`); }
+  // Every frame of the boss's turn: the ghost's layer, the marks under it, the HP pops.
+  await p.evaluate(() => {
+    const S = window.__frames = [], svg = document.getElementById('board');
+    const loop = () => {
+      const marks = new Set(); for (const r of svg.querySelectorAll('.mark')) for (const c of r.classList) marks.add(c);
+      S.push({ t: performance.now(), ghost: !!svg.querySelector(':scope > g.ghostfx'), marks: [...marks], pops: svg.querySelectorAll('.dmgpop').length });
+      requestAnimationFrame(loop);
+    };
+    loop();
+  });
+  await p.locator('#btn-end').tap();
+  // A scroll over the board while Black Hole thinks and plays (a touch that is cancelled): nothing is skipped.
+  await p.evaluate(() => { for (const type of ['pointerdown', 'pointercancel']) document.getElementById('board').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 200, clientY: 300 })); });
+  await p.waitForFunction(() => window.__frames.some((f) => f.pops > 0), null, { timeout: 20000 });
+  const first = await p.evaluate(() => window.__frames.slice());
+  const popAt = first.findIndex((f) => f.pops > 0), led = first.slice(0, popAt);
+  const aimed = led.filter((f) => f.ghost && f.marks.includes('attack'));
+  assert.ok(aimed.length > 0, `${how}: the ghost's cursor and the target marked before the HP lost`);
+  assert.ok(aimed.some((f) => f.marks.includes('dest')), `${how}: where the attacker ends is marked`);
+  if (reduced) assert.ok(!led.some((f) => f.marks.includes('move')), 'reduced motion: one still frame, no range sweep');
+  else assert.ok(led.some((f) => f.ghost && f.marks.includes('move')), 'ghost: the unit selected with its range up first');
+  if (!reduced) {
+    // A tap now: the rest of the turn plays without the ghost.
+    const [a, b] = await at(9, 1);
+    await p.touchscreen.tap(a, b);
+    const tapped = await p.evaluate(() => performance.now());
+    assert.ok(await yourTurn(4), 'ghost: day 4 comes');
+    const rest = (await p.evaluate(() => window.__frames)).filter((f) => f.t > tapped + 100);
+    assert.ok(!rest.some((f) => f.ghost), 'ghost: a tap skips the rest of the turn');
+  } else assert.ok(await yourTurn(4), 'reduced motion: day 4 comes');
+  assert.deepEqual(errors, [], `${how}: page errors`);
+  await ctx.close();
+}
 await browser.close();
 server.close();
-console.log('client ok: a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
+console.log('client ok: a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; the boss\'s attack acted out by the ghost (a scroll skips nothing, a tap the rest; a still frame with reduced motion); a trace out of reach or a unit that can\'t reach is let go; mouse and touch');

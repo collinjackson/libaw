@@ -101,3 +101,11 @@ const menu = full.segs.find((g) => g.phase === 'menu');
 assert.equal(S.remapTime(full, none, menu.t0 + 0.1), none.segs.find((g) => g.step === 1 && g.phase === 'fire').t0, 'a ghost segment that went: the next one still there');
 assert.equal(S.remapTime(full, half, full.duration + 2), half.duration + 2);
 console.log('pace ok');
+
+// A bot's turn (practice): the usual pace up to six actions, less in proportion after, with a floor.
+assert.equal(G.turnPace(1), 0.55);
+assert.equal(G.turnPace(6), 0.55);
+assert.ok(Math.abs(G.turnPace(12) - 0.275) < 1e-9);
+assert.equal(G.turnPace(20), 0.25);
+assert.equal(G.turnPace(0), 0.55);
+console.log('turn pace ok');

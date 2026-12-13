@@ -8,7 +8,7 @@ import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
 import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf, bossFace } from './campaign.js';
-import { GT, hopTime, unitMenu } from './ghost.js';
+import { GT, hopTime, turnPace, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -1395,18 +1395,19 @@ function animated(m) {
       const bot = PRACTICE && !!ui.conn.botKind?.(m.by) && m.by !== practiceMe();
       if (!bot) ghost.skip = false;
       if (!bot) { rewind.done.push([m.action]); rewind.undone = []; } else rewind.done.at(-1)?.push(m.action);
-      if (bot && animOn() && !ghost.skip) await ghostAct(ui.state, m.action);
-      if (animOn() && !(bot && ghost.skip) && m.action?.type === 'move' && m.action.path?.length > 1) await walk(ui.state, m.action);
-      popFrom = m.action?.then?.type === 'attack' ? { before: ui.state, action: m.action } : null;
+      if (bot) ghostTurn(ui.state, m.by);
+      if (bot && !ghost.skip) await (animOn() ? ghostAct : ghostStill)(ui.state, m.action);
+      if (animOn() && !(bot && ghost.skip) && m.action?.type === 'move' && m.action.path?.length > 1) await walk(ui.state, m.action, bot ? ghost.pace / GHOST_PACE : 1);
+      popFrom = m.action?.then?.type === 'attack' ? { before: ui.state, action: m.action, bot } : null;
     }
     if (m.type === 'state' && m.game === ui.game && rewind.next) {
       const r = rewind.next; rewind.next = null;
       await tweenStates(r.from, m.state, r.acts, r.dir);
     }
     onMessage(m);
-    if (m.type === 'event' && m.ended_turn) ghost.skip = false;   // the skip lasts one turn
+    if (m.type === 'event' && m.ended_turn) { ghost.skip = false; ghost.turn = null; }   // the skip lasts one turn
     if (m.type === 'state' && m.game === ui.game) hostSound(m.state);
-    if (m.type === 'state' && popFrom && m.game === ui.game) { const p = popFrom; popFrom = null; if (animOn()) damagePops(p.before, m.state, p.action); }
+    if (m.type === 'state' && popFrom && m.game === ui.game) { const p = popFrom; popFrom = null; if (animOn() || p.bot) damagePops(p.before, m.state, p.action); }
   }).catch((e) => console.warn(e));
 }
 const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -1442,10 +1443,10 @@ function hostSound(after) {
   if (side !== lastSide) { lastSide = side; post({ type: 'libaw-turn', side, co: side === 'player' ? 'Andy' : missionOf(missionId()).boss.co }); }
 }
 const TILE_S = 0.14;   // seconds a tile (story.js DUR.tile)
-async function walk(before, action) {
+async function walk(before, action, pace = 1) {
   const u = before.units[action.unit_id];
   if (!u) return;
-  const path = action.path, t0 = performance.now(), total = (path.length - 1) * TILE_S * 1000;
+  const path = action.path, t0 = performance.now(), total = (path.length - 1) * TILE_S * pace * 1000;
   for (;;) {
     const t = Math.min(1, (performance.now() - t0) / total), f = t * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f));
     const [ax, ay] = path[i], [bx, by] = path[i + 1], r = f - i;
@@ -1458,9 +1459,22 @@ async function walk(before, action) {
 }
 // The ghost on a bot's turn (practice): its cursor, ranges, path and menu acted out before each
 // action, as libaw's replay viewer shows a player's input (ghost.js's timings, at GHOST_PACE).
-// Any click or tap skips the rest of that turn's animation; never on the player's own turn.
+// A long turn plays faster (ghost.js's turnPace, by how many units the bot has), its walks too.
+// A click or tap once it has begun skips the rest of that turn's animation (a scroll doesn't, nor
+// a tap while the bot is still thinking); never on the player's own turn. With animation off or
+// reduced motion each action is one still frame of the same ghost (ghostStill).
 const GHOST_PACE = 0.55;
-const ghost = { skip: false, at: null, active: false };
+const ghost = { skip: false, at: null, active: false, pace: GHOST_PACE, turn: null };
+/** A bot's turn begins (its first action): the pace for its length, and the board brought into
+ *  view if the page was scrolled off it. */
+function ghostTurn(before, by) {
+  const key = `${before.day}:${by}`;
+  if (ghost.turn === key) return;
+  ghost.turn = key;
+  ghost.pace = turnPace(Object.values(before.units).filter((u) => u.owner === by && u.carried_by == null).length + 1, { base: GHOST_PACE });
+  const r = $('board').getBoundingClientRect(), seen = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+  if (seen < r.height * 0.6) $('board').scrollIntoView?.({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+}
 const gwait = (sec) => new Promise((r) => setTimeout(r, sec * 1000));
 function ghostLayer() {
   const svg = $('board');
@@ -1498,7 +1512,7 @@ function ghostMenu(g, [tx, ty], items, chosen, pressed) {
 /** One phase of the ghost: `sec` seconds (paced) of frames drawn by draw(k, g) with k from 0 to 1;
  *  false when skipped. */
 async function ghostPhase(sec, draw) {
-  const ms = sec * GHOST_PACE * 1000, t0 = performance.now();
+  const ms = sec * ghost.pace * 1000, t0 = performance.now();
   for (;;) {
     if (ghost.skip) return false;
     const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
@@ -1507,6 +1521,7 @@ async function ghostPhase(sec, draw) {
     await frame();
   }
 }
+const GHOST_LABELS = { wait: 'Wait', attack: 'Fire', capture: 'Capture', launch: 'Launch', unload: 'Unload', load: 'Load', join: 'Join', supply: 'Supply', repair: 'Repair', hide: 'Hide', unhide: 'Unhide', delete: 'Delete', explode: 'Explode' };
 async function ghostAct(before, a) {
   if (!a || a.type === 'end_turn' || a.type === 'power') return;
   const from = a.type === 'build' ? a.at : a.path?.[0];
@@ -1541,8 +1556,7 @@ async function ghostAct(before, a) {
     }))) return;
     ghost.at = end;
     const t = a.then?.type ?? 'wait';
-    const LABELS = { wait: 'Wait', attack: 'Fire', capture: 'Capture', launch: 'Launch', unload: 'Unload', load: 'Load', join: 'Join', supply: 'Supply', repair: 'Repair', hide: 'Hide', unhide: 'Unhide', delete: 'Delete', explode: 'Explode' };
-    const chosen = LABELS[t] ?? 'Wait', items = unitMenu(null, chosen, { moved: path.length > 1, unit: u });
+    const chosen = GHOST_LABELS[t] ?? 'Wait', items = unitMenu(null, chosen, { moved: path.length > 1, unit: u });
     const pathMarks = { path: new Set(path.slice(1, -1).map(([x, y]) => L.key(x, y))), dest: new Set([L.key(...end)]) };
     if (items.length > 1 || chosen !== 'Wait')
       if (!(await ghostPhase(GT.menu, (k, g) => { draw(pathMarks, u.id); ghostCursorAt(g, end); ghostMenu(g, end, items, chosen, k > 1 - GT.press / GT.menu); }))) return;
@@ -1554,6 +1568,30 @@ async function ghostAct(before, a) {
       ghost.at = target;
       await ghostPhase(t === 'attack' ? GT.attack : GT.target, (k, g) => { draw({ ...pathMarks, ...tm }, u.id); ghostCursorAt(g, target, k > 0.75); });
     }
+  } finally {
+    ghost.active = false;
+    $('board').querySelector(':scope > g.ghostfx')?.remove();
+  }
+}
+
+/** The ghost with animation off or reduced motion: one still frame an action (the unit selected,
+ *  its path, the cursor pressed on the target or where it ends, the chosen order), held a moment. */
+async function ghostStill(before, a) {
+  if (!a || a.type === 'end_turn' || a.type === 'power') return;
+  const from = a.type === 'build' ? a.at : a.path?.[0], u = a.type === 'build' ? null : before.units[a.unit_id];
+  if (!from || (a.type !== 'build' && !u)) return;
+  ghost.active = true;
+  try {
+    const path = a.path ?? [from], end = path[path.length - 1], t = a.then?.type ?? 'wait';
+    const target = ['attack', 'launch', 'unload', 'repair'].includes(t) ? a.then?.target ?? a.then?.to : null;
+    const marks = u ? { path: new Set(path.slice(1, -1).map(([x, y]) => L.key(x, y))), dest: new Set([L.key(...end)]) } : {};
+    if (target) marks[t === 'attack' ? 'attack' : 'pick'] = new Set([L.key(...target)]);
+    board.b.draw(before, { order: order(), marks, selected: u?.id ?? null });
+    const g = ghostLayer(), label = u ? GHOST_LABELS[t] ?? 'Wait' : a.unit ?? a.kind;
+    ghostCursorAt(g, target ?? end, true);
+    if (!target && label && label !== 'Wait') ghostMenu(g, end, [label], label, true);
+    ghost.at = target ?? end;
+    for (const t0 = performance.now(), ms = 800 * ghost.pace / GHOST_PACE; !ghost.skip && performance.now() - t0 < ms;) await gwait(0.04);
   } finally {
     ghost.active = false;
     $('board').querySelector(':scope > g.ghostfx')?.remove();
@@ -1574,7 +1612,7 @@ function damagePops(before, after, action) {
     g.setAttribute('x', (x + 0.5) * TILE); g.setAttribute('y', (y + 0.3) * TILE);
     g.setAttribute('class', 'dmgpop'); g.textContent = shown(after, x, y) ? `−${lost}` : 'KO';
     svg.append(g);
-    g.animate?.([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(-${TILE * 0.5}px)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' });
+    if (animOn()) g.animate?.([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(-${TILE * 0.5}px)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' });
     setTimeout(() => g.remove(), 1100);
   }
 }
@@ -1592,9 +1630,15 @@ function practiceOpts() {
 
 async function setupPractice() {
   ui.conn = await new LocalConn().open();
-  // A click or tap anywhere during a bot's turn skips the ghost to the end of that turn.
-  document.addEventListener('pointerdown', () => {
-    if (ui.state && ui.state.current !== practiceMe() && ui.conn.botKind?.(ui.state.current)) {
+  // A click or tap anywhere once a bot's turn is playing skips the ghost to the end of that turn.
+  // A tap, not a touch: scrolling the page (a pointercancel, or a finger that moved) skips nothing.
+  let down = null;
+  document.addEventListener('pointerdown', (e) => { down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() }; }, true);
+  document.addEventListener('pointercancel', () => { down = null; }, true);
+  document.addEventListener('pointerup', (e) => {
+    const d = down; down = null;
+    if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12 || performance.now() - d.t > 700) return;
+    if (ghost.turn && ui.state && ui.state.current !== practiceMe() && ui.conn.botKind?.(ui.state.current)) {
       ghost.skip = true; $('board').querySelector(':scope > g.ghostfx')?.remove();
     }
   }, true);

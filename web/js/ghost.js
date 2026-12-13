@@ -20,6 +20,12 @@ export const GT = {
 export const hopTime = (tiles) => Math.min(0.7, Math.max(0.12, 0.06 + 0.035 * tiles));
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
+/** The ghost's pace on a bot's turn (practice): `base` while the turn is short (up to `easy`
+ *  actions), then less in proportion, so a long turn takes about as long as one of `easy` actions;
+ *  never under `least`, which a person can still follow. */
+export const turnPace = (actions, { base = 0.55, easy = 6, least = 0.25 } = {}) =>
+  Math.max(least, Math.min(base, (base * easy) / Math.max(1, actions)));
+
 /** The menu option that picks each kind of step. */
 export const LABEL = { fire: 'Fire', capture: 'Capture', join: 'Join', load: 'Load', unload: 'Unload', supply: 'Supply', hide: 'Hide',
   unhide: 'Unhide', explode: 'Explode', launch: 'Launch', repair: 'Repair', delete: 'Delete' };
