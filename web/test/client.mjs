@@ -40,6 +40,8 @@ async function page(touch, url = base, plan = null) {
     await p.evaluate((start) => postMessage({ type: 'libaw-plan', plan: { start, steps: [], title: 'test' } }, '*'), plan);
   }
   await p.locator('#board g.unit').first().waitFor({ state: 'attached', timeout: 30000 });
+  // The campaign is ready once its orders are written (a deployed page can lag the board).
+  if (!plan) await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 }).catch(() => {});
   await p.waitForTimeout(800);
   const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
   const tap = async (x, y) => { const [a, b] = await at(x, y); if (touch) await p.touchscreen.tap(a, b); else await p.mouse.click(a, b); await p.waitForTimeout(350); };

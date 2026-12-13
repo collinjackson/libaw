@@ -50,6 +50,8 @@ assert.match(ordersHTML(info, { day: 2, brief: true }), /<details class="brief" 
   assert.match(today, /\u2611<\/span> Goal 1 <b>\+1,000 G \u2713<\/b>/);
   assert.match(today, /Fresh news/); assert.doesNotMatch(today, /Old news/);
   assert.match(today, /<summary>2 more<\/summary>/, 'three open objectives shown, two behind "more"');
+  const newest = ordersHTML({ ...info, objectives: [o(2), o(3), o(4), o(5, { phase: 3 })] }, { day: 6 });
+  assert.ok(newest.indexOf('Goal 5') < newest.indexOf('Goal 2'), 'the newest objectives come first');
   const later = ordersHTML(fake, { day: 5, wired: { 1: true }, doneDay: { 1: 4 } });
   assert.doesNotMatch(later, /Goal 1 <b>/); assert.match(later, /<summary>1 completed<\/summary>/);
   assert.doesNotMatch(later, /Fresh news/);

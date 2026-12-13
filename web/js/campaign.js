@@ -35,7 +35,8 @@ export function ordersHTML(info, { news = [], fresh = new Set(), wired = {}, day
   const shown = info.objectives.filter((o) => o.shown && o.text !== 'Capture a megabase door');
   const reward = (o) => (o.reward ? ` <span class="rw">+${G(o.reward)}</span>` : '');
   const line = (o) => `<li><span class="box" aria-hidden="true">\u2610</span> ${esc(o.text)}${reward(o)}${o.equipment ? ' <span class="eq">+ new equipment</span>' : ''}</li>`;
-  const open = shown.filter((o) => !o.done);
+  // Newest first: the objectives the latest orders brought stay in view.
+  const open = shown.filter((o) => !o.done).map((o, i) => [o, i]).sort((a, b) => (b[0].phase ?? 0) - (a[0].phase ?? 0) || a[1] - b[1]).map(([o]) => o);
   const today = shown.filter((o) => o.done && wired[o.id] && (doneDay[o.id] ?? day) === day);
   const past = shown.filter((o) => o.done && !today.includes(o));
   const final = info.doors_open
