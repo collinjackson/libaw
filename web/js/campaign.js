@@ -59,7 +59,6 @@ ${pastLine}<details class="brief"${(brief ?? day <= 1) ? ' open' : ''}><summary>
 <li>Pick an order: Fire, Capture, Launch, Wait. Hold a unit to see its range.</li>
 <li>Tap a base to build. Objectives unlock units and pay funds.</li>
 <li>An Infantry on a silo can Launch: 3 damage to all within two squares.</li>
-<li>Intel: a unit parked on a megabase door stops it producing.</li>
 </ol></details>`;
 }
 

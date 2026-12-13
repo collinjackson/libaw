@@ -62,6 +62,9 @@ function shiftAction(a, [dx, dy]) {
   return out;
 }
 
+/** The most time a hosted bot's turn may take in all before the greedy bot plays the rest of it. */
+export const HOSTED_TURN_MS = 45000;
+
 export class LocalConn {
   constructor() {
     this.onMessage = () => {};
@@ -446,6 +449,9 @@ export class LocalConn {
     const s = g.state;
     const key = `${s.day}:${s.current}`;
     if (g.hostedDown === key) return this.engineMove(g);
+    // A turn gets HOSTED_TURN_MS of the hosted bot's time in all; past that the greedy bot finishes it.
+    if (g.hostedTurn?.key !== key) g.hostedTurn = { key, ms: 0 };
+    if (g.hostedTurn.ms > (this.hostedTurnMs ?? HOSTED_TURN_MS)) { this.hostedFailed(g, 'its turn ran long'); return this.engineMove(g); }
     const t0 = performance.now();
     try {
       const { state: seen, shift } = hostedView(s);
@@ -465,6 +471,8 @@ export class LocalConn {
     } catch (e) {
       this.hostedFailed(g, e.name === 'AbortError' ? 'it took too long' : 'it is offline');
       return this.engineMove(g);
+    } finally {
+      g.hostedTurn.ms += performance.now() - t0;
     }
   }
   hostedFailed(g, why, quiet = false) {

@@ -60,7 +60,7 @@
       { "line": "Enough waiting. Black Hole advances!" } ] },
     { "id": "infantry", "when": { "all": [{ "phase_is": 1 }, { "any": [{ "day": 5 }, { "kills": 3 }] }] }, "effects": [
       { "phase": 2 },
-      { "news": "The megabase has started building Infantry (2,000 G a day) at its doors. Intel: a unit parked on a door stops it producing." },
+      { "news": "The megabase has started building Infantry (2,000 G a day) at its doors." },
       { "line": "The megabase wakes. Infantry, roll out!" },
       { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "reveal", "when": { "all": [{ "phase_is": 2 }, { "any": [{ "day": 6 }, { "kills": 6 }] }] }, "effects": [

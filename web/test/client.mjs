@@ -62,7 +62,7 @@ async function page(touch, url = base, plan = null) {
     await tap(...from); await tap(...to); if (touch && (from[0] !== to[0] || from[1] !== to[1])) await tap(...to);
     const m = await menu();
     if (order === 'Wait' && !m) return m;   // Wait alone: no menu
-    assert.ok(m.split('|').includes(order), `menu at ${to}: ${m}`);
+    assert.ok(m.split('|').includes(order), `${touch ? 'touch' : 'mouse'}: menu at ${to}: ${m}`);
     await choose(order);
     return m;
   };
@@ -74,8 +74,39 @@ async function page(touch, url = base, plan = null) {
 for (const touch of [false, true]) {
   const how = touch ? 'touch' : 'mouse';
   const t = await page(touch);
-  if (touch) { await t.p.locator('#p-close').click(); await t.p.waitForTimeout(400); }
-  await t.tap(5, 11);   // the first touch folds the orders
+  // A touch on the board never lands on a square that moved under it. Side by side (mouse here)
+  // the orders stay open and the board stays put; stacked (touch here) the first touch folds them
+  // at once and the page scrolls to keep the board under the finger, or, when it can't, that touch
+  // does nothing else (here: no unit selected).
+  const boardAt = () => t.p.locator('#board').evaluate((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; });
+  const marked = () => t.p.locator('#board g.marks > g:first-child > *').count();
+  if (touch) await t.p.locator('#board').scrollIntoViewIfNeeded();
+  const at0 = await boardAt();
+  await t.tap(4, 10);
+  await t.p.waitForTimeout(500);
+  assert.equal(await t.p.locator('#p-practice[open]').count(), touch ? 0 : 1, `${how}: orders ${touch ? 'folded' : 'still open'} after a touch on the board`);
+  const stayed = JSON.stringify(await boardAt()) === JSON.stringify(at0);
+  // Touch: no unit tip over the squares by the finger after a tap.
+  if (touch) assert.equal(await t.p.locator('#utip:not([hidden])').count(), 0, `${how}: no tip after a tap`);
+  if (!touch) assert.ok(stayed, `${how}: the board stayed put`);
+  assert.equal((await marked()) > 0, stayed, `${how}: the unit is selected only if the board stayed put`);
+  if (stayed) { await t.p.keyboard.press('Escape'); await t.p.waitForTimeout(300); }   // let it go
+  assert.equal(await marked(), 0, `${how}: let go`);
+  if (touch) {
+    // iOS Safari's tap: touch pointer events, then emulated mouse events and a click that is a
+    // plain MouseEvent. No unit tip may appear over the squares by the finger.
+    await t.p.locator('#board').evaluate((svg) => {
+      const q = new DOMPoint(4.5 * 40, 10.5 * 40).matrixTransform(svg.getScreenCTM());
+      const o = { bubbles: true, cancelable: true, clientX: q.x, clientY: q.y, view: window };
+      for (const type of ['pointerdown', 'pointerup']) svg.dispatchEvent(new PointerEvent(type, { ...o, pointerType: 'touch', isPrimary: true }));
+      svg.dispatchEvent(new MouseEvent('mousemove', o));
+      svg.dispatchEvent(new MouseEvent('click', o));
+    });
+    await t.p.waitForTimeout(400);
+    assert.ok((await marked()) > 0, `${how}: an iOS tap selects`);
+    assert.equal(await t.p.locator('#utip:not([hidden])').count(), 0, `${how}: no tip after an iOS tap`);
+    await t.p.keyboard.press('Escape'); await t.p.waitForTimeout(300);
+  }
   // A base lists only what it builds and is unlocked: no locked rows, no hints, no ships.
   await t.tap(4, 11);
   assert.match(await t.menu(), /^Infantry[^|]*\|Mech[^|]*$/, `${how}: build menu ${await t.menu()}`);

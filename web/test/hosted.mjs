@@ -10,10 +10,12 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const wasm = readFileSync(here('../pkg/libaw_wasm_bg.wasm'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-async function game(fetchImpl) {
+async function game(fetchImpl, opts = {}) {
   globalThis.fetch = fetchImpl;
   const c = await new LocalConn().open(wasm);
   c.hosted = { url: 'https://relay.test/practice/bot/search-ai', name: 'Search AI' };
+  Object.assign(c, opts);
+  game.conn = c;
   const seen = [];
   c.onMessage = (m) => seen.push(m);
   await c.request({ type: 'create', practice: {}, luck: 'best' });   // the free game: Black Hole acts from day 1
@@ -45,4 +47,18 @@ assert.ok(seen.filter((m) => m.type === 'event' && m.by !== 1 && m.action.type !
 // An error status: the same.
 ({ seen } = await game(async () => new Response(JSON.stringify({ ok: false, error: 'Search AI took too long' }), { status: 504 })));
 assert.equal(seen.filter((m) => m.type === 'hosted' && !m.ok).length, 1);
+// Slow answers (each in time, the turn too long in all): past the turn's budget the greedy bot
+// finishes the turn, with one note; the turn never hangs.
+let asked = 0;
+const { seen: seen2, c: conn } = await game(async () => {
+  const conn = game.conn;
+  asked += 1;
+  await tick(30);
+  return new Response(JSON.stringify({ ok: true, action: conn.engineMove(conn.game) }), { status: 200 });
+}, { hostedTurnMs: 50 });
+const slow = seen2.filter((m) => m.type === 'hosted' && !m.ok);
+assert.equal(slow.length, 1);
+assert.match(slow[0].note, /ran long/);
+assert.ok(asked >= 1 && asked <= 3, `asked ${asked} times`);
+assert.equal(conn.game.state.current, conn.game.practice.player, 'the turn came back');
 console.log('hosted ok: answers played, offline and errors fall back to the greedy bot with a note');

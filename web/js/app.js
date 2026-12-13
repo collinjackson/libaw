@@ -12,6 +12,12 @@ import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// ?qa=1: a read-only view of the game for automated playthroughs (they still play by clicks and taps).
+if (params.get('qa') === '1') {
+  const copy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  globalThis.__qa = { state: () => copy(ui.state), legal: () => copy(ui.legal), me: () => ui.me, myTurn: () => isMyTurn(), over: () => copy(ui.over), busy: () => !!ui.conn?.game?.busy,
+    trace: () => copy({ ...trace, selected: ui.selected, aim: !!ui.aim, pending: !!ui.pending, mode: ui.mode?.kind ?? null }) };
+}
 // planner.html: the engine runs in the page (js/local.js) and one seat plays every side.
 const PLANNER = document.body.dataset.planner === '1';
 // practice.html: the planner on the engine's practice sandbox (libaw::practice), the targets' side passing.
@@ -222,7 +228,12 @@ function onMessage(m) {
 
 function playerName(id) {
   const p = ui.info?.players?.find((q) => q.id === id);
-  return p ? `${p.name || 'Player ' + (p.seat + 1)} (${p.co})` : `player ${id}`;
+  if (!p) return `player ${id}`;
+  const name = p.name || 'Player ' + (p.seat + 1);
+  // The campaign: Sturm commands Black Hole throughout (his CO bonuses, if any, are in the
+  // players panel in plain words), and the player's army has no CO to name.
+  if (campaignOn()) return id === ui.me ? name : `Sturm · ${name}`;
+  return `${name} (${p.co})`;
 }
 function nextPlayer(id) {
   const ps = ui.state?.players ?? [];
@@ -307,8 +318,9 @@ function renderPlayers() {
     const props = s.buildings.filter(([, , b]) => b.owner === p.id).length;
     const units = Object.values(s.units).filter((u) => u.owner === p.id).length;
     const scop = p.scop_cost || 0, cop = p.cop_cost || 0, meter = p.meter || 0;
+    const coNote = campaignOn() && p.id !== ui.me ? ` · ${p.co && p.co !== 'No CO' ? `${esc(p.co)}'s own CO bonuses, no powers` : 'no CO bonuses or powers'}` : '';
     d.innerHTML = `<span class="sw"></span><span class="nm">${esc(playerName(p.id))}${p.id === ui.me ? ' <span class="badge">you</span>' : ''}${pw}${p.eliminated ? ' <span class="badge">out</span>' : ''}</span><span class="funds">${funds}</span>
-      <span class="sub">${props} properties${ui.income?.[p.id] != null ? ` · +${Number(ui.income[p.id]).toLocaleString()} G/day` : ''} · ${units} units · army ${L.armyValue(s, p.id, ui.data.units).toLocaleString()} G${s.fog && p.id !== ui.me ? ' (seen)' : ''}${s.powers ? ` · meter ${meter.toLocaleString()}${scop ? ' / ' + scop.toLocaleString() : ''}` : ''}</span>
+      <span class="sub">${props} properties${ui.income?.[p.id] != null ? ` · +${Number(ui.income[p.id]).toLocaleString()} G/day` : ''} · ${units} units · army ${L.armyValue(s, p.id, ui.data.units).toLocaleString()} G${s.fog && p.id !== ui.me ? ' (seen)' : ''}${coNote}${s.powers ? ` · meter ${meter.toLocaleString()}${scop ? ' / ' + scop.toLocaleString() : ''}` : ''}</span>
       ${s.powers && scop ? `<span class="meter"><i style="width:${Math.min(100, (100 * meter) / scop)}%"></i>${cop ? `<b style="left:${(100 * cop) / scop}%"></b>` : ''}</span>` : ''}`;
     box.append(d);
   });
@@ -331,12 +343,20 @@ function unitTip(t) {
   tip.hidden = false;
   const r = new DOMPoint((t[0] + 0.5) * TILE, t[1] * TILE).matrixTransform($('board').getScreenCTM());
   const w = tip.offsetWidth, h = tip.offsetHeight;
+  if (pointerKind !== 'mouse') {
+    // Touch: docked at the screen's edge away from the finger, never over the board near it.
+    tip.style.left = `${Math.round((innerWidth - w) / 2)}px`;
+    tip.style.top = `${r.y > innerHeight / 2 ? 8 : innerHeight - h - 8}px`;
+    return;
+  }
   tip.style.left = `${Math.round(Math.min(Math.max(4, r.x - w / 2), innerWidth - w - 4))}px`;
   tip.style.top = `${Math.round(r.y - h - 10 < 4 ? r.y + TILE + 6 : r.y - h - 10)}px`;
 }
 
 function showInfo(t) {
-  unitTip(t);
+  // Touch: no hover tip (a tap's emulated mousemove would put it over the squares near the finger);
+  // holding a unit shows it, docked to the screen's far edge.
+  unitTip(pointerKind === 'mouse' ? t : null);
   hoverForecast(t);
   if (pointerKind === 'mouse' && t && ui.selected != null && !ui.pending && !ui.mode) traceTo(t);
   const s = ui.state;
@@ -517,7 +537,7 @@ function setupTraceDrag() {
 function onTile(x, y, e) {
   if (!ui.state) return;
   const k = L.key(x, y);
-  if (PRACTICE) { showInfo([x, y]); ui.threat = null; if (e?.pointerType && e.pointerType !== 'mouse') unitTip(null); }
+  if (PRACTICE) { showInfo([x, y]); ui.threat = null; if (touchy(e)) unitTip(null); }
   if (ui.aim && ui.aim.x === x && ui.aim.y === y) { const a = ui.aim.a; ui.aim = null; act(a); return; }
   if (ui.aim) { ui.aim = null; clearForecast(); closeMenu(); }
   if (ui.mode?.kind === 'pick') {
@@ -618,6 +638,9 @@ async function confirmFire(a, x, y) {
 
 // With a mouse, the forecast follows the cursor over each target after Fire (a click there fires).
 let hoverKey = null, pointerKind = 'mouse';
+// A touch, not a mouse, for the unit tip: the event's own pointer type, else the last pointer seen
+// (a tap's click isn't a PointerEvent in every browser, and its emulated mouse events aren't a mouse).
+const touchy = (e) => (e?.pointerType || pointerKind) !== 'mouse';
 addEventListener('pointermove', (e) => { pointerKind = e.pointerType; }, { passive: true });
 addEventListener('pointerdown', (e) => { pointerKind = e.pointerType; }, { passive: true });
 async function hoverForecast(t) {
@@ -811,6 +834,9 @@ async function act(action) {
     render();
   }
 }
+
+/** practice.html's stacked layout (the orders above the board). */
+const STACKED = '(max-width: 860px)';
 
 /** Practice (not plans): with nothing left to do (no unit can act, nothing to build), the turn ends
  *  by itself after a beat, saying so. Clicks don't stop it; Undo afterwards does (a position
@@ -1100,11 +1126,24 @@ function playEvent(m) {
 }
 function campaignReset() {
   Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false });
-  Object.assign(camp, { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false });
+  Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false });
   hideTaunt();
   $('p-over')?.setAttribute('hidden', '');
 }
 // An event's campaign news (local.js): objectives paid, a new phase, objectives added.
+// A megabase door held: once a game, when the player first ends a move on a sealed door, a line
+// confirms what they found (nothing says so beforehand: it's theirs to discover).
+const DOOR_FOUND = 'The door is jammed: Sturm can\u2019t deploy here while you hold it.';
+function doorFound(m) {
+  if (camp.doorFound || m.by !== practiceMe() || m.action?.type !== 'move' || camp.info?.doors_open) return;
+  const end = m.action.path?.at(-1);
+  if (!end || ['load', 'join'].includes(m.action.then?.type) || !(camp.info?.doors ?? []).some((d) => same(d, end))) return;
+  camp.doorFound = true;
+  camp.news.push({ text: DOOR_FOUND, day: m.day, key: 'door' });
+  camp.fresh.add('door');
+  banner(DOOR_FOUND, 3200);
+  campaignRefresh();
+}
 function campaignEvent(m) {
   const c = m.campaign;
   if (!c) return;
@@ -1478,14 +1517,25 @@ async function setupPractice() {
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
   // The Field Orders: open on the first visit; then as last left (phones: folded unless last left open).
-  // The Field Orders: the × folds them into the pouch, the pouch brings them back, and the first
-  // touch on the board folds them (they reopen when there are new orders).
+  // The Field Orders: the × folds them into the pouch, the pouch brings them back, and on phones
+  // the first touch on the board folds them (they reopen when there are new orders).
   const memo = $('p-practice');
   if (memo?.tagName === 'DETAILS' && !PLAN) {
     memo.querySelector('summary')?.addEventListener('click', (e) => e.preventDefault());
     $('p-close')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setOrders(false); });
     $('p-pouch')?.addEventListener('click', () => setOrders(true));
-    $('board')?.addEventListener('pointerup', () => { if (memo.open) setTimeout(() => setOrders(false), 0); });
+    // Side by side (wide screens) the orders stay until their ×: folding them would refit the board
+    // under the pointer mid-move. Stacked (phones) they sit above the board: the first touch on the
+    // board folds them at once, the page scrolls so the board stays under the finger, and if it
+    // can't (the board moved) that touch only folds them.
+    $('board')?.addEventListener('pointerup', () => {
+      if (!memo.open || !matchMedia(STACKED).matches) return;
+      const top = $('board').getBoundingClientRect().top;
+      setOrders(false, { animate: false });
+      const moved = $('board').getBoundingClientRect().top - top;
+      if (moved) scrollBy(0, moved);
+      if (Math.abs($('board').getBoundingClientRect().top - top) > 4) { hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400); }
+    });
     $('p-over')?.querySelector('button')?.addEventListener('click', () => practiceStart());
   }
   document.body.classList.toggle('plan', PLAN);
@@ -1663,7 +1713,7 @@ function practiceEvent(m) {
   if (g?.plan) { planEvent(m); return; }
   const P = g?.practice;
   if (!P) return;
-  if (P.campaign) { campaignEvent(m); playEvent(m); }
+  if (P.campaign) { campaignEvent(m); playEvent(m); doorFound(m); }
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
   else if (['engine', 'hosted'].includes(ui.conn.botKind?.(m.by))) { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
   else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }

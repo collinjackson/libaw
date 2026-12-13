@@ -945,6 +945,9 @@ mod tests {
         // Orange Star on two of the three doors when the Infantry phase comes (day 5).
         let ids: Vec<UnitId> = s.units.values().filter(|u| u.owner == PLAYER).map(|u| u.id).take(2).collect();
         for (id, d) in ids.iter().zip(doors(&s)) { let u = s.units.get_mut(id).unwrap(); (u.x, u.y) = d; }
+        // A sealed door offers no Capture (holding it is the only thing to do there).
+        let on_door = |a: &Action| matches!(a, Action::Move { then: Then::Capture, path, .. } if doors(&s).contains(path.last().unwrap()));
+        assert!(!crate::actions::legal_actions(&s).iter().any(on_door));
         end_turn(&mut s);
         let r = end_turn(&mut s);
         assert_eq!(r.phase, Some(2));

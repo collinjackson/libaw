@@ -41,6 +41,8 @@ assert.match(html, /Operation Hard Rain &middot; Day 1/);
 assert.match(html, /<details class="brief" open>/, 'the briefing is open on day 1');
 assert.match(ordersHTML(info, { day: 2 }), /<details class="brief">/, 'and folded after');
 assert.match(ordersHTML(info, { day: 2, brief: true }), /<details class="brief" open>/, 'unless the player opened it');
+// The doors are the player's to discover: the briefing says nothing about holding them.
+assert.doesNotMatch(html.replace(/<li class="final">.*?<\/li>/s, ''), /door/i, 'no door hint up front');
 {
   // Done objectives: shown checked with the reward on the day they're done, then counted in
   // "N completed"; news shows on its day only; at most MAX_SHOWN lines open.
