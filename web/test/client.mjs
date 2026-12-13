@@ -50,6 +50,12 @@ async function page(touch, url = base, plan = null) {
   // The campaign is ready once its orders are written (a deployed page can lag the board).
   if (!plan) await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 }).catch(() => {});
   await p.waitForTimeout(800);
+  if (!plan && touch) {
+    // A phone shows the board first, the Field Orders below it: the whole board is on the first screen.
+    const box = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { board: r('#board'), orders: r('#p-practice'), vh: innerHeight }; });
+    assert.ok(box.board.top < box.orders.top, 'phone: the board above the orders');
+    assert.ok(box.board.bottom <= box.vh, `phone: the board fits the first screen (${Math.round(box.board.bottom)} of ${box.vh})`);
+  }
   const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
   const tap = async (x, y) => { const [a, b] = await at(x, y); if (touch) await p.touchscreen.tap(a, b); else await p.mouse.click(a, b); await p.waitForTimeout(350); };
   const menu = async () => (await p.locator('#menu:not([hidden]) button').allInnerTexts()).join('|');

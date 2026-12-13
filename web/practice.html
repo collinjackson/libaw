@@ -32,7 +32,7 @@
     .dmgpop { font: 800 22px system-ui, sans-serif; fill: #fff; stroke: #b3261e; stroke-width: 5px; paint-order: stroke; text-anchor: middle; pointer-events: none; transform-box: fill-box; }
     /* Practice: the board and the Field Orders side by side, half and half; folded, the orders
        shrink to a tab and the board takes the room (it refits as its frame resizes). Phones: the
-       orders above the board. */
+       board first, the orders below it. */
     body:not(.plan) .layout { grid-template-columns: minmax(0, 1fr) auto; }
     body:not(.plan) aside.side { width: min(50vw - 24px, 720px); transition: width .28s ease; }
     body:not(.plan).orders-folded aside.side { width: 64px; }
@@ -96,7 +96,8 @@
     @media (prefers-reduced-motion: reduce) { body:not(.plan) aside.side { transition: none; } }
     @media (max-width: 860px) {
       body:not(.plan) .layout { grid-template-columns: minmax(0, 1fr); }
-      body:not(.plan) aside.side, body:not(.plan).orders-folded aside.side { width: auto; order: -1; }
+      /* The board first, the orders below it: a phone shows the map without scrolling. */
+      body:not(.plan) aside.side, body:not(.plan).orders-folded aside.side { width: auto; }
       body:not(.plan).orders-folded .pouch { flex-direction: row; width: auto; padding: 4px 12px; gap: 8px; align-self: flex-end; }
       body:not(.plan).orders-folded .pouch svg { width: 26px; height: 28px; }
       body:not(.plan) .orders .memo { font-size: 14.5px; padding: 0 16px 14px; }
