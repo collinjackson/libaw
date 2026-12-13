@@ -315,7 +315,7 @@ pub fn builds(s: &State) -> Vec<(Pos, U)> {
                 && builds_here(b.terrain, name)
                 && !s.banned.contains(&name)
                 && crate::rules::lab_allows(s, me, name)
-                && s.quota_allows(me, name)
+                && s.quota_allows_at(me, name, pos)
                 && co::price(info.cost as i64, &p.co, &p.power) <= p.funds
             {
                 out.push((pos, name));
@@ -353,7 +353,7 @@ pub fn build_menu(s: &State, at: Pos) -> Vec<(U, i64)> {
     let Some(p) = b.owner.and_then(|o| s.player(o)) else { return vec![] };
     let classes = build_classes(b.terrain, p);
     let mut out: Vec<(U, i64)> = tables().units()
-        .filter(|(name, info)| classes.contains(&info.move_type) && builds_here(b.terrain, *name) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name) && s.quota_allows(p.id, *name))
+        .filter(|(name, info)| classes.contains(&info.move_type) && builds_here(b.terrain, *name) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name) && s.quota_allows_at(p.id, *name, at))
         .map(|(name, info)| (name, co::price(info.cost as i64, &p.co, &p.power)))
         .collect();
     out.sort_by_key(|&(name, cost)| (cost, tables().unit(name).cost));

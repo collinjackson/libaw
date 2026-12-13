@@ -37,8 +37,8 @@
     { "acts": false, "builds": [], "income": 0, "co": "No CO" },
     { "acts": true, "builds": [], "income": 0, "co": "No CO" },
     { "acts": true, "builds": ["Infantry"], "income": 2000, "co": "No CO" },
-    { "acts": true, "builds": ["Infantry", "Lander", "Cruiser", "B-Copter", "T-Copter"], "income": 4000, "co": "No CO" },
-    { "acts": true, "builds": ["Infantry", "Tank", "B-Copter", "Lander", "Cruiser", "T-Copter"], "income": 5000, "co": "No CO" },
+    { "acts": true, "builds": [], "income": 4000, "co": "No CO", "builds_at": [{ "at": [[11, 4], [12, 4]], "builds": ["Lander", "Cruiser", "B-Copter", "T-Copter"] }] },
+    { "acts": true, "builds": ["Tank"], "income": 5000, "co": "No CO", "builds_at": [{ "at": [[11, 4], [12, 4]], "builds": ["Lander", "Cruiser", "B-Copter", "T-Copter"] }] },
     { "acts": true, "builds": null, "income": null, "co": "Sturm", "doors_open": true }
   ],
   "objectives": [
@@ -62,23 +62,23 @@
       { "phase": 2 },
       { "news": "The megabase has started building Infantry (2,000 G a day) at its doors. Intel: a unit parked on a door stops it producing." },
       { "line": "The megabase wakes. Infantry, roll out!" },
-      { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Infantry", "at": [4, 4] }, { "kind": "Infantry", "at": [5, 4] }, { "kind": "Infantry", "at": [6, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "reveal", "when": { "all": [{ "phase_is": 2 }, { "any": [{ "day": 6 }, { "kills": 6 }] }] }, "effects": [
       { "phase": 3 },
-      { "news": "Our scouts report a harbor and an airfield to the south: we're on an island! Take the port and the airport for ships and planes. Black Hole's islet to the east has a port and an airport, and now builds ships and copters there." },
+      { "news": "Our scouts report a harbor and an airfield to the south: we're on an island! Take the port and the airport for ships and planes. The megabase is retooling: Black Hole now builds ships and copters on its islet to the east." },
       { "line": "So you found the sea. My navy has been waiting." },
       { "reveal": { "region": null, "grants": [{ "at": [11, 4], "terrain": 94, "owner": 2 }, { "at": [12, 4], "terrain": 93, "owner": 2 }, { "at": [12, 5], "terrain": 91, "owner": 2 }] } },
       { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4], "cargo": ["B-Copter", "B-Copter"] }], "news": "A Black Hole Cruiser arrives from the east with air support: two B-Copters aboard." } } ] },
     { "id": "armor", "when": { "all": [{ "phase_is": 3 }, { "any": [{ "day": 7 }, { "kills": 10 }] }] }, "effects": [
       { "phase": 4 },
-      { "news": "Black Hole's megabase now builds Tanks and B-Copters (4,000 G a day). Its turrets now fire on anything parked at its doors: 2 HP each Black Hole turn." },
+      { "news": "Black Hole's megabase now builds Tanks, its islet ships and copters (5,000 G a day). Its turrets now fire on anything parked at its doors: 2 HP each Black Hole turn." },
       { "line": "Armor! Copters! Now it gets interesting." },
-      { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "sturm", "when": { "all": [{ "phase_is": 4 }, { "day": 10 }] }, "effects": [
       { "phase": 5 },
       { "news": "Sturm has taken command himself: full production, Fighters and Bombers too, and his troops take our fire well and cross any ground like road." },
       { "line": "Enough games. I'll handle you personally." },
-      { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in." } } ] },
+      { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": { "phase": 4 }, "effects": [
       { "damage": { "owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The megabase's turrets hit {n} of our units at its doors." } } ] },
     { "id": "landing", "when": { "all": [{ "phase": 3 }, { "captured": [7, 14] }] }, "effects": [

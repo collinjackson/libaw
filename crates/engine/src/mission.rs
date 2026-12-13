@@ -87,6 +87,16 @@ pub struct Phase {
     /// Whether the megabase's doors can be captured in this phase.
     #[serde(default)]
     pub doors_open: bool,
+    /// Build lists for particular buildings, in place of `builds` there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builds_at: Vec<BuildsAt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildsAt {
+    pub at: Vec<(u16, u16)>,
+    pub builds: Vec<UnitType>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -220,11 +230,14 @@ pub struct Spawn {
     #[serde(default)]
     pub from_doors: bool,
     /// What the orders say when they arrive ("{units}" is replaced by the list, "a Tank and a
-    /// B-Copter"); and when doors keep them all in.
+    /// B-Copter"); when other players' units on the doors keep them all in; when the owner's own
+    /// units fill the doors.
     #[serde(default)]
     pub news: Option<String>,
     #[serde(default)]
     pub blocked: Option<String>,
+    #[serde(default)]
+    pub crowded: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

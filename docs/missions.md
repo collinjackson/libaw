@@ -21,7 +21,7 @@ starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(st
 | `players` | `[{"co": "No CO", "funds": 8000}, ...]` for players 1, 2... in turn order. Player 1 is the human |
 | `units` | `[{"owner": 1, "kind": "Infantry", "at": [x, y]}, ...]` |
 | `builds` | Unit kinds player 1 may build from the start |
-| `phases` | The opponent's phases, starting in phase 0: `{"acts": bool, "builds": [kinds] or null (anything), "income": G a day or null (its properties'), "co": name, "doors_open": bool}` |
+| `phases` | The opponent's phases, starting in phase 0: `{"acts": bool, "builds": [kinds] or null (anything), "income": G a day or null (its properties'), "co": name, "doors_open": bool, "builds_at": [{"at": [[x, y], ...], "builds": [kinds]}]}`. `builds_at` gives particular buildings their own list |
 | `objectives` | See below |
 | `triggers` | See below |
 
@@ -64,13 +64,14 @@ Effects run in order:
 - `{"spawn": {"owner": 2, "units": [{"kind": "Lander", "at": [x, y], "cargo": ["Infantry"]}], "from_doors": false, "news": "...{units}...", "blocked": "..."}}`:
   units arrive, already moved, each on its square or the nearest free one. With `from_doors` they come out
   of free megabase doors, and none when every door is taken. `news` is added to the orders when any arrive
-  (`{units}` lists them); `blocked` when doors kept them all in
+  (`{units}` lists them); `blocked` when other players' units on the doors kept them all in, `crowded` when
+  the owner's own units did
 - `{"funds": {"player": 1, "amount": 3000}}`
 - `{"unlock": ["Fighter"]}`: player 1 may build these
 - `{"reveal": {"region": null, "grants": [{"at": [x, y], "terrain": 94, "owner": 2}]}}`: the area in play
   changes, and buildings change hands
-- `{"damage": {"owner": 1, "tiles": "doors" or [[x, y]...], "amount": 20, "min": 10}}`: units there lose
-  HP (of 100), never below `min`
+- `{"damage": {"owner": 1, "tiles": "doors" or [[x, y]...], "amount": 20, "min": 10, "news": "...{n}..."}}`:
+  units there lose HP (of 100), never below `min`; `news` when any are hit
 
 Missions are checked on load (`Mission::parse`): a rectangular map, unknown fields refused, and every
 trigger, objective and phase that's named must exist.

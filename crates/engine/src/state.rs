@@ -188,19 +188,33 @@ pub struct State {
 }
 
 /// A practice campaign's limits on one player: the only units it may build (at any of its
-/// buildings), and its income each day in place of its properties' funds (None: its properties').
+/// buildings, or only at `at` when that's given), and its income each day in place of its
+/// properties' funds (None: its properties'; the player's first quota's counts).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Quota {
     pub player: PlayerId,
     pub builds: Vec<crate::data::UnitType>,
     #[serde(default)]
     pub income: Option<i64>,
+    /// The buildings this quota is for (empty: all the player's other buildings).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<(u16, u16)>,
 }
 
 impl State {
-    /// Whether the campaign's quotas (if any) let `who` build `kind`.
+    /// Whether the campaign's quotas (if any) let `who` build `kind` somewhere.
     pub fn quota_allows(&self, who: PlayerId, kind: crate::data::UnitType) -> bool {
-        self.quotas.iter().all(|q| q.player != who || q.builds.contains(&kind))
+        let mine: Vec<&Quota> = self.quotas.iter().filter(|q| q.player == who).collect();
+        let general = || mine.iter().filter(|q| q.at.is_empty()).all(|q| q.builds.contains(&kind));
+        mine.is_empty() || mine.iter().any(|q| q.builds.contains(&kind) && (!q.at.is_empty() || general()))
+    }
+
+    /// Whether the campaign's quotas (if any) let `who` build `kind` at the building at `pos`: the
+    /// quotas naming that building if any do, else those for all its buildings.
+    pub fn quota_allows_at(&self, who: PlayerId, kind: crate::data::UnitType, pos: (u16, u16)) -> bool {
+        let here: Vec<&Quota> = self.quotas.iter().filter(|q| q.player == who && q.at.contains(&pos)).collect();
+        if !here.is_empty() { return here.iter().all(|q| q.builds.contains(&kind)); }
+        self.quotas.iter().all(|q| q.player != who || !q.at.is_empty() || q.builds.contains(&kind))
     }
 }
 

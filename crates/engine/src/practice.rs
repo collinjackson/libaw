@@ -383,11 +383,15 @@ fn set_quotas(s: &mut State) {
     let mut mine: Vec<UnitType> = m.builds.clone();
     let unlocks = m.objectives.iter().filter(|o| c.done.contains(&o.id)).flat_map(|o| o.unlocks.iter()).chain(c.unlocked.iter());
     for &k in unlocks { if !mine.contains(&k) { mine.push(k); } }
-    s.quotas = vec![crate::state::Quota { player: PLAYER, builds: mine, income: None }];
+    s.quotas = vec![crate::state::Quota { player: PLAYER, builds: mine, income: None, at: vec![] }];
+    let all = || crate::data::tables().units().map(|(k, _)| k).collect::<Vec<_>>();
     if let Some(b) = &ph.builds {
-        s.quotas.push(crate::state::Quota { player: TARGETS, builds: b.clone(), income: ph.income });
+        s.quotas.push(crate::state::Quota { player: TARGETS, builds: b.clone(), income: ph.income, at: vec![] });
     } else if let Some(i) = ph.income {
-        s.quotas.push(crate::state::Quota { player: TARGETS, builds: crate::data::tables().units().map(|(k, _)| k).collect(), income: Some(i) });
+        s.quotas.push(crate::state::Quota { player: TARGETS, builds: all(), income: Some(i), at: vec![] });
+    }
+    for b in &ph.builds_at {
+        s.quotas.push(crate::state::Quota { player: TARGETS, builds: b.builds.clone(), income: None, at: b.at.clone() });
     }
 }
 
@@ -489,7 +493,8 @@ fn spawn(s: &mut State, tid: &str, sp: &mission::Spawn, r: &mut Report) {
     c.marked.extend(ids.into_iter().map(|id| (String::from(tid), id)));
     let kinds: Vec<UnitType> = out.iter().map(|&(k, _)| k).collect();
     if kinds.is_empty() {
-        if let Some(b) = &sp.blocked { r.news.push(b.clone()); }
+        let theirs = doors.iter().any(|&(x, y)| s.unit_at(x, y).is_some_and(|u| u.owner != sp.owner));
+        if let Some(b) = if theirs { &sp.blocked } else { &sp.crowded } { r.news.push(b.clone()); }
     } else if let Some(n) = &sp.news {
         r.news.push(n.replace("{units}", &unit_list(&kinds)));
     }
@@ -970,6 +975,24 @@ mod tests {
         assert_eq!(r.hit.len(), 3, "{r:?}");
         assert!(ids.iter().zip(&hp).all(|(id, &h)| s.units[id].hp.hi == h.saturating_sub(20).max(10)));
         assert!(r.news.iter().any(|n| n.contains("turrets hit 3")), "{:?}", r.news);
+    }
+
+    /// After the reveal the megabase retools: its doors build nothing for a phase, the islet's port
+    /// and airport build ships and copters (per-building quotas).
+    #[test]
+    fn the_islet_builds_ships_and_copters_after_the_reveal() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        while s.campaign.as_ref().unwrap().phase < 3 { end_turn(&mut s); }
+        crate::sim::step(&mut s, &Action::EndTurn, &mut |lo: i32, _| lo).unwrap();   // Black Hole's turn
+        let menu = |s: &State, at| crate::actions::build_menu(s, at).into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert!(menu(&s, doors(&s)[0]).is_empty());
+        assert_eq!(menu(&s, (11, 4)), vec![U::Lander, U::Cruiser]);
+        assert_eq!(menu(&s, (12, 4)), vec![U::TCopter, U::BCopter]);
+        assert!(s.quota_allows(TARGETS, U::Lander) && !s.quota_allows(TARGETS, U::Tank));
+        s.player_mut(TARGETS).unwrap().funds = 20_000;
+        let builds: Vec<_> = legal_actions(&s).into_iter().filter(|a| matches!(a, Action::Build { .. })).collect();
+        assert!(builds.iter().all(|a| matches!(a, Action::Build { at, .. } if *at == (11, 4) || *at == (12, 4))), "{builds:?}");
     }
 
     /// Black Hole's islet produces after the reveal (the greedy baseline on both sides).

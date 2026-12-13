@@ -28,6 +28,17 @@ const engine = (wasm) => (ready ??= init(wasm ? { module_or_path: wasm } : undef
 /** What a hosted bot is shown: only a campaign's area in play (cropped, `shift` its corner). The
  *  megabase stays libaw's own terrain: the host's relay checks it's one of the campaign's maps and
  *  translates it for an AWBW engine. Exported for the relay's list of allowed maps. */
+/** The units a hosted bot may not build: the game's bans, and in a campaign everything outside the
+ *  mover's quota (the bot doesn't know quotas; without this its builds there are refused). */
+export function hostedBanned(s) {
+  const qs = (s.quotas ?? []).filter((x) => x.player === s.current);
+  if (!qs.length) return s.banned ?? [];
+  const ok = new Set(qs.flatMap((q) => q.builds));
+  return [...new Set([...(s.banned ?? []), ...UNIT_NAMES.filter((k) => !ok.has(k))])];
+}
+const UNIT_NAMES = ['APC', 'Anti-Air', 'Artillery', 'B-Copter', 'Battleship', 'Black Boat', 'Black Bomb', 'Bomber', 'Carrier', 'Cruiser', 'Fighter',
+  'Infantry', 'Lander', 'Md.Tank', 'Mech', 'Mega Tank', 'Missile', 'Neotank', 'Piperunner', 'Recon', 'Rocket', 'Stealth', 'Sub', 'T-Copter', 'Tank'];
+
 export function hostedView(s) {
   const reg = s.campaign?.region;
   const [rx, ry, rw, rh] = reg ?? [0, 0, s.width, s.height];
@@ -439,7 +450,7 @@ export class LocalConn {
     try {
       const { state: seen, shift } = hostedView(s);
       const body = { state: parse(E.turn_file(JSON.stringify(seen), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
-        powers: !!s.powers, dives: !!s.dives, banned: s.banned ?? [], think_ms: 8000 };
+        powers: !!s.powers, dives: !!s.dives, banned: hostedBanned(s), think_ms: 8000 };
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 17000);
       // text/plain: a simple request (no preflight); the relay reads the JSON either way.
       const r = await fetch(this.hosted.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), signal: ctl.signal })

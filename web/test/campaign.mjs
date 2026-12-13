@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { LocalConn } from '../js/local.js';
+import { LocalConn, hostedBanned } from '../js/local.js';
 import { ordersHTML, taunt } from '../js/campaign.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -98,5 +98,11 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   info = (await c.request({ type: 'campaign', game: 'plan' })).info;
   const html = ordersHTML(info, { news: [{ text: landing.news, day: 4, key: 'e1' }], day: 4 });
   assert.ok(html.includes(landing.news.slice(0, 20)));
+}
+// A hosted bot is told what it may not build: everything outside the mover's quotas.
+{
+  const b = hostedBanned({ current: 2, banned: ['Missile'], quotas: [{ player: 1, builds: ['Tank'] }, { player: 2, builds: ['Infantry'] }, { player: 2, at: [[1, 1]], builds: ['Lander'] }] });
+  assert.ok(!b.includes('Infantry') && !b.includes('Lander') && b.includes('Tank') && b.includes('Missile'));
+  assert.deepEqual(hostedBanned({ current: 2, banned: ['Missile'], quotas: [] }), ['Missile']);
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');
