@@ -25,17 +25,16 @@ import init, * as E from '../pkg/libaw_wasm.js';
 let ready = null;
 const engine = (wasm) => (ready ??= init(wasm ? { module_or_path: wasm } : undefined));   // wasm: bytes, for Node
 
-/** What a hosted bot (an AWBW engine) is shown: only a campaign's area in play (cropped, `shift`
- *  its corner), and libaw's own megabase as AWBW terrain (walls as pipe, doors as bases). */
-function hostedView(s, g) {
+/** What a hosted bot is shown: only a campaign's area in play (cropped, `shift` its corner). The
+ *  megabase stays libaw's own terrain: the host's relay checks it's one of the campaign's maps and
+ *  translates it for an AWBW engine. Exported for the relay's list of allowed maps. */
+export function hostedView(s) {
   const reg = s.campaign?.region;
   const [rx, ry, rw, rh] = reg ?? [0, 0, s.width, s.height];
-  const pid = { bh: g.practice?.targets, me: g.practice?.player };
-  const base = (owner) => (owner == null ? 35 : owner === pid.me ? 39 : 92);
   const inside = (x, y) => x >= rx && y >= ry && x < rx + rw && y < ry + rh;
   const terrain = [];
-  for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { const t = s.terrain[y * s.width + x]; terrain.push(t === 1201 ? 102 : t); }
-  const buildings = s.buildings.filter(([x, y]) => inside(x, y)).map(([x, y, b]) => [x - rx, y - ry, b.terrain === 1200 ? { ...b, terrain: base(b.owner) } : b]);
+  for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { const t = s.terrain[y * s.width + x]; terrain.push(t); }
+  const buildings = s.buildings.filter(([x, y]) => inside(x, y)).map(([x, y, b]) => [x - rx, y - ry, b]);
   const units = Object.fromEntries(Object.entries(s.units).filter(([, u]) => u.carried_by != null || inside(u.x, u.y))
     .map(([id, u]) => [id, { ...u, x: u.x - rx, y: u.y - ry }]));
   return { state: { ...s, width: rw, height: rh, terrain, buildings, units, campaign: null, quotas: [] }, shift: [rx, ry] };
@@ -437,7 +436,7 @@ export class LocalConn {
     if (g.hostedDown === key) return this.engineMove(g);
     const t0 = performance.now();
     try {
-      const { state: seen, shift } = hostedView(s, g);
+      const { state: seen, shift } = hostedView(s);
       const body = { state: parse(E.turn_file(JSON.stringify(seen), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
         powers: !!s.powers, dives: !!s.dives, banned: s.banned ?? [], think_ms: 8000 };
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 17000);
