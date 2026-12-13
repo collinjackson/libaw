@@ -193,6 +193,7 @@ function onMessage(m) {
     }
     case 'hosted':
       // A hosted bot's answer (latency in the log) or its fallback note (once a turn).
+      if (m.ok) play.hostedOk = true;
       if (m.ok) log(`${m.name}: ${m.ms} ms`, 'muted');
       else { log(m.note, 'err'); if (!m.quiet) banner(m.note, 3200); }
       break;
@@ -205,7 +206,8 @@ function onMessage(m) {
       const side = (ui.state?.players ?? []).filter((p) => String(p.team ?? p.id) === String(m.winner)).map((p) => playerName(p.id));
       const won = m.winner == null ? 'No winner' : `${side.length ? side.join(' & ') : `Team ${m.winner}`} ${side.length > 1 ? 'win' : 'wins'}`;
       log(`Game over: ${won} (${m.reason.replace('_', ' ')}), day ${m.day}`);
-      if (campaignOn()) { hideTaunt(); showOver(m); } else banner(`Game over · ${won}`, 0);
+      if (campaignOn()) { hideTaunt(); showOver(m); hostPlay({ event: 'over', won: String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me), day: m.day }); }
+      else banner(`Game over · ${won}`, 0);
       render();
       break;
     }
@@ -1077,7 +1079,27 @@ async function campaignRefresh() {
   const memo = $('p-practice')?.querySelector('.memo');
   if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief });
 }
+// A host page (Battle Lab) hears how a campaign game goes, to count plays anonymously:
+// {type: 'libaw-play', game, event: 'start' (the player's first action) | 'day' (day N begins) |
+// 'turn' (Black Hole played a turn, not an idle one; bot: 'search-ai' if the hosted bot answered in it, else
+// 'greedy') | 'over' (won)}. Same-origin parent only; nothing is sent when not framed.
+const play = { game: 0, started: false, hostedOk: false, acted: false };
+function hostPlay(msg) {
+  if (window.parent === window || !PRACTICE || PLAN) return;
+  window.parent.postMessage({ type: 'libaw-play', game: play.game, ...msg }, location.origin);
+}
+function playEvent(m) {
+  const me = practiceMe();
+  if (m.by === me && !play.started && m.action?.type !== 'end_turn') { play.started = true; hostPlay({ event: 'start' }); }
+  if (m.by !== me && m.action?.type !== 'end_turn') play.acted = true;
+  if (m.by !== me && m.ended_turn) {
+    if (play.acted) hostPlay({ event: 'turn', bot: ui.conn.botKind?.(m.by) === 'hosted' && play.hostedOk ? 'search-ai' : 'greedy' });
+    play.hostedOk = false; play.acted = false;
+    if (nextPlayer(m.by) === me) hostPlay({ event: 'day', day: m.day + 1 });
+  }
+}
 function campaignReset() {
+  Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false });
   Object.assign(camp, { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false });
   hideTaunt();
   $('p-over')?.setAttribute('hidden', '');
@@ -1641,7 +1663,7 @@ function practiceEvent(m) {
   if (g?.plan) { planEvent(m); return; }
   const P = g?.practice;
   if (!P) return;
-  if (P.campaign) campaignEvent(m);
+  if (P.campaign) { campaignEvent(m); playEvent(m); }
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
   else if (['engine', 'hosted'].includes(ui.conn.botKind?.(m.by))) { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
   else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }

@@ -18,6 +18,13 @@ catch { console.log('client: skipped (no playwright)'); process.exit(0); }
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const server = createServer(async (req, res) => {
+  // A host page framing the practice page, keeping what it hears (libaw-play messages).
+  if (req.url.startsWith('/__frame.html')) {
+    const src = new URL(req.url, 'http://x').searchParams.get('src');
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><body style="margin:0"><iframe src="${src.replace(/"/g, '')}" style="width:1280px;height:960px;border:0"></iframe>
+<script>window.plays = []; addEventListener('message', (e) => { if (e.data?.type === 'libaw-play') plays.push(e.data); });</script>`);
+    return;
+  }
   const path = normalize(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
   if (!path.startsWith(root)) { res.writeHead(403).end(); return; }
   try { res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(await readFile(path)); }
@@ -168,6 +175,27 @@ for (const touch of [false, true]) {
     await t.ctx.close();
   }
 }
+// Framed by a host page: it hears the game start (the first action), each new day, and nothing
+// for Black Hole's idle turns.
+if (!process.env.CLIENT_BASE) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 960 } });
+  const p = await ctx.newPage();
+  await p.goto(`http://127.0.0.1:${server.address().port}/__frame.html?src=${encodeURIComponent('/web/practice.html?art=libaw')}`);
+  const f = p.frames()[1];
+  await f.locator('#board g.unit').first().waitFor({ state: 'attached', timeout: 30000 });
+  await f.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  await f.locator('#p-close').click().catch(() => {});
+  await p.waitForTimeout(800);
+  const tap = async (x, y) => { const [a, b] = await f.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]); await p.mouse.click(a, b); await p.waitForTimeout(350); };
+  await tap(4, 10); await tap(4, 8);
+  const plays = () => p.evaluate(() => window.plays.map((m) => m.event + (m.day ? m.day : '')));
+  for (let day = 2; day <= 3; day++) {
+    await f.locator('#btn-end').click();
+    for (let i = 0; i < 80 && !(await plays()).includes(`day${day}`); i++) await p.waitForTimeout(100);
+  }
+  assert.deepEqual(await plays(), ['start', 'day2', 'day3']);
+  await ctx.close();
+}
 await browser.close();
 server.close();
-console.log('client ok: idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
+console.log('client ok: a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
