@@ -63,7 +63,7 @@ function shiftAction(a, [dx, dy]) {
 }
 
 /** The most time a hosted bot's turn may take in all before the greedy bot plays the rest of it. */
-export const HOSTED_TURN_MS = 45000;
+export const HOSTED_TURN_MS = 30000;
 
 export class LocalConn {
   constructor() {
@@ -456,7 +456,7 @@ export class LocalConn {
     try {
       const { state: seen, shift } = hostedView(s);
       const body = { state: parse(E.turn_file(JSON.stringify(seen), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
-        powers: !!s.powers, dives: !!s.dives, banned: hostedBanned(s), think_ms: 8000 };
+        powers: !!s.powers, dives: !!s.dives, banned: hostedBanned(s), think_ms: 4000 };
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 17000);
       // text/plain: a simple request (no preflight); the relay reads the JSON either way.
       const r = await fetch(this.hosted.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), signal: ctl.signal })

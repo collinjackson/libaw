@@ -1277,6 +1277,7 @@ function setOrders(open, { animate = true } = {}) {
 function showOver(m) {
   const box = $('p-over');
   if (!box) return;
+  clearTimeout(banner.t); $('banner').hidden = true;   // e.g. a pending "No moves left"
   const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === practiceMe())?.team ?? practiceMe());
   if (campaignOn()) {
     // The campaign's score is its day count; the fewest days of a win stay in this browser only.
