@@ -6,7 +6,7 @@ every move is still `sim::step`. A mission adds a schedule around the game: what
 objectives that pay and unlock units, and triggers that change the game when a condition holds.
 Evaluation is deterministic (file order, no randomness), so the same moves always give the same game.
 
-Built-in missions live in `crates/engine/missions/` and are listed in `mission.rs` (`BUILTIN`): `hard-rain` (Operation Hard Rain, Sturm) and `takeover` (the bonus Operation Hostile Takeover: Sasha out-funds the player with War Bonds until the player takes the Exchange). A page
+Built-in missions live in `crates/engine/missions/` and are listed in `mission.rs` (`BUILTIN`): `hard-rain` and `takeover` (no spoilers here: the files tell all). A page
 starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(state)` describes it as it goes.
 
 ## Top level
