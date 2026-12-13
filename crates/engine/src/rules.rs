@@ -328,7 +328,9 @@ pub fn mg_damage(att_kind: U, def_kind: U) -> Option<u8> {
 /// second-weapon targets, the machine-gun table otherwise) or nothing.
 pub fn base_damage_now(att: &Unit, def_kind: U) -> Option<u8> {
     let info = att.kind.info();
-    if info.ammo > 0 && att.ammo == 0 {
+    // Below 0 too: seam attacks spend ammo past 0 (a Mech at -1 then hits a seam with its
+    // machine gun, game-1737866 day 13: no damage at 5 HP).
+    if info.ammo > 0 && att.ammo <= 0 {
         // A Cruiser has no second weapon as AWBW counts them: out of ammo it can't fire at
         // all, not even its guns at aircraft. (AWBW's game page offers Fire, but the server
         // answers "Unit is out of ammos!": checked live in game 1769988. Its shots at

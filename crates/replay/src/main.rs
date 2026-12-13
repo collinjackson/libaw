@@ -953,7 +953,12 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                 remove_unit(s, id);
             }
             "Resign" => return Err("resign".into()),
-            "Power" => apply_power(s, a, r, c),
+            "Power" => {
+                // Eagle's Lightning Strike lets units that already moved act again: an Artillery
+                // that moved before it fires from where it stands after (game-1608739 day 10).
+                r.last_move = None;
+                apply_power(s, a, r, c)
+            }
             other => return Err(format!("unsupported action {other}")),
         }
     }

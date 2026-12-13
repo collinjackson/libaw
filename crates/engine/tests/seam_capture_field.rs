@@ -55,3 +55,16 @@ fn a_unit_lost_on_a_whole_seam_leaves_its_hp() {
     sim::remove_unit(&mut s, 1);
     assert_eq!(s.buildings[&(2, 0)].capture, 99);
 }
+
+/// Seam attacks spend ammo past 0. A Mech below 0 has only its machine gun, which barely
+/// scratches a seam (game-1737866 day 13: a 5 HP Mech at -1 ammo did nothing to a seam at 89).
+#[test]
+fn a_mech_out_of_ammo_hits_a_seam_with_its_machine_gun() {
+    let s = board();
+    let mut m = unit(1, "Mech", 1);
+    m.hp = Hp::exact(50);
+    m.ammo = 3;
+    assert_eq!(sim::seam_damage(&s, &m), Some(7), "bazooka: 15 x 5/10");
+    m.ammo = -1;
+    assert_eq!(sim::seam_damage(&s, &m), Some(0), "machine gun");
+}
