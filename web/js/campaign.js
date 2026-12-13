@@ -42,7 +42,7 @@ export function ordersHTML(info, { news = [], fresh = new Set(), wired = {} } = 
 <p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; FROM: ANDY</p>
 <p><b>SITUATION.</b> Black Hole has raised a megabase to the north. Its outposts on the road are idle for now: use the quiet to learn the ropes. More orders will follow.</p>
 <ol class="how">
-<li>Tap a unit: blue squares are where it can go, red targets the enemies it can hit from there. Tap a square to move (or the unit itself to stay).</li>
+<li>Tap a unit: blue squares are where it can go, red targets the enemies it can hit from there. Tap a square to move (or the unit itself to stay), or click an enemy to attack it (touch: tap it to see the damage, tap again to fire).</li>
 <li>Pick an order: Fire, Capture, Launch, Wait. After Fire or Launch, point at a target to see the damage or blast and click it (touch: tap it, then tap again). Hold any unit to see its range.</li>
 <li>Tap a base to build. Objectives unlock more units and wire you funds.</li>
 </ol>

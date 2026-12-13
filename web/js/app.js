@@ -538,9 +538,14 @@ function onTile(x, y, e) {
       openMoveMenu(withTrace(dests.get(k), k), x, y);
       return;
     }
-    // An enemy (marked or not) while choosing a move: its info only, the unit stays selected. Fire
-    // comes from the action menu after the move, as on AWBW.
-    if (unit && unit.owner !== ui.me) { if (PRACTICE) practiceChart(unit.kind); render(); return; }
+    // An enemy the unit can hit from the traced path's end (or from where it stands, nothing
+    // traced): move along the trace and fire at once; the click is the order (touch: the first tap
+    // shows the forecast, the second fires). Otherwise the unit is let go.
+    if (unit && unit.owner !== ui.me) {
+      const a = attackOn(x, y);
+      if (a) { if (!e?.pointerType || e.pointerType === 'mouse') act(a); else confirmFire(a, x, y); return; }
+      ui.selected = null; traceReset(); if (PRACTICE) practiceChart(unit.kind); render(); return;
+    }
   }
   if (unit && PRACTICE) practiceChart(unit.kind);
   if (unit && unit.owner === ui.me && L.movableUnits(ui.legal).has(unit.id)) {
@@ -556,6 +561,21 @@ function onTile(x, y, e) {
   const builds = L.buildsAt(ui.legal, x, y);
   if (builds.length) { openBuildMenu(builds, x, y); render(); return; }
   render();
+}
+
+/** The selected unit's attack on the enemy at (x, y), or null: along the traced path when it can
+ *  fire from its end; with no path traced, from where it stands (an enemy beside it, or in an
+ *  indirect unit's range). Never another path than the one traced. */
+function attackOn(x, y) {
+  const sel = ui.selected;
+  if (sel == null || !ui.state?.units?.[sel]) return null;
+  const acts = ui.legal.filter((a) => a.type === 'move' && a.unit_id === sel && a.then?.type === 'attack' && same(a.then.target, [x, y]));
+  if (!acts.length) return null;
+  const u = ui.state.units[sel], traced = trace.unit === sel && trace.path.length > 0;
+  const end = traced ? traceEnd() : [u.x, u.y], stop = (a) => a.path[a.path.length - 1];
+  const exact = acts.find((a) => same(stop(a), end));
+  if (!exact) return null;
+  return traced && trace.path.length > 1 ? { ...exact, path: trace.path.map((p) => [...p]) } : exact;
 }
 
 /** Several legal actions point at one picked tile (e.g. firing from different squares). With a
@@ -602,7 +622,13 @@ async function hoverForecast(t) {
   if (pointerKind !== 'mouse' || ui.aim) return;
   const k = t ? L.key(t[0], t[1]) : null;
   const acts = k && ui.mode?.kind === 'pick' ? ui.mode.tiles.get(k) : null;
-  const a = acts && [...acts].sort((p, q) => p.path.length - q.path.length)[0];
+  let a = acts && [...acts].sort((p, q) => p.path.length - q.path.length)[0];
+  // Choosing a move: an enemy the unit could hit from the traced path's end (or from where it
+  // stands, nothing traced) shows the forecast and the attack cursor; the arrow stays as traced.
+  const foe = k && !ui.mode && !ui.pending && ui.selected != null && L.unitsByTile(ui.state).get(k);
+  const hit = foe && foe.owner !== ui.me ? attackOn(t[0], t[1]) : null;
+  $('board').classList.toggle('attacking', !!hit);
+  if (hit) a = hit;
   const want = a?.then?.type === 'attack' ? k : null;
   if (want === hoverKey) return;
   hoverKey = want;

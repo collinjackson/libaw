@@ -27,12 +27,17 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/web/practice.html?art=libaw`;
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) });
 
-async function page(touch, url = base) {
+async function page(touch, url = base, plan = null) {
   const ctx = await browser.newContext(touch ? { viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true } : { viewport: { width: 1300, height: 900 } });
   const p = await ctx.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(url);
+  if (plan) {
+    // A planned position: posted once the page listens (it has no board before).
+    await p.waitForFunction(() => document.getElementById('p-unit')?.options.length > 0, null, { timeout: 30000 });
+    await p.evaluate((start) => postMessage({ type: 'libaw-plan', plan: { start, steps: [], title: 'test' } }, '*'), plan);
+  }
   await p.locator('#board g.unit').first().waitFor({ state: 'attached', timeout: 30000 });
   await p.waitForTimeout(800);
   const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
@@ -88,25 +93,58 @@ for (const touch of [false, true]) {
   await t.ctx.close();
 }
 
-// An Artillery fires without moving (a planned position: Orange Star's Artillery two squares from
-// Black Hole's Infantry).
+// Attacks by clicking the enemy (a planned position on the practice map: Black Hole's Infantry at
+// (1, 5), (3, 5) and (5, 5)): a Tank traces a path and clicks an enemy (it moves along the trace
+// and fires, no menu); a Tank whose trace ends out of reach is let go (no substitute path); a
+// Mech beside an enemy fires in place; an Artillery fires at range; an Infantry that can't reach
+// an enemy is let go. The normal menu flow still works (an Artillery's Fire from the menu).
 {
   const E = await import(pathToFileURL(join(root, 'web/pkg/libaw_wasm.js')).href);
   await E.default({ module_or_path: readFileSync(join(root, 'web/pkg/libaw_wasm_bg.wasm')) });
   const s = JSON.parse(E.practice_start('{}')).state;
-  s.units['20'] = { ...s.units['1'], id: 20, kind: 'Artillery', x: 3, y: 7, ammo: 9, fuel: 50 };
+  const add = (id, kind, x, y, ammo = 9) => { s.units[id] = { ...s.units['1'], id: +id, kind, x, y, ammo, fuel: 70 }; };
+  add('20', 'Tank', 3, 8); add('21', 'Mech', 5, 6, 3); add('22', 'Artillery', 3, 7); add('23', 'Tank', 6, 8); add('24', 'Artillery', 4, 7);
   const start = JSON.parse(E.story_doc(JSON.stringify(s), '[]', '{}', '{}')).start;
   for (const touch of [false, true]) {
-    const t = await page(touch, `${base}&plan=1`).catch(async () => null);
-    if (!t) continue;
-    await t.p.evaluate((start) => postMessage({ type: 'libaw-plan', plan: { start, steps: [], title: 'test' } }, '*'), start);
-    await t.p.waitForTimeout(1200);
-    assert.equal(await t.move([3, 7], [3, 7], 'Fire'), 'Fire|Wait');
+    const how = touch ? 'touch' : 'mouse';
+    const t = await page(touch, `${base}&plan=1`, start);
+    const hover = async (x, y) => { if (!touch) { const [a, b] = await t.p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]); await t.p.mouse.move(a, b); await t.p.waitForTimeout(250); } else await t.tap(x, y); };
+    const last = async () => (await t.log()).split('\n')[0];
+    // Trace (2, 8), (2, 7), (2, 6), (2, 5), then the enemy at (1, 5).
+    await t.tap(3, 8);
+    for (const sq of [[2, 8], [2, 7], [2, 6], [2, 5]]) await hover(...sq);
+    if (!touch) {
+      await hover(1, 5);
+      assert.ok(await t.p.locator('#board .forecast').count(), `${how}: the forecast over the enemy`);
+      assert.ok(await t.p.locator('#board.attacking').count(), `${how}: the attack cursor`);
+    }
+    await t.fire([1, 5]);
+    assert.equal(await t.menu(), '', `${how}: no menu`);
+    assert.match(await last(), /Tank \(3, 8\) -> \(2, 5\), attack \(1, 5\)/, `${how}: trace then click: ${await last()}`);
+    // A trace ending where the Tank can't fire: no other path is taken; the Tank is let go.
+    const was = await last();
+    await t.tap(6, 8); await hover(6, 7);
+    await t.tap(5, 5); if (touch) await t.tap(5, 5);
+    assert.equal(await last(), was, `${how}: no substitute path`);
+    assert.equal(await t.p.locator('#board .mark.move').count(), 0, `${how}: the Tank is let go`);
+    // In place: the Mech beside (5, 5); the Artillery at range of (3, 5).
+    await t.tap(5, 6); await t.fire([5, 5]);
+    assert.match(await last(), /Mech \(5, 6\) -> \(5, 6\), attack \(5, 5\)/, `${how}: direct in place: ${await last()}`);
+    await t.tap(3, 7); await t.fire([3, 5]);
+    assert.match(await last(), /Artillery \(3, 7\) -> \(3, 7\), attack \(3, 5\)/, `${how}: indirect: ${await last()}`);
+    // An Infantry that can't reach any square beside (3, 5): let go, nothing played.
+    const before = await last();
+    await t.tap(2, 9); await t.tap(3, 5);
+    assert.equal(await last(), before, `${how}: nothing played`);
+    assert.equal(await t.p.locator('#board .mark.move').count(), 0, `${how}: the Infantry is let go`);
+    // The menu flow: the other Artillery, in place, Fire from the menu, then the target.
+    assert.match(await t.move([4, 7], [4, 7], 'Fire'), /^Fire\|.*Wait$/);   // (a plan may offer Delete unit)
     await t.fire([3, 5]);
-    assert.match((await t.log()).split('\n')[0], /\(3, 7\) -> \(3, 7\), attack \(3, 5\)/, `${touch ? 'touch' : 'mouse'}: artillery`);
+    assert.match(await last(), /Artillery \(4, 7\) -> \(4, 7\), attack \(3, 5\)/, `${how}: menu flow: ${await last()}`);
+    assert.deepEqual(t.errors, []);
     await t.ctx.close();
   }
 }
 await browser.close();
 server.close();
-console.log('client ok: idle days pass by themselves; attacks after moving, in place and by Artillery, by mouse and touch');
+console.log('client ok: idle days pass by themselves; attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
