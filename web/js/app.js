@@ -1180,6 +1180,8 @@ function campaignEvent(m) {
     if (i === c.news.length - 1) banner(text, 3200);
   });
   if (c.arrived?.length || c.hit?.length) arrivalFx(c.arrived ?? [], c.hit ?? []);
+  // Arrivals near the top of the board: Sturm's card goes to the bottom so it doesn't hide them.
+  if (c.arrived?.length) camp.arrivedTop = c.arrived.some(([, , y]) => y < (ui.state?.height ?? 16) / 3);
   if (c.shown?.length) camp.newOrders = true;
   if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length || c.news?.length) campaignRefresh();
 }
@@ -1193,7 +1195,8 @@ function campaignTurn(m) {
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
     bh: m, mine: camp.mine, me: practiceMe(), him: m.player });
   camp.line = null;
-  if (line && !ui.over) showTaunt(line);
+  if (line && !ui.over) showTaunt(line, { low: !!camp.arrivedTop });
+  camp.arrivedTop = false;
   if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
 }
 /** Scripted arrivals made visible: the ghost cursor points at each spawn tile while the unit drops
@@ -1231,14 +1234,13 @@ function flashGold() {
 // Sturm's speech card: near the top of the board, never in the way (taps pass through), gone at
 // the next tap or after a few seconds. His portrait is AWBW's, linked at runtime (never copied);
 // with libaw's own art, an initial instead.
-function showTaunt(text) {
+function showTaunt(text, { low = false } = {}) {
   const t = $('p-taunt');
   if (!t) return;
-  const img = t.querySelector('img');
-  const own = $('art')?.value === 'libaw';
-  img.hidden = own;
-  t.querySelector('.initial').hidden = !own;
-  if (!own && !img.getAttribute('src')) { img.onerror = () => { img.hidden = true; t.querySelector('.initial').hidden = false; }; img.src = 'https://awbw.amarriner.com/terrain/co-portraits/aw2/sturm.png'; }
+  // Our own badge (his initial), never a game's portrait.
+  t.querySelector('img').hidden = true;
+  t.querySelector('.initial').hidden = false;
+  t.classList.toggle('low', low);
   t.querySelector('.line').textContent = text;
   t.hidden = false;
   t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');

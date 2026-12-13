@@ -67,6 +67,7 @@
     /* Sturm's word after his turn: a speech card at the top of the board; taps pass through. */
     .taunt { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; max-width: min(92%, 460px);
       padding: 8px 14px 8px 8px; border-radius: 12px; background: #1e1530; color: #f1e9ff; border: 2px solid #7a5aa8; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; }
+    .taunt.low { top: auto; bottom: 12px; }
     .taunt img, .taunt .initial { width: 56px; height: 56px; border-radius: 8px; flex: none; image-rendering: pixelated; background: #3a2a55; }
     .taunt .initial { display: grid; place-items: center; font: 800 26px system-ui, sans-serif; }
     .taunt .initial[hidden] { display: none; }
