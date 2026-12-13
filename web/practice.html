@@ -11,6 +11,17 @@
     html.host .brand, html.host footer.foot { display: none; }
     .top { flex-wrap: wrap; row-gap: 8px; }
     .top .actions { flex-wrap: wrap; }
+    /* Reset asks first: "Reset run? Yes / No" in the buttons' place. A second tap where a button was
+       must not confirm: Yes waits a moment (app.js), and on a phone it sits at the row's far end, away
+       from where Undo, Reset and End turn were (No is the one near them). */
+    .top .actions.asking > button { display: none; }
+    .reset-ask { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; white-space: nowrap; }
+    .reset-ask button { min-width: 56px; }
+    @media (max-width: 860px) {
+      .top .actions.asking { flex: 1 1 100%; }
+      .reset-ask { display: flex; width: 100%; }
+      #reset-no { order: 1; } #reset-yes { order: 2; margin-left: auto; }
+    }
     .chart { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
     .chart th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 2px 4px; }
     .chart td { padding: 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
@@ -179,6 +190,7 @@
       <button id="btn-reset" disabled title="Back to the start">Reset</button>
       <button id="btn-end" class="primary" disabled title="End turn (E)">End turn</button>
       <button id="btn-resign" hidden disabled>Resign</button>
+      <span class="reset-ask" id="reset-ask" role="group" aria-label="Reset run?" hidden>Reset run? <button id="reset-yes" type="button">Yes</button> <button id="reset-no" type="button">No</button></span>
     </div>
   </header>
 

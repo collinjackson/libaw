@@ -125,9 +125,33 @@ for (const touch of [false, true]) {
   // Day 1: two Infantry forward (Wait alone: no menu), then End turn: Black Hole's idle turn
   // passes by itself, twice, with no input on his turn.
   await t.move([4, 10], [4, 7], 'Wait');
+  // Reset asks first, in the page: No keeps the run, Yes (not at once: a double tap's second half
+  // is ignored) starts it over.
+  const shown = (id) => t.p.locator(`#${id}`).evaluate((e) => e.getBoundingClientRect().width > 0);
+  await t.p.locator('#btn-reset').click();
+  assert.ok(await shown('reset-ask') && !(await shown('btn-reset')) && !(await shown('btn-end')), `${how}: Reset asks first`);
+  await t.p.locator('#reset-yes').click();
+  assert.ok(await shown('reset-ask'), `${how}: a Yes right after Reset is ignored`);
+  await t.p.locator('#reset-no').click();
+  assert.ok(!(await shown('reset-ask')) && await shown('btn-reset') && !(await t.p.locator('#btn-undo').isDisabled()), `${how}: No keeps the run`);
+  await t.p.locator('#btn-reset').click(); await t.p.waitForTimeout(700);
+  await t.p.locator('#reset-yes').click(); await t.p.waitForTimeout(500);
+  assert.ok(await t.p.locator('#btn-reset').isDisabled() && !(await shown('reset-ask')), `${how}: Yes resets the run`);
+  await t.move([4, 10], [4, 7], 'Wait');
   await t.move([6, 10], [7, 8], 'Wait');
   await t.p.locator('#btn-end').click();
   assert.ok(await t.yourTurn(2), `${how}: day 2 comes by itself (${await t.info()})`);
+  // Touch: a red-marked enemy that isn't beside the unit: a hint, the unit stays selected, no
+  // forecast, nothing fires (a mouse click there lets the unit go, as before).
+  if (touch) {
+    const was = (await t.log()).split('\n')[0];
+    await t.tap(7, 8); await t.tap(7, 6);
+    assert.match(await t.p.locator('#banner').innerText(), /^Move next to it first/, `${how}: the hint`);
+    assert.ok((await marked()) > 0, `${how}: still selected after the hint`);
+    assert.equal(await t.p.locator('#board .forecast').count(), 0, `${how}: no forecast with the hint`);
+    assert.equal((await t.log()).split('\n')[0], was, `${how}: nothing fired`);
+    await t.p.keyboard.press('Escape'); await t.p.waitForTimeout(300);
+  }
   // Day 2: attack after moving, next to Black Hole's Infantry at (7, 6).
   assert.equal(await t.move([7, 8], [7, 7], 'Fire'), 'Fire|Wait');
   await t.fire([7, 6]);

@@ -409,7 +409,7 @@ async function hoverPreview(x, y) {
   const label = await ui.previews.get(ck);
   if (label && board.b.hoverKey === k) {
     $('info').insertAdjacentHTML('afterbegin', `<div class="title preview">Attack: ${esc(label)}</div>`);
-    if (!ui.aim) showForecast(x, y, label);
+    if (!ui.aim && ui.noForecast !== k) showForecast(x, y, label);
   }
 }
 
@@ -537,6 +537,7 @@ function setupTraceDrag() {
 function onTile(x, y, e) {
   if (!ui.state) return;
   const k = L.key(x, y);
+  ui.noForecast = null;
   if (PRACTICE) { showInfo([x, y]); ui.threat = null; if (touchy(e)) unitTip(null); }
   if (ui.aim && ui.aim.x === x && ui.aim.y === y) { const a = ui.aim.a; ui.aim = null; act(a); return; }
   if (ui.aim) { ui.aim = null; clearForecast(); closeMenu(); }
@@ -566,6 +567,14 @@ function onTile(x, y, e) {
     if (unit && unit.owner !== ui.me) {
       const a = attackOn(x, y);
       if (a) { if (!e?.pointerType || e.pointerType === 'mouse') act(a); else confirmFire(a, x, y); return; }
+      // Touch: a red-marked enemy it can't hit from here (not beside it, or not from the traced
+      // path's end): the unit stays selected and a hint says what to do; no forecast, nothing fires.
+      const marked = PRACTICE && !PLAN && touchy(e) ? L.attackTargets(ui.legal, ui.selected).get(k) : null;
+      if (marked?.length) {
+        ui.noForecast = k; clearForecast();
+        banner(marked.every((m) => m.path.length === 1) ? 'This unit fires from where it stands: clear the path first.' : 'Move next to it first, then tap it.', 2600);
+        return;
+      }
       ui.selected = null; traceReset(); if (PRACTICE) practiceChart(unit.kind); render(); return;
     }
   }
@@ -1099,11 +1108,17 @@ async function campaignRefresh() {
   const now = new Set(camp.info?.locked?.map((l) => l.kind) ?? []);
   const fresh = (before ?? []).filter((k) => !now.has(k));
   if (fresh.length) {
-    const key = `u${camp.news.length}`;
-    camp.news.push({ text: unlockNews(fresh), day: ui.state?.day ?? 1, key });
-    camp.fresh.add(key);
-    camp.newOrders = true;
-    if (isMyTurn?.()) setOrders(true);
+    // On the day the player can first build them: the engine's day now (the board's may be a step
+    // behind: "Survive to day 4" pays as Black Hole's day 3 ends), the next day if it is still his turn.
+    const st = ui.conn.game?.state ?? ui.state, text = unlockNews(fresh);
+    const day = st ? st.day + (st.current !== practiceMe() ? 1 : 0) : 1;
+    if (!camp.news.some((n) => n.text === text && n.day === day)) {
+      const key = `u${camp.news.length}`;
+      camp.news.push({ text, day, key });
+      camp.fresh.add(key);
+      camp.newOrders = true;
+      if (isMyTurn?.()) setOrders(true);
+    }
   }
   // The reveal: the camera pulls back over the whole map (at once with reduced motion or no animation).
   if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
@@ -1627,7 +1642,17 @@ async function setupPractice() {
   $('p-unit').value = 'Tank';
   $('p-unit').onchange = () => practiceChart($('p-unit').value);
   $('btn-undo').onclick = () => plannerRequest('undo');
-  $('btn-reset').onclick = () => plannerRequest('reset');
+  // The campaign's Reset throws the whole run away, so it asks first, in the page (no dialog):
+  // "Reset run? Yes / No" takes the buttons' place; No, a tap elsewhere or a few seconds puts them back.
+  const ask = $('reset-ask'), actions = $('btn-reset').parentElement;
+  let askTimer = 0, askedAt = 0;
+  const askReset = (on) => { clearTimeout(askTimer); if (!ask) return; ask.hidden = !on; actions.classList.toggle('asking', on); if (on) { askedAt = performance.now(); askTimer = setTimeout(() => askReset(false), 8000); } };
+  $('btn-reset').onclick = () => { if (PLAN || !ask) plannerRequest('reset'); else askReset(true); };
+  if (ask) {
+    $('reset-yes').onclick = () => { if (performance.now() - askedAt < 600) return; askReset(false); plannerRequest('reset'); };   // not a double tap's second half
+    $('reset-no').onclick = () => askReset(false);
+    document.addEventListener('pointerdown', (e) => { if (!ask.hidden && !ask.contains(e.target)) askReset(false); }, true);
+  }
   if ($('btn-redo')) $('btn-redo').onclick = () => plannerRequest('redo');
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey) return;
