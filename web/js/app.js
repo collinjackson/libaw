@@ -823,7 +823,7 @@ function showReel(m) {
   const voice = m.player === ui.me ? 'Andy' : 'Sturm';
   const extra = reelLines(m.doc, voice);
   if (!extra.pick.length) return;   // nothing worth replaying this turn
-  const doc = { ...m.doc, ...extra };
+  const doc = { ...m.doc, ...extra, structures: board.b.structures ?? [] };
   if (reelBlob) URL.revokeObjectURL(reelBlob);
   reelBlob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
   const p = new URLSearchParams({ face: 'sides', loop: '1', art: $('art')?.value === 'libaw' ? 'libaw' : 'awbw',

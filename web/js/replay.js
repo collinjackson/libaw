@@ -87,7 +87,7 @@ export class Replay {
   /** overlap: seconds between the starts of moves that may run at once (story.timeline's overlap;
    *  0, the default, plays one shot at a time). Shots then hold only briefly. Not with the ghost,
    *  which acts each move out one at a time. */
-  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false, view = null, overlap = 0, render = 'svg' } = {}) {
+  constructor(svg, sb, { data, art = null, shots = null, camera = false, aspect = 0.72, hpBars = false, capCounts = true, dur = null, before = null, hold = null, overlays = {}, onShot = () => {}, safe = null, follow = false, zoom = 11, ghost = false, ghostPace = 1, even = false, damageBox = false, view = null, overlap = 0, render = 'svg', structures = null } = {}) {
     this.art = art;
     // Whose view to draw (game.engineView): state -> {state, visible}; null draws everything.
     this.view = view;
@@ -97,6 +97,7 @@ export class Replay {
     this.sb = sb;
     this.data = data;
     this.board = new Board(svg, data.tmap, { art, hpBars, capCounts, even, render });
+    if (structures) this.board.structures = structures;
     this.states = statesOf(sb);
     this.order = sb.start.players.map((p) => p.id);
     this.shots = shots ?? allShots(sb);

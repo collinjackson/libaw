@@ -62,6 +62,7 @@
 //         last few attacks, captures, builds and powers
 //   captions: {"<shot's last step>": text}   else a plain line from the record
 //   speakers: {"<shot's last step>": CO name}  the line is that CO's: the portrait shows
+//   structures: [{kind, x, y, w, h}]  libaw's own buildings drawn over the terrain (Board.structures)
 // ?sb=URL, &art=libaw|awbw, &anim=0, &water=URL (AWBW art's sea and shoal tiles), &face=sides,
 // &portraits=0 (no CO portraits; they're AWBW's, linked), &autoplay=1, &fill=1 (fill the window's height),
 // &loop=1 (no fade to black at the end: the host decides what plays next; without it the reel
@@ -152,6 +153,7 @@ function speakerPid(sh, co) {
 const art = q.get('art') === 'awbw' ? awbwLook(sb, { animate: q.get('anim') !== '0', water, sides: q.get('face') === 'sides' }) : null;
 const rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, shots, camera: true, follow: true, zoom: 7, hold,
   safe: () => ({ top: 0.14, bottom: 0.26 }),
+  structures: sb.structures,
   onShot: (sh) => {
     const text = lineOf(sh), co = speakerOf(sh), pid = speakerPid(sh, co);
     $('cap').hidden = !text;
