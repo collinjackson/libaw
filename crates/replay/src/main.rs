@@ -950,11 +950,18 @@ fn check_repairs(s: &State, before: &BTreeMap<UnitId, Unit>, a: &Value, r: &mut 
         .filter(|x| x["units_hit_points"].as_str() != Some("?"))
         .map(|x| (num(&x["units_id"]) as u32, hp_display(&x["units_hit_points"]))).collect();
     let next = s.current;
+    // Sonja's turn starts list no repairs at all in the exports (none in 541 of hers across 40
+    // high-funds games): no information.
+    let sonja_unlisted = co_of(s, next) == "Sonja" && items(&a["repaired"]).is_empty();
     for (id, u) in &s.units {
         if u.owner != next {
             continue;
         }
         let Some(b) = before.get(id) else { continue };
+        if sonja_unlisted {
+            r.skip("repair: Sonja's repairs unlisted");
+            continue;
+        }
         if hidden.contains(id) {
             r.skip("repair: hidden HP (Sonja)");
             continue;
