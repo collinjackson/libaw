@@ -79,7 +79,9 @@
     .taunt { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; max-width: min(92%, 460px);
       padding: 8px 14px 8px 8px; border-radius: 12px; background: #1e1530; color: #f1e9ff; border: 2px solid #7a5aa8; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none; }
     .taunt.low { top: auto; bottom: 12px; }
-    .taunt img, .taunt .initial { width: 56px; height: 56px; border-radius: 8px; flex: none; image-rendering: pixelated; background: #3a2a55; }
+    .taunt .face, .taunt .initial { width: 56px; height: 56px; border-radius: 8px; flex: none; background: #3a2a55; overflow: hidden; }
+    .taunt .face svg { display: block; width: 100%; height: 100%; }
+    .taunt .face[hidden] { display: none; }
     .taunt .initial { display: grid; place-items: center; font: 800 26px system-ui, sans-serif; }
     .taunt .initial[hidden] { display: none; }
     .taunt b { display: block; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #c9a8ff; }
@@ -89,6 +91,15 @@
     .taunt[data-boss="sasha"] b { color: #f0c75e; }
     .taunt[data-boss="sasha"] .initial { background: #4a3a12; color: #f0c75e; }
     .taunt.in { animation: taunt-in .25s ease-out; }
+    /* A note to read in full (the hosted bot failed this turn): at the foot of the board, away from
+       the banner and the speech card; a tap puts it away. */
+    .hnote { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 24; display: flex; align-items: flex-start; gap: 10px; width: max-content; max-width: min(92%, 460px);
+      padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); border-left: 4px solid var(--danger); background: var(--panel); color: var(--text);
+      font: inherit; font-size: 13.5px; line-height: 1.35; text-align: left; box-shadow: var(--shadow); cursor: pointer; }
+    .hnote[hidden] { display: none; }
+    .hnote .x { font-size: 18px; line-height: 1; color: var(--muted); }
+    .taunt.low:not([hidden]) ~ .hnote { bottom: auto; top: 12px; }
+    .orders .memo details.notes li { margin-bottom: 3px; }
     @keyframes taunt-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
     /* A traced path: the arrow, the movement left by its head, and (touch) Clear path. */
     .trace polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -201,7 +212,8 @@
       <div class="menu" id="menu" hidden></div>
       <div class="banner" id="banner" hidden></div>
       <button class="clearpath" id="p-clearpath" type="button" hidden>Clear path</button>
-      <div class="taunt" id="p-taunt" hidden aria-live="polite"><img alt="" width="56" height="56"><span class="initial" hidden>S</span><div><b>Sturm</b><span class="line"></span></div></div>
+      <div class="taunt" id="p-taunt" hidden aria-live="polite"><span class="face" role="img" hidden></span><span class="initial" hidden>S</span><div><b>Sturm</b><span class="line"></span></div></div>
+      <button class="hnote" id="p-note" type="button" title="Tap to dismiss" aria-live="polite" hidden><span class="text"></span><span class="x" aria-hidden="true">&times;</span></button>
       <div class="over" id="p-over" hidden><div class="card"><h2></h2><p></p><button class="primary" type="button"></button> <button id="p-other" type="button" hidden></button></div></div>
     </section>
 

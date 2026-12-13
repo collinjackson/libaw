@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf } from './campaign.js';
+import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf, bossFace } from './campaign.js';
 import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -201,7 +201,7 @@ function onMessage(m) {
       // A hosted bot's answer (latency in the log) or its fallback note (once a turn).
       if (m.ok) play.hostedOk = true;
       if (m.ok) log(`${m.name}: ${m.ms} ms`, 'muted');
-      else { log(m.note, 'err'); if (!m.quiet) banner(m.note, 3200); }
+      else { log(m.note, 'err'); if (!m.quiet) showNote(m.note, ui.state?.day); }
       break;
     case 'turn_steps':
       if (campaignOn() && m.game === ui.game) campaignTurn(m);
@@ -212,7 +212,7 @@ function onMessage(m) {
       const side = (ui.state?.players ?? []).filter((p) => String(p.team ?? p.id) === String(m.winner)).map((p) => playerName(p.id));
       const won = m.winner == null ? 'No winner' : `${side.length ? side.join(' & ') : `Team ${m.winner}`} ${side.length > 1 ? 'win' : 'wins'}`;
       log(`Game over: ${won} (${m.reason.replace('_', ' ')}), day ${m.day}`);
-      if (campaignOn()) { hideTaunt(); showOver(m); const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me); hostPlay({ event: 'over', won, day: m.day, ...(won ? { run: ui.conn.runRecord?.() ?? null } : {}) }); }
+      if (campaignOn()) { hideTaunt(); hideNote(); showOver(m); const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me); hostPlay({ event: 'over', won, day: m.day, ...(won ? { run: ui.conn.runRecord?.() ?? null } : {}) }); }
       else banner(`Game over · ${won}`, 0);
       render();
       break;
@@ -875,6 +875,27 @@ function banner(text, ms = 1600) {
   if (ms) banner.t = setTimeout(() => { b.hidden = true; }, ms);
 }
 
+// A note worth reading in full (the hosted bot failed and the greedy bot plays its turn): its own
+// strip at the foot of the board, so the turn's banners ("Your turn") don't replace it; it stays
+// long enough to read (longer for longer text), a tap on it puts it away, and the campaign keeps
+// it in the Field Orders (Notes) for later.
+const noteMs = (text) => Math.max(6000, 2500 + String(text).length * 70);
+function showNote(text, day) {
+  if (campaignOn() && !camp.notes.some((n) => n.day === day && n.text === text)) { camp.notes.push({ day, text }); campaignRefresh(); }
+  const n = $('p-note');
+  if (!n) { banner(text, noteMs(text)); return; }
+  n.querySelector('.text').textContent = text;
+  n.hidden = false;
+  clearTimeout(showNote.t);
+  showNote.t = setTimeout(hideNote, noteMs(text));
+}
+function hideNote() {
+  clearTimeout(showNote.t);
+  const n = $('p-note');
+  if (n) n.hidden = true;
+}
+$('p-note')?.addEventListener('click', hideNote);
+
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // ---------- planner ----------
@@ -1089,7 +1110,7 @@ function setupPlanner() {
 // fold into the pouch at the first touch on the board. Sturm has a word after his turn.
 // Orange Star's id (ui.me follows the player to move, as in the planner).
 const practiceMe = () => ui.conn?.game?.practice?.player ?? ui.me;
-const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false };
+const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [] };
 // The briefing stays as the player left it (open or folded) across the memo's redraws.
 // (A click on its summary: a redraw with it open fires 'toggle' too, so that isn't the player.)
 document.getElementById('p-practice')?.addEventListener('click', (e) => { const d = e.target.closest?.('summary')?.parentElement; if (d?.classList.contains('brief')) camp.brief = !d.open; });
@@ -1124,7 +1145,7 @@ async function campaignRefresh() {
   if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
   else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
   const memo = $('p-practice')?.querySelector('.memo');
-  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief });
+  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief, notes: camp.notes });
 }
 // A host page (Battle Lab) hears how a campaign game goes, to count plays anonymously:
 // {type: 'libaw-play', game, event: 'start' (the player's first action) | 'day' (day N begins) |
@@ -1147,8 +1168,8 @@ function playEvent(m) {
 }
 function campaignReset() {
   Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false });
-  Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false });
-  hideTaunt();
+  Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [] });
+  hideTaunt(); hideNote();
   $('p-over')?.setAttribute('hidden', '');
 }
 // An event's campaign news (local.js): objectives paid, a new phase, objectives added.
@@ -1253,17 +1274,17 @@ function flashGold() {
   g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
 }
 
-// Sturm's speech card: near the top of the board, never in the way (taps pass through), gone at
-// the next tap or after a few seconds. His portrait is AWBW's, linked at runtime (never copied);
-// with libaw's own art, an initial instead.
+// The boss's speech card: near the top of the board, never in the way (taps pass through), gone at
+// the next tap or after a few seconds. The face is our own drawing (campaign.js bossFace), never a
+// game's portrait; a boss without one gets its letter badge.
 function showTaunt(text, { low = false } = {}) {
   const t = $('p-taunt');
   if (!t) return;
-  // Our own badge (his initial), never a game's portrait.
   const boss = missionOf(missionId()).boss;
-  t.querySelector('img').hidden = true;
-  t.querySelector('.initial').hidden = false;
-  t.querySelector('.initial').textContent = boss.badge;
+  const face = t.querySelector('.face'), initial = t.querySelector('.initial'), svg = bossFace(boss);
+  if (face) { face.innerHTML = svg; face.hidden = !svg; face.setAttribute('aria-label', boss.name); }
+  initial.hidden = !!(face && svg);
+  initial.textContent = boss.badge;
   t.querySelector('b').textContent = boss.name;
   t.dataset.boss = boss.style;
   t.classList.toggle('low', low);

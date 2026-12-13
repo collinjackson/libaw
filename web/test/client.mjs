@@ -25,6 +25,8 @@ const server = createServer(async (req, res) => {
 <script>window.plays = []; addEventListener('message', (e) => { if (e.data?.type === 'libaw-play') plays.push(e.data); });</script>`);
     return;
   }
+  // A hosted bot's relay that is down (the campaign's ?bot=): every request fails.
+  if (req.url.startsWith('/__bot-down')) { res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"ok":false,"error":"down"}'); return; }
   const path = normalize(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
   if (!path.startsWith(root)) { res.writeHead(403).end(); return; }
   try { res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(await readFile(path)); }
@@ -284,6 +286,56 @@ for (const touch of [false, true]) {
   }
   // The end card names the other mission once the bonus is open.
   assert.deepEqual(errors, [], `${how}: page errors`);
+  await ctx.close();
+}
+// The hosted bot fails (its relay is down) on Black Hole's first real turn, day 3, on a phone: a
+// note at the foot of the board says so and stays well past the turn's banners; a tap puts it
+// away; the Field Orders keep it (Notes). The boss's speech card shows our own drawn face, not a
+// letter or a linked picture.
+if (!process.env.CLIENT_BASE) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const p = await ctx.newPage();
+  const errors = [], asked = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('request', (r) => { if (!r.url().startsWith(`http://127.0.0.1:${server.address().port}/`)) asked.push(r.url()); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await p.goto(`${origin}/web/practice.html?art=libaw&qa=1&bot=${encodeURIComponent(`${origin}/__bot-down`)}&botname=${encodeURIComponent('Search AI')}`);
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  await p.waitForTimeout(800);
+  const yourTurn = async (day) => { for (let i = 0; i < 300; i++) { if (new RegExp(`Day ${day}\\b.*your turn`).test(await p.locator('#turninfo').innerText())) return true; await p.waitForTimeout(100); } return false; };
+  const note = p.locator('#p-note');
+  for (const day of [2, 3]) { await p.locator('#btn-end').click(); assert.ok(await yourTurn(day), `day ${day}`); }
+  assert.ok(await note.isHidden(), 'no note while Black Hole idles');
+  await p.locator('#btn-end').click();
+  await note.waitFor({ state: 'visible', timeout: 20000 });
+  const shownAt = Date.now();
+  const text = await note.locator('.text').innerText();
+  assert.match(text, /^Search AI isn't answering \(it is offline\); libaw's greedy bot plays this turn\.$/);
+  assert.ok(await yourTurn(4), 'day 4 comes: the greedy bot played the turn');
+  // The speech card after the boss's turn: the drawn face, the name beside it, no letter.
+  const card = p.locator('#p-taunt');
+  if (await card.isVisible()) {
+    assert.equal(await card.locator('.face svg').count(), 1, 'the card shows a drawn face');
+    assert.equal(await card.locator('.face').getAttribute('aria-label'), 'Sturm');
+    assert.ok(await card.locator('.initial').isHidden(), 'no letter beside the face');
+    assert.equal(await card.locator('img').count(), 0, 'no linked picture');
+  } else assert.fail('the boss had a word after his first real turn');
+  // Still there after the old 3.2 s and the "Your turn" banner; inside the board, at its foot.
+  await p.waitForTimeout(Math.max(0, 5000 - (Date.now() - shownAt)));
+  assert.ok(await note.isVisible(), 'the note is still up after 5 s');
+  const box = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { n: r('#p-note'), b: r('#boardwrap') }; });
+  assert.ok(box.n.left >= box.b.left && box.n.right <= box.b.right && box.n.bottom <= box.b.bottom && box.n.top > box.b.top + box.b.height / 2, 'the note sits at the foot of the board');
+  await note.tap();
+  assert.ok(await note.isHidden(), 'a tap puts the note away');
+  // Afterward: the Field Orders keep it.
+  await p.locator('#p-pouch').tap().catch(() => {});
+  await p.waitForTimeout(500);
+  const kept = p.locator('#p-practice .memo details.notes');
+  assert.match(await kept.locator('summary').innerText(), /^1 note/);
+  await kept.locator('summary').tap();
+  assert.match(await kept.innerText(), /Day 3: Search AI isn't answering \(it is offline\)/);
+  assert.deepEqual(asked, [], 'nothing asked of any other site');
+  assert.deepEqual(errors, []);
   await ctx.close();
 }
 await browser.close();
