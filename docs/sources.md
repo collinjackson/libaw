@@ -156,3 +156,8 @@ license).
     developer passed on that the mirror's developer doesn't mind reasonable scraping). The
     players' names come from the record's own messages (`names_in`); the one thing asked of AWBW
     is a map's terrain (`api/map/map_info.php`), which the zip lacks, once a map.
+- **[AWDIY](https://aw.brqs.link/)** ("Advance Wars by Web — DIY Edition"), a browser Advance
+  Wars game with an Expedition roguelike mode, campaigns and a campaign editor, run by GitHub user
+  brqs (public pages read 2026-12-13).
+  - Terms: closed source; no license is published, so all rights reserved.
+  - Used for: survey only, nothing copied.
