@@ -21,12 +21,13 @@ def box(x0, y0, x1, y1, fill, edge='o', light=None, shade=None):
 
 # The keep: a wide block over all twelve tiles, battlements along its top.
 box(1, 12, 28, 45, 's', light='l', shade='d')
+rect(8, 6, 21, 11, 'k')   # the inner wall behind the battlements (covers the top row's ground)
 for x in range(2, 28, 4):
     box(x, 9, x + 2, 12, 's', light='l', shade='d')
 # Side towers with purple armor plates and red beacons.
 for x0 in (0, 22):
-    box(x0, 4, x0 + 7, 40, 'd', light='s', shade='k')
-    for y in (8, 16, 24, 32):
+    box(x0, 4, x0 + 7, 34, 'd', light='s', shade='k')
+    for y in (8, 16, 24):
         box(x0 + 2, y, x0 + 5, y + 5, 'p', light='q', shade='o')
     rect(x0 + 3, 2, x0 + 4, 3, 'o'); rect(x0 + 3, 1, x0 + 4, 1, 'r'); rect(x0 + 2, 4, x0 + 5, 4, 'o')
 # The central spire with a dish and an antenna.
@@ -39,17 +40,16 @@ box(11, 24, 18, 31, 'k', edge='q')
 for x in (11, 14, 17):
     rect(x, 22, x + 1, 23, 'q')
 rect(13, 27, 16, 28, 'p')
-# Hazard stripes over the gate.
-for x in range(8, 22):
-    rect(x, 34, x, 35, 'y' if (x // 2) % 2 == 0 else 'o')
-# The gate (the core's tile): a heavy door, lit at the sides.
-box(10, 36, 19, 45, 'd', light='s', shade='k')
-for x in range(11, 19, 2):
-    rect(x, 38, x, 44, 'k')
-rect(9, 38, 9, 41, 'r'); rect(20, 38, 20, 41, 'r')
-# Pipes and vents on the keep's lower walls.
-for x0 in (3, 23):
-    rect(x0, 42, x0 + 3, 43, 'l'); rect(x0, 44, x0 + 3, 44, 'o')
+# Hazard stripes along the base, over the doors.
+for x in range(1, 29):
+    rect(x, 35, x, 36, 'y' if (x // 2) % 2 == 0 else 'o')
+# Three doors, one in each bottom tile (each a production point): heavy shutters in a lit frame.
+for x0 in (1, 11, 21):
+    box(x0, 37, x0 + 7, 45, 'o', edge='o')
+    box(x0 + 1, 38, x0 + 6, 45, 'k', edge='d')
+    for y in range(39, 45, 2):
+        rect(x0 + 2, y, x0 + 5, y, 's')
+    rect(x0 + 2, 38, x0 + 5, 38, 'r')
 
 out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {-HEAD * PX} {W * PX} {H * PX}" width="{W * PX}" height="{H * PX}" shape-rendering="crispEdges">',
        '<!-- libaw megabase: original pixel art, CC0 (web/assets/make_megabase.py) -->']

@@ -29,6 +29,21 @@
     /* Black Hole's colors for the targets in libaw's own art (seat 2). */
     body:not(.plan) .p1 { --team: #6a4a8c; --team-dark: #2c1d3d; --team-light: #cdb8e6; }
     .dmgpop { font: 800 22px system-ui, sans-serif; fill: #fff; stroke: #b3261e; stroke-width: 5px; paint-order: stroke; text-anchor: middle; pointer-events: none; transform-box: fill-box; }
+    /* Practice: the board and the Field Orders side by side, half and half; folded, the orders
+       shrink to a tab and the board takes the room (it refits as its frame resizes). Phones: the
+       orders above the board. */
+    body:not(.plan) .layout { grid-template-columns: minmax(0, 1fr) auto; }
+    body:not(.plan) aside.side { width: min(50vw - 24px, 720px); transition: width .28s ease; }
+    body:not(.plan).orders-folded aside.side { width: 176px; }
+    body:not(.plan) .orders .memo { font-size: 15.5px; line-height: 1.5; padding: 4px 22px 18px; }
+    body:not(.plan) .orders .memo .hd { font-size: 12.5px; }
+    body.orders-folded details.orders > summary .fold { display: none; }
+    @media (prefers-reduced-motion: reduce) { body:not(.plan) aside.side { transition: none; } }
+    @media (max-width: 860px) {
+      body:not(.plan) .layout { grid-template-columns: minmax(0, 1fr); }
+      body:not(.plan) aside.side, body:not(.plan).orders-folded aside.side { width: auto; order: -1; }
+      body:not(.plan) .orders .memo { font-size: 14.5px; padding: 0 16px 14px; }
+    }
     .army-top { font-size: 14px; white-space: nowrap; }
     .army-top #p-gold { font-variant-numeric: tabular-nums; font-size: 16px; }
     /* Field orders: a typed briefing on aged paper (our own look). */
@@ -36,7 +51,7 @@
       background-image: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.35), transparent 60%), radial-gradient(ellipse at 90% 100%, rgba(120,80,20,.18), transparent 55%); }
     details.orders > summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; cursor: pointer; list-style: none; }
     details.orders > summary::-webkit-details-marker { display: none; }
-    .orders .stamp { font: 700 13px/1 "Courier New", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; color: #a3221a;
+    .orders .stamp { white-space: nowrap; font: 700 13px/1 "Courier New", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; color: #a3221a;
       border: 2px solid #a3221a; padding: 4px 8px; transform: rotate(-2deg); display: inline-block; }
     .orders .fold { font: 12px "Courier New", ui-monospace, monospace; color: #6b5a3c; }
     details.orders:not([open]) .fold::before { content: "un"; }
@@ -126,7 +141,7 @@
           <p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; PRIORITY</p>
           <p><b>SITUATION.</b> Black Hole has raised a megabase to the north. Intelligence reports
             <b>Sturm</b> commands it: his troops take our fire well, hit softer, and cross any ground like road.</p>
-          <p><b>OBJECTIVE.</b> Take the megabase (march infantry into its gate) or rout its forces.</p>
+          <p><b>OBJECTIVE.</b> Take the megabase (march infantry into any of its three doors) or rout its forces.</p>
           <p><b>ASSETS.</b> Two infantry, two bases, <span id="p-gold-memo">15,000</span> G, and a loaded
             missile silo on each flank.</p>
           <p><b>ORDERS.</b></p>
@@ -150,7 +165,7 @@
         <div class="row"><button id="p-copy">Copy</button><span class="muted small">Plain text, to paste anywhere.</span></div>
       </div>
 
-      <details class="card more" id="p-more">
+      <details class="card more plan-only" id="p-more" hidden>
         <summary>More options</summary>
         <div class="two" hidden>
           <label>Your CO <select id="p-co"></select></label>

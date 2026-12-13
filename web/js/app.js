@@ -180,6 +180,7 @@ function onMessage(m) {
       ui.legal = m.legal;
       ui.turnPlayer = m.player;
       render();
+      autoEnd();
       break;
     case 'event': {
       if (PRACTICE) { practiceEvent(m); break; }
@@ -279,7 +280,7 @@ function setTurnInfo(html) { $('turninfo').innerHTML = html; }
 function renderPlayers() {
   const s = ui.state;
   $('players-card').hidden = false;
-  $('info-card').hidden = false;
+  $('info-card').hidden = PRACTICE && !PLAN;   // practice: a small tooltip by the unit instead (unitTip)
   $('gametitle').textContent = PRACTICE ? 'Players' : `Game ${ui.game}`;
   const box = $('players');
   box.replaceChildren();
@@ -302,7 +303,25 @@ function renderPlayers() {
   $('weather').textContent = `Weather: ${wx.name}${why}${s.fog ? ' · Fog of war' : ''}${s.powers ? ' · CO powers on' : ''}`;
 }
 
+/** Practice's compact info, by the unit under the cursor or held: name, HP, the terrain's defense. */
+function unitTip(t) {
+  let tip = $('utip');
+  const s = ui.state;
+  const u = t && s ? L.unitsByTile(s).get(L.key(t[0], t[1])) : null;
+  if (!u || !PRACTICE || PLAN) { if (tip) tip.hidden = true; return; }
+  if (!tip) { tip = document.createElement('div'); tip.id = 'utip'; tip.className = 'utip'; tip.setAttribute('role', 'status'); document.body.append(tip); }
+  const ter = ui.data.terrain[s.terrain[t[1] * s.width + t[0]]] ?? {};
+  const hp = L.hpUnknown(u) ? '?' : L.displayHp(u);
+  tip.innerHTML = `<b>${esc(u.kind)}</b> <span>${esc(playerName(u.owner))}</span><br>HP ${hp}/10 · ${esc(ter.name ?? '')} ${'★'.repeat(ter.defense ?? 0) || '–'}`;
+  tip.hidden = false;
+  const r = new DOMPoint((t[0] + 0.5) * TILE, t[1] * TILE).matrixTransform($('board').getScreenCTM());
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = `${Math.round(Math.min(Math.max(4, r.x - w / 2), innerWidth - w - 4))}px`;
+  tip.style.top = `${Math.round(r.y - h - 10 < 4 ? r.y + TILE + 6 : r.y - h - 10)}px`;
+}
+
 function showInfo(t) {
+  unitTip(t);
   const s = ui.state;
   if (t && ui.mode?.kind === 'pick') {
     const acts = ui.mode.tiles.get(L.key(t[0], t[1]));
@@ -325,7 +344,7 @@ function showInfo(t) {
       <span>Fuel</span><span>${u.fuel} / ${info.fuel ?? '?'}</span>
       <span>Ammo</span><span>${info.ammo ? `${u.ammo} / ${info.ammo}` : '–'}</span>
       <span>Move</span><span>${info.move ?? '?'} · ${info.move_type ?? ''}</span>
-      <span>Range</span><span>${info.range ? info.range.join('–') : '?'}</span>
+      <span>Range</span><span>${info.range ? (info.range[0] === info.range[1] ? info.range[0] : info.range.join('–')) : '?'}</span>
       <span>Vision</span><span>${info.vision ?? '?'}</span>
       ${u.cargo?.length ? `<span>Carrying</span><span>${u.cargo.map((c) => esc(s.units[c]?.kind ?? c)).join(', ')}</span>` : ''}
       ${u.moved ? '<span>Status</span><span>moved</span>' : ''}</div>`;
@@ -358,10 +377,10 @@ async function hoverPreview(x, y) {
 }
 
 // ---------- play ----------
-function onTile(x, y) {
+function onTile(x, y, e) {
   if (!ui.state) return;
   const k = L.key(x, y);
-  if (PRACTICE) { showInfo([x, y]); ui.threat = null; }
+  if (PRACTICE) { showInfo([x, y]); ui.threat = null; if (e?.pointerType && e.pointerType !== 'mouse') unitTip(null); }
   if (ui.aim && ui.aim.x === x && ui.aim.y === y) { const a = ui.aim.a; ui.aim = null; act(a); return; }
   if (ui.aim) { ui.aim = null; clearForecast(); closeMenu(); }
   if (ui.mode?.kind === 'pick') {
@@ -551,18 +570,31 @@ function openMenu(x, y, items, head, kind = '') {
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); it.run(); };
     m.append(b);
   }
-  const svg = $('board'), wrap = $('boardwrap');
-  // The tile's corner on screen through the SVG's transform (right with the board letterboxed).
-  const wr = wrap.getBoundingClientRect(), ctm = svg.getScreenCTM();
-  const at = new DOMPoint((x + 1) * TILE, y * TILE).matrixTransform(ctm);
-  m.style.left = `${at.x - wr.left + wrap.scrollLeft + 6}px`;
-  m.style.top = `${at.y - wr.top + wrap.scrollTop}px`;
+  // Beside the tile, fixed to the viewport so it never scrolls the page: right of the tile, or
+  // left when there's no room; level with the tile, or moved up when there's no room below;
+  // always inside the board's frame and the viewport (a tall menu scrolls inside itself).
+  // Phones (style.css): a sheet along the bottom of the viewport instead.
+  m.style.maxHeight = '';
   m.hidden = false;
-  // Past the board's right edge: open it on the tile's left instead.
-  const tile = at.x - new DOMPoint(x * TILE, 0).matrixTransform(ctm).x;
-  if (m.offsetLeft + m.offsetWidth > wrap.scrollLeft + wrap.clientWidth - 4) {
-    m.style.left = `${Math.max(wrap.scrollLeft + 4, m.offsetLeft - tile - m.offsetWidth - 12)}px`;
-  }
+  if (matchMedia('(max-width: 640px)').matches) { m.style.left = m.style.top = ''; return; }
+  const svg = $('board'), wrap = $('boardwrap');
+  const ctm = svg.getScreenCTM(), wr = wrap.getBoundingClientRect();
+  const P = (px, py) => new DOMPoint(px * TILE, py * TILE).matrixTransform(ctm);
+  const tl = P(x, y), br = P(x + 1, y + 1);
+  const pad = 4;
+  const box = { l: Math.max(wr.left, 0) + pad, t: Math.max(wr.top, 0) + pad,
+    r: Math.min(wr.right, innerWidth) - pad, b: Math.min(wr.bottom, innerHeight) - pad };
+  if (box.b - box.t < 120) { box.t = pad; box.b = innerHeight - pad; }   // the board mostly off screen: use the viewport
+  m.style.maxHeight = `${Math.max(80, box.b - box.t)}px`;
+  const w = m.offsetWidth, h = Math.min(m.offsetHeight, box.b - box.t);
+  let left = br.x + 6;
+  if (left + w > box.r) left = tl.x - 6 - w;
+  left = Math.min(Math.max(left, box.l), box.r - w);
+  let top = tl.y;
+  if (top + h > box.b) top = box.b - h;
+  top = Math.max(top, box.t);
+  m.style.left = `${Math.round(left)}px`;
+  m.style.top = `${Math.round(top)}px`;
 }
 
 function closeMenu() { $('menu').hidden = true; }
@@ -581,6 +613,37 @@ async function act(action) {
     render();
   }
 }
+
+/** Practice (not plans): with nothing left to do (no unit can act, nothing to build), the turn ends
+ *  by itself after a beat, saying so; any click or key first stops it (once for this position). */
+const AUTO_END_MS = 1100;
+let autoTimer = 0, autoKey = '', autoStopped = '';
+function autoEnd() {
+  clearTimeout(autoTimer);
+  if (!PRACTICE || PLAN || !isMyTurn() || ui.conn?.game?.busy) return;
+  const left = ui.legal.filter((a) => a.type === 'move' || a.type === 'build');
+  if (left.length) return;
+  const key = `${ui.state.day}:${ui.conn?.game?.seq ?? ''}:${Object.keys(ui.state.units).length}:${ui.state.players.map((p) => p.funds).join(',')}`;
+  if (autoStopped === key) return;
+  autoKey = key;
+  banner('No moves left, ending turn… (click to stay)', 0);
+  autoTimer = setTimeout(() => {
+    autoTimer = 0;
+    $('banner').hidden = true;
+    if (isMyTurn()) act({ type: 'end_turn' });
+  }, AUTO_END_MS);
+}
+function stopAutoEnd() {
+  if (!autoTimer) return;
+  clearTimeout(autoTimer);
+  autoTimer = 0;
+  autoStopped = autoKey;
+  banner('Staying on this turn', 900);
+}
+addEventListener('pointerdown', stopAutoEnd, true);
+// The menu is fixed beside its tile: a scroll would leave it behind, so it closes.
+addEventListener('scroll', (e) => { if ($('menu').contains(e.target)) return; if (!$('menu').hidden && !matchMedia('(max-width: 640px)').matches) { closeMenu(); ui.aim = null; clearForecast(); render(); } }, true);
+addEventListener('keydown', stopAutoEnd, true);
 
 function banner(text, ms = 1600) {
   const b = $('banner');
@@ -727,7 +790,13 @@ function setupPlanner() {
 // turns it off): AWBW's animated sprites, a move walks its path (js/story.js's pace), and an attack
 // shows the HP each side lost. Messages wait their turn, so a bot's moves play one after another.
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const animOn = () => ($('p-anim') ? $('p-anim').checked : !REDUCED);
+// Practice has no controls of its own: a host page's setting (?anim=0|1, then postMessage
+// {type: 'libaw-anim', anim}) decides, else the reader's motion preference. Plans have a checkbox.
+let hostAnim = params.has('anim') ? params.get('anim') !== '0' : null;
+const animOn = () => (PLAN && $('p-anim') ? $('p-anim').checked : (hostAnim ?? !REDUCED) && !REDUCED);
+addEventListener('message', (e) => {
+  if (e.origin === location.origin && e.data?.type === 'libaw-anim') { hostAnim = !!e.data.anim; plannerArt(); }
+});
 let chain = Promise.resolve();
 let popFrom = null;
 function animated(m) {
@@ -792,10 +861,14 @@ async function setupPractice() {
   for (const id of ['p-practice', 'p-units-how']) if ($(id)) $(id).hidden = PLAN;
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
+  // The Field Orders: open on the first visit; then as last left (phones: folded unless last left open).
   const memo = $('p-practice');
-  if (memo?.tagName === 'DETAILS') {
-    if (safeGet('libaw-practice-orders') === 'folded') memo.open = false;
-    memo.addEventListener('toggle', () => safeSet('libaw-practice-orders', memo.open ? 'open' : 'folded'));
+  if (memo?.tagName === 'DETAILS' && !PLAN) {
+    const kept = safeGet('libaw-practice-orders'), seen = safeGet('libaw-practice-seen');
+    memo.open = kept ? kept === 'open' : !(seen && matchMedia('(max-width: 860px)').matches);
+    safeSet('libaw-practice-seen', '1');
+    document.body.classList.toggle('orders-folded', !memo.open);
+    memo.addEventListener('toggle', () => { safeSet('libaw-practice-orders', memo.open ? 'open' : 'folded'); document.body.classList.toggle('orders-folded', !memo.open); });
   }
   document.body.classList.toggle('plan', PLAN);
   if (PLAN) { $('p-more').open = true; $('p-more').querySelector('summary').textContent = 'Options, units and log'; }
@@ -806,6 +879,7 @@ async function setupPractice() {
   for (const id of ['p-co', 'p-target']) $(id).replaceChildren(...cos.map((c) => new Option(c.name, c.name)));
   const pick = (id, v) => { if ([...$(id).options].some((x) => x.value === v)) $(id).value = v; };
   pick('p-co', o.co); pick('p-target', o.target_co); pick('luck', o.luck);
+  if (!PLAN) $('luck').value = 'random';   // practice: AWBW's luck, no control
   $('p-respawn').checked = !!o.respawn;
   if ($('p-anim')) {
     $('p-anim').checked = o.anim ?? !REDUCED;
@@ -990,7 +1064,7 @@ function setupHold() {
   const svg = $('board');
   const end = () => {
     clearTimeout(hold.timer);
-    if (hold.on) { hold.on = false; hold.swallow = true; ui.threat = null; clearForecast(); render(); setTimeout(() => { hold.swallow = false; }, 400); }
+    if (hold.on) { hold.on = false; hold.swallow = true; ui.threat = null; clearForecast(); unitTip(null); render(); setTimeout(() => { hold.swallow = false; }, 400); }
   };
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !ui.state) return;
@@ -1017,6 +1091,7 @@ async function holdShow(unit) {
   } catch { ui.threat = null; }
   render();
   if (ui.threat?.tag) showForecast(ui.threat.at[0], ui.threat.at[1], ui.threat.tag);
+  if (hold.on) unitTip([unit.x, unit.y]);
 }
 
 /** The unit chart: a unit's stats (data/units.json) and, by the engine with this game's COs, the

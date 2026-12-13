@@ -302,7 +302,7 @@ pub fn practice_start(opts: &str) -> String {
     let s = libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO"));
     let (x, y, w, h) = libaw::practice::MEGABASE;
     done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS,
-        "structures": [{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "core": libaw::practice::MEGABASE_CORE}]}))
+        "structures": [{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "doors": libaw::practice::MEGABASE_DOORS}]}))
 }
 
 /// At the start of each turn of a practice game (`practice::turn_start`): the megabase's free

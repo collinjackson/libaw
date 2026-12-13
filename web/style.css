@@ -151,7 +151,7 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 
 /* Action and build menus, after AWBW's: a compact list beside the tile, one short word an item, no
    header and no Cancel (Escape, a right-click or a tap elsewhere cancels). Our own styling. */
-.menu { position: absolute; z-index: 4; background: #f4f1e6; color: #1b1b1b; border: 2px solid #2a2a2a; border-radius: 4px;
+.menu { position: fixed; z-index: 40; overflow-y: auto; background: #f4f1e6; color: #1b1b1b; border: 2px solid #2a2a2a; border-radius: 4px;
   box-shadow: 2px 3px 0 rgba(0,0,0,.35); padding: 2px; min-width: 84px; font: 600 14px/1.15 system-ui, sans-serif; }
 .menu button { display: flex; align-items: center; width: 100%; gap: 8px; border: 0; border-radius: 2px; padding: 5px 9px;
   text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -160,7 +160,7 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 .menu button:disabled { opacity: .42; cursor: default; }
 .menu .lbl { flex: 1; }
 .menu .cost { font-variant-numeric: tabular-nums; font-weight: 600; }
-.menu.build { min-width: 190px; max-height: min(70vh, 460px); overflow-y: auto; }
+.menu.build { min-width: 190px; }
 .menu.build button { padding: 2px 8px 2px 4px; }
 .menu .ico { width: 30px; height: 36px; flex: none; overflow: visible; }
 [data-theme="dark"] .menu { background: #23262e; color: #f1f1f1; border-color: #0b0c10; }
@@ -173,8 +173,8 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 }
 @media (max-width: 640px) {
   /* Phones: a sheet along the bottom of the board, big enough for a thumb. */
-  .menu { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; min-width: 0; font-size: 16px;
-    max-height: 55vh; overflow-y: auto; }
+  .menu { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); min-width: 0; font-size: 16px;
+    max-height: 55vh !important; overflow-y: auto; overscroll-behavior: contain; }
   .menu button { padding: 10px 14px; }
   .menu.build button { padding: 4px 12px 4px 6px; }
 }
@@ -200,3 +200,7 @@ html.embed .screen svg { width: 100vw; height: 100vh; }
 html.embed .meta, html.embed .gamebar, html.embed .timeline, html.embed .days, html.embed .gamectl, html.embed .controls,
 html.embed .keys, html.embed .fit { display: none !important; }
 html.no-power .fx-power-bar, html.no-power .fx-power { display: none !important; }
+/* Practice's unit tooltip (app.js unitTip): name, HP and the ground's defense, by the unit. */
+.utip { position: fixed; z-index: 45; pointer-events: none; background: rgba(20, 18, 28, .92); color: #fff; font: 12.5px/1.35 system-ui, sans-serif;
+  padding: 5px 8px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.3); white-space: nowrap; }
+.utip span { opacity: .75; }

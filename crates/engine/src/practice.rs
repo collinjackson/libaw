@@ -18,14 +18,14 @@ pub const TARGETS: PlayerId = 2;
 /// shared: Black Hole's megabase at the top behind woods, Orange Star's HQ between two bases at the
 /// bottom with a loaded missile silo at each side, open ground between. Legend:
 ///   .  plain   f  wood   m  mountain   r  road (joined automatically)
-///   M  megabase wall (impassable)   K  megabase core (Black Hole's: builds ground units and
-///      copters; capturing it defeats Black Hole)   b  Black Hole base
+///   M  megabase wall (impassable)   K  megabase door (Black Hole's: each builds ground units and
+///      copters; capturing any one defeats Black Hole)   b  Black Hole base
 ///   H  HQ   B  base   (Orange Star's)   S  missile silo, loaded
 const MAP: [&str; 11] = [
     "..MMM...",
     "ffMMMff.",
     "ffMMMff.",
-    "ffMKMffb",
+    "ffKKKffb",
     "fffffffm",
     "rrf.frrf",
     "rm...mrr",
@@ -35,9 +35,10 @@ const MAP: [&str; 11] = [
     "rrBHBrrr",
 ];
 
-/// The megabase: its tiles' top-left corner and size (a page draws one picture over them), and its core.
+/// The megabase: its tiles' top-left corner and size (a page draws one picture over them), and its
+/// three doors along the bottom edge (each a production point; taking any one takes the megabase).
 pub const MEGABASE: (u16, u16, u16, u16) = (2, 0, 3, 4);
-pub const MEGABASE_CORE: (u16, u16) = (3, 3);
+pub const MEGABASE_DOORS: [(u16, u16); 3] = [(2, 3), (3, 3), (4, 3)];
 
 /// Units on the board at the start: (owner, kind, x, y).
 const UNITS: [(PlayerId, UnitType, u16, u16); 5] = [
@@ -51,16 +52,16 @@ const UNITS: [(PlayerId, UnitType, u16, u16); 5] = [
 ];
 
 /// What the megabase builds at the start of Black Hole's first turn (free, as in the clip: two
-/// tanks and a copter), and where they appear (the nearest free square when one is taken). Built
+/// tanks and a copter), one at each door (the nearest free square when a door is taken). Built
 /// units wait a turn, as on AWBW: they move from Black Hole's second turn.
 const MEGABASE_BUILDS: [(UnitType, u16, u16); 3] = [
-    (UnitType::Tank, 3, 4),
-    (UnitType::Tank, 2, 4),
-    (UnitType::BCopter, 4, 4),
+    (UnitType::Tank, 2, 3),
+    (UnitType::BCopter, 3, 3),
+    (UnitType::Tank, 4, 3),
 ];
 
 /// Starting funds. Orange Star: enough for two units on day 1 (a Tank and an Artillery, say), then
-/// 3,000 a day from the HQ and two bases. Black Hole: none, 2,000 a day (megabase and base), plus
+/// 3,000 a day from the HQ and two bases. Black Hole: none, 4,000 a day (three doors and a base), plus
 /// the megabase's three free units on its first turn.
 pub const FUNDS: i64 = 15_000;
 pub const TARGET_FUNDS: i64 = 0;
@@ -167,7 +168,8 @@ pub fn sandbox(co: &str, target_co: &str) -> State {
         deletes: false,
         fog: false,
         partial: false,
-        banned: crate::state::default_bans(),
+        // No pipes on this map (the megabase's walls aren't pipe): a Piperunner could never move.
+        banned: { let mut b = crate::state::default_bans(); b.push(UnitType::Piperunner); b },
         lab_units: vec![],
         unit_limit: None,
         capture_limit: None,
@@ -221,8 +223,8 @@ pub fn keep_going(s: &mut State, start: &State, player: PlayerId, new_turn: bool
 /// megabase, the megabase's free units appear (MEGABASE_BUILDS), each on its square or the nearest
 /// free one it can stand on, already moved. Returns what was built.
 pub fn turn_start(s: &mut State) -> Vec<UnitType> {
-    let core = MEGABASE_CORE;
-    if s.current != TARGETS || s.day != 1 || s.buildings.get(&core).and_then(|b| b.owner) != Some(TARGETS) {
+    let held = MEGABASE_DOORS.iter().all(|d| s.buildings.get(d).and_then(|b| b.owner) == Some(TARGETS));
+    if s.current != TARGETS || s.day != 1 || !held {
         return vec![];
     }
     let mut built = vec![];
@@ -300,10 +302,11 @@ mod tests {
         assert!(turn_start(&mut s).is_empty(), "not on Orange Star's turn");
         s.current = TARGETS;
         let n = s.units.len();
-        assert_eq!(turn_start(&mut s), vec![UnitType::Tank, UnitType::Tank, UnitType::BCopter]);
+        assert_eq!(turn_start(&mut s), vec![UnitType::Tank, UnitType::BCopter, UnitType::Tank]);
+        for d in MEGABASE_DOORS { assert!(s.unit_at(d.0, d.1).is_some(), "a unit at each door"); }
         assert_eq!(s.units.len(), n + 3);
         assert!(s.units.values().filter(|u| u.owner == TARGETS && u.moved).count() == 3);
-        let menu: Vec<UnitType> = crate::actions::build_menu(&s, MEGABASE_CORE).into_iter().map(|(k, _)| k).collect();
+        let menu: Vec<UnitType> = crate::actions::build_menu(&s, MEGABASE_DOORS[0]).into_iter().map(|(k, _)| k).collect();
         assert!(menu.contains(&UnitType::BCopter) && menu.contains(&UnitType::Infantry) && !menu.contains(&UnitType::Fighter));
         s.day = 2;
         assert!(turn_start(&mut s).is_empty(), "only on the first turn");
@@ -313,10 +316,10 @@ mod tests {
     fn capturing_the_megabase_defeats_black_hole() {
         let mut s = sandbox("No CO", "No CO");
         s.units.retain(|_, u| u.owner == PLAYER);
-        let (x, y) = MEGABASE_CORE;
+        let (x, y) = MEGABASE_DOORS[2];
         s.units.insert(9, unit(9, PLAYER, UnitType::Infantry, x, y));
         s.units.insert(10, unit(10, TARGETS, UnitType::Infantry, 0, 7));
-        s.buildings.get_mut(&MEGABASE_CORE).unwrap().capture = 10;
+        s.buildings.get_mut(&(x, y)).unwrap().capture = 10;
         crate::sim::step(&mut s, &Action::Move { unit: 9, path: vec![(x, y)], then: Then::Capture }, &mut |lo: i32, _| lo).unwrap();
         assert_eq!(crate::sim::winner(&s), Some(PLAYER.to_string()));
     }

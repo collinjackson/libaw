@@ -47,7 +47,7 @@ for (let i = 0; i < 200 && (c.game.busy || c.game.state.current !== P.player); i
 st = last('state').state;
 assert.equal(st.current, P.player, 'back to Orange Star');
 assert.equal(st.day, 2);
-assert.ok(seen.some((m) => m.type === 'event' && m.built?.join(',') === 'Tank,Tank,B-Copter'), 'the megabase built');
+assert.ok(seen.some((m) => m.type === 'event' && m.built?.join(',') === 'Tank,B-Copter,Tank'), 'the megabase built');
 assert.ok(targets(st).length >= wave + 3);
 assert.equal(st.players.find((p) => p.id === P.player).funds, 8000 + 3000, 'income from the HQ and two bases');
 
