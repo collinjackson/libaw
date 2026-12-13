@@ -339,6 +339,10 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
             }
             "Build" => {
                 let nu = unit_from(&a["newUnit"]);
+                // Records don't carry the game's bans; the engine assumes AWBW's default (no
+                // Stealth, no Black Bomb). A recorded build shows this game allows the unit
+                // (Stealths in three fog league games, e.g. game-1757670 day 12).
+                s.banned.retain(|k| *k != nu.kind);
                 let offered = libaw::actions::builds(s);
                 r.check("legal.build", offered.contains(&((nu.x, nu.y), nu.kind.clone())), || {
                     tag(c, format!("{} at {:?} not generated", nu.kind, (nu.x, nu.y)))
@@ -799,9 +803,12 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                 start_turn(s, next, day);
                 let supplied = apc_supply(s, next);
                 let rec_sup: std::collections::BTreeSet<UnitId> = items(&a["supplied"]).iter().map(|x| num(x) as u32).collect();
-                if r.fog && rec_sup.is_subset(&supplied) && rec_sup != supplied {
+                // Sonja's turn starts list only some too (her opponents' view; 8 games, e.g.
+                // game-1728873 day 5: an Infantry beside her APC, full next turn, unlisted).
+                let sonja = co_of(s, next) == "Sonja";
+                if (r.fog || sonja) && rec_sup.is_subset(&supplied) && rec_sup != supplied {
                     // Fog games list only some of the supplied units (those in view).
-                    r.skip("turn.supplied_set: fog game, partial list");
+                    r.skip(if sonja { "turn.supplied_set: Sonja, partial list" } else { "turn.supplied_set: fog game, partial list" });
                 } else {
                 r.check("turn.supplied_set", supplied == rec_sup, || {
                     tag(c, format!("engine supplied {supplied:?}, recorded {rec_sup:?}"))
