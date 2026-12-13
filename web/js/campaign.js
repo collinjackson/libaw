@@ -9,6 +9,19 @@ export const DOORS = [[2, 3], [3, 3], [4, 3]];
 export const OPERATION = 'Operation Hard Rain';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** The NEW ORDERS line for units just unlocked ([names]): "Tanks and Artillery are now available
+ *  at your bases." (ports and airports for ships and aircraft). */
+const NAVAL = new Set(['Lander', 'Cruiser', 'Sub', 'Battleship', 'Carrier', 'BlackBoat']);
+const AIR = new Set(['Fighter', 'Bomber', 'BCopter', 'TCopter', 'Stealth', 'BlackBomb']);
+const PLURAL = { Artillery: 'Artillery', AntiAir: 'Anti-Air', MdTank: 'Md. Tanks', BCopter: 'B-Copters', TCopter: 'T-Copters', APC: 'APCs', Neotank: 'Neotanks', BlackBoat: 'Black Boats', BlackBomb: 'Black Bombs' };
+const and = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+export function unlockNews(kinds) {
+  const at = (k) => (NAVAL.has(k) ? 'ports' : AIR.has(k) ? 'airports' : 'bases');
+  const groups = {};
+  for (const k of kinds) (groups[at(k)] ??= []).push(PLURAL[k] ?? `${k}s`);
+  return Object.entries(groups).map(([where, ns]) => `${and(ns)} ${ns.length > 1 || /s$/.test(ns[0]) ? 'are' : 'is'} now available at your ${where}.`).join(' ');
+}
+
 const G = (n) => `${Number(n).toLocaleString('en-US')} G`;
 
 /** The Field Orders (HTML) for the campaign as `info` (practice_campaign) has it. `news`: [{phase,
@@ -16,14 +29,14 @@ const G = (n) => `${Number(n).toLocaleString('en-US')} G`;
  *  objectives paid this turn. */
 export function ordersHTML(info, { news = [], fresh = new Set(), wired = {} } = {}) {
   const rows = info.objectives.filter((o) => o.shown && o.text !== 'Capture a megabase door').map((o) =>
-    `<li class="${o.done ? 'done' : ''}"><span class="box" aria-hidden="true">${o.done ? '\u2611' : '\u2610'}</span> ${esc(o.text)}${o.reward ? ` &mdash; <b>+${G(o.reward)}</b>` : ''}${wired[o.id] ? ` <span class="wired">HQ has wired ${G(o.reward)}.</span>` : ''}</li>`).join('');
+    `<li class="${o.done ? 'done' : ''}"><span class="box" aria-hidden="true">${o.done ? '\u2611' : '\u2610'}</span> ${esc(o.text)}${o.reward ? ` &mdash; <b>+${G(o.reward)}</b>` : ''}${o.equipment ? ' <b>+ new equipment</b>' : ''}${wired[o.id] ? ` <span class="wired">HQ has wired ${G(o.reward)}.</span>` : ''}</li>`).join('');
   const door = info.objectives.find((o) => o.text === 'Capture a megabase door');
   const final = info.doors_open
     ? `<li><span class="box" aria-hidden="true">\u2610</span> <b>${esc(door?.text ?? 'Capture a megabase door')}</b> (or rout Black Hole) to win</li>`
     : `<li class="final"><span class="box" aria-hidden="true">\u2610</span> Final: capture a megabase door (sealed until Sturm arrives), or rout Black Hole once its megabase is building</li>`;
-  const orders = news.map(({ phase, day }) => {
-    const p = info.phases[phase];
-    return p?.news ? `<p class="new${fresh.has(phase) ? ' fresh' : ''}"><span class="newstamp">New orders &middot; day ${day}</span> ${esc(p.news)}</p>` : '';
+  const orders = news.map(({ phase, day, text, key }) => {
+    const body = text ?? info.phases[phase]?.news;
+    return body ? `<p class="new${fresh.has(key ?? phase) ? ' fresh' : ''}"><span class="newstamp">New orders &middot; day ${day}</span> ${esc(body)}</p>` : '';
   }).join('');
   return `<p class="op">${esc(OPERATION)}</p>
 <p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; FROM: ANDY</p>

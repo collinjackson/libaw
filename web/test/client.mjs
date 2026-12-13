@@ -61,6 +61,11 @@ for (const touch of [false, true]) {
   const t = await page(touch);
   if (touch) { await t.p.locator('#p-close').click(); await t.p.waitForTimeout(400); }
   await t.tap(5, 11);   // the first touch folds the orders
+  // A base lists only what it builds and is unlocked: no locked rows, no hints, no ships.
+  await t.tap(4, 11);
+  assert.match(await t.menu(), /^Infantry[^|]*\|Mech[^|]*$/, `${how}: build menu ${await t.menu()}`);
+  await t.p.keyboard.press('Escape'); await t.p.waitForTimeout(300);
+  if (await t.menu()) await t.tap(5, 11);
   // Day 1: two Infantry forward (Wait alone: no menu), then End turn: Black Hole's idle turn
   // passes by itself, twice, with no input on his turn.
   await t.move([4, 10], [4, 7], 'Wait');

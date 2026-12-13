@@ -31,7 +31,8 @@ assert.equal(c.game.state.players.find((p) => p.id === P.player).funds, 8000);
 const builds = new Set(last('turn').legal.filter((a) => a.type === 'build').map((a) => a.unit));
 assert.deepEqual([...builds].sort(), ['Infantry', 'Mech']);
 const menu = await c.request({ type: 'build_menu', game: 'plan', at: [4, 11] });
-assert.ok(menu.locked.some((l) => l.kind === 'Tank' && /Destroy 3/.test(l.hint)), JSON.stringify(menu.locked));
+assert.deepEqual(menu.units.map((u) => u.unit), ['Infantry', 'Mech'], 'only what the base builds and is unlocked');
+assert.equal(menu.locked, undefined, 'locked units are never listed');
 // The orders list the first objectives with their rewards; the door is the final one, sealed.
 const html = ordersHTML(info);
 assert.match(html, /Launch a silo &mdash; <b>\+2,000 G<\/b>/);

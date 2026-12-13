@@ -181,8 +181,8 @@ export class LocalConn {
       case 'build_menu': {
         need(g);
         const menu = parse(E.build_menu(JSON.stringify(g.state), msg.at[0], msg.at[1]));
-        // The campaign: Orange Star's locked units too, with what unlocks each.
-        if (g.practice?.campaign && g.state.current === g.practice.player) menu.locked = parse(E.practice_campaign(JSON.stringify(g.state)))?.locked ?? [];
+        // Only what this building makes and the player may build now (the engine's list): a
+        // campaign's locked units aren't listed (they're announced when they unlock).
         return menu;
       }
       case 'preview': {

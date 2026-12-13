@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, taunt } from './campaign.js';
+import { ordersHTML, taunt, unlockNews } from './campaign.js';
 import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -687,18 +687,15 @@ function startPick(actions) {
  *  server without the build_menu request lists only the affordable ones. */
 async function openBuildMenu(builds, x, y) {
   const can = new Map(builds.map((a) => [a.unit, a]));
-  let rows = null, locked = [];
+  let rows = null;
   try {
     const m = await ui.conn.request({ type: 'build_menu', game: ui.game, at: [x, y] });
     if (Array.isArray(m?.units)) rows = m.units;
-    if (Array.isArray(m?.locked)) locked = m.locked;
   } catch { /* an older server */ }
   rows ??= builds.map((a) => ({ unit: a.unit, cost: ui.data.units[a.unit]?.cost ?? 0 })).sort((p, q) => p.cost - q.cost);
   const owner = ui.me;
   const items = rows.map(({ unit, cost }) => ({ label: unit, note: `${cost.toLocaleString()}`, icon: { kind: unit, owner },
     disabled: !can.has(unit), run: () => act(can.get(unit)) }));
-  // The practice campaign's locked units, dimmed, with what unlocks each.
-  for (const { kind, hint } of locked) items.push({ label: kind, sub: `Unlocks: ${hint.charAt(0).toLowerCase()}${hint.slice(1)}`, icon: { kind, owner }, disabled: true, locked: true });
   openMenu(x, y, items, 'Build', 'build');
 }
 
@@ -1042,7 +1039,18 @@ const camp = { info: null, news: [], fresh: new Set(), wired: {}, mine: null, ph
 const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaign;
 async function campaignRefresh() {
   if (!campaignOn()) return;
+  const before = camp.info?.locked?.map((l) => l.kind);
   try { camp.info = (await ui.conn.request({ type: 'campaign', game: ui.game })).info; } catch { return; }
+  // Units just unlocked: announced in the orders (never before: upcoming unlocks stay a surprise).
+  const now = new Set(camp.info?.locked?.map((l) => l.kind) ?? []);
+  const fresh = (before ?? []).filter((k) => !now.has(k));
+  if (fresh.length) {
+    const key = `u${camp.news.length}`;
+    camp.news.push({ text: unlockNews(fresh), day: ui.state?.day ?? 1, key });
+    camp.fresh.add(key);
+    camp.newOrders = true;
+    if (isMyTurn?.()) setOrders(true);
+  }
   // The reveal: the camera pulls back over the whole map (at once with reduced motion or no animation).
   if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
   else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
