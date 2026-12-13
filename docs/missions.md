@@ -75,3 +75,16 @@ Effects run in order:
 
 Missions are checked on load (`Mission::parse`): a rectangular map, unknown fields refused, and every
 trigger, objective and phase that's named must exist.
+
+## Run records and the verifier
+
+A page that plays a mission can record the run (`LocalConn.runRecord()` in `web/js/local.js`):
+`{"mission": "hard-rain", "log": [[action, seed], ...]}`, every action of the game in order (both
+sides'; undone ones are left out), each with the luck seed the page rolled it with ("random" luck).
+`libaw::runcheck::verify` replays it from the mission's start exactly as the page's engine does (the
+step, `campaign_after`, `campaign_turn_start` when the turn changes hands) and returns whether the
+player won and on which day; `awbw-replay --verify-run` does the same from stdin. A move the player
+could not have made (not legal, and not a traced path to a legal move's end square), a bad seed, a
+move after the game's end or an unknown mission is an error. The opponent's moves are checked to be
+legal steps, not to be any particular bot's: a record proves the game was played by the rules, not
+who chose the moves. A host uses it to rank runs by day without trusting the page's day count.

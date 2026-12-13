@@ -301,7 +301,8 @@ export class LocalConn {
   /** One action by the luck mode: state, event and broadcasts into `out`. */
   apply(action, out) {
     const g = this.game, before = g.state;
-    const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, (g.seed + g.seq * 7919) >>> 0));
+    const luckSeed = (g.seed + g.seq * 7919) >>> 0;
+    const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, luckSeed));
     let respawned = false;
     if (g.practice?.real) {
       // The campaign (libaw::practice): kills, launches and objectives after each action, funds wired.
@@ -342,6 +343,8 @@ export class LocalConn {
         g.turn = { start: r.state, steps: [], lens: [] };
       }
     }
+    // The run so far, for a leaderboard to replay (runRecord): each position knows the action that made it.
+    (g.chain ??= new WeakMap()).set(r.state, { prev: g.chain.get(before) ?? null, entry: [action, luckSeed], random: g.luck === 'random' && (g.chain.get(before)?.random ?? true) });
     g.state = r.state;
     g.seq += 1;
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
@@ -351,6 +354,18 @@ export class LocalConn {
     g.over = r.winner != null;
     if (r.winner != null) out.push({ type: 'game_over', game: g.id, winner: r.winner, reason: 'last_standing', day: r.state.day });
     return r;
+  }
+
+  /** The game so far as libaw::runcheck replays it ({mission, log: [[action, luck seed], ...]}, both
+   *  sides' actions in order, undone ones left out), or null when it can't be replayed (a luck
+   *  mode other than random, or not a mission). */
+  runRecord() {
+    const g = this.game, mission = g?.state?.campaign?.mission;
+    const node = g?.chain?.get(g.state);
+    if (!mission || !g.practice?.campaign || (node && !node.random) || g.luck !== 'random') return null;
+    const log = [];
+    for (let n = node; n; n = n.prev) log.push(n.entry);
+    return { mission, log: log.reverse() };
   }
 
   /** The kind of bot playing player pid now, or null: a person plays it. */

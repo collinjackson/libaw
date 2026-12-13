@@ -212,7 +212,7 @@ function onMessage(m) {
       const side = (ui.state?.players ?? []).filter((p) => String(p.team ?? p.id) === String(m.winner)).map((p) => playerName(p.id));
       const won = m.winner == null ? 'No winner' : `${side.length ? side.join(' & ') : `Team ${m.winner}`} ${side.length > 1 ? 'win' : 'wins'}`;
       log(`Game over: ${won} (${m.reason.replace('_', ' ')}), day ${m.day}`);
-      if (campaignOn()) { hideTaunt(); showOver(m); hostPlay({ event: 'over', won: String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me), day: m.day }); }
+      if (campaignOn()) { hideTaunt(); showOver(m); const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me); hostPlay({ event: 'over', won, day: m.day, ...(won ? { run: ui.conn.runRecord?.() ?? null } : {}) }); }
       else banner(`Game over · ${won}`, 0);
       render();
       break;
@@ -1108,7 +1108,7 @@ async function campaignRefresh() {
 // A host page (Battle Lab) hears how a campaign game goes, to count plays anonymously:
 // {type: 'libaw-play', game, event: 'start' (the player's first action) | 'day' (day N begins) |
 // 'turn' (Black Hole played a turn, not an idle one; bot: 'search-ai' if the hosted bot answered in it, else
-// 'greedy') | 'over' (won)}. Same-origin parent only; nothing is sent when not framed.
+// 'greedy') | 'over' (won; on a win, `run`: the whole game as libaw::runcheck replays it)}. Same-origin parent only; nothing is sent when not framed.
 const play = { game: 0, started: false, hostedOk: false, acted: false };
 function hostPlay(msg) {
   if (window.parent === window || !PRACTICE || PLAN) return;

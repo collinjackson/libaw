@@ -30,6 +30,7 @@ pub mod obs;
 pub mod mission;
 pub mod practice;
 pub mod rules;
+pub mod runcheck;
 pub mod sim;
 pub mod state;
 pub mod storyboard;

@@ -844,7 +844,11 @@ mod tests {
 
     /// The playtest with a digest of every position it passed through (units, buildings, players,
     /// day, quotas; not the campaign's own bookkeeping): the same digest means the same game.
-    pub(crate) fn playtest_digest(seed: u32, max: u32, port: bool) -> (Option<u32>, usize, u64) {
+    pub(crate) fn playtest_digest(seed: u32, max: u32, port: bool) -> (Option<u32>, usize, u64) { playtest_run(seed, max, port, None) }
+
+    /// `rec`: the run as `runcheck` records it ([action, luck seed] a step, the luck then rolled
+    /// from that seed per action; not the digest's single stream), for a verifier test.
+    pub(crate) fn playtest_run(seed: u32, max: u32, port: bool, mut rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize, u64) {
         let mut digest: u64 = 0xcbf29ce484222325;
         let mut mix = |s: &State| {
             let j = serde_json::to_string(&(&s.units, &s.buildings.iter().collect::<Vec<_>>(), &s.players, s.day, s.current, &s.quotas)).unwrap();
@@ -894,11 +898,49 @@ mod tests {
                 }).unwrap_or(Action::EndTurn))
             } else if campaign_acts(&s) { crate::baseline::choose(&s) } else { Action::EndTurn };
             let (turn, before) = (s.current, s.clone());
-            crate::sim::step(&mut s, &a, &mut luck).unwrap();
+            if let Some(r) = rec.as_deref_mut() {
+                let sd = seed.wrapping_mul(7919).wrapping_add(r.len() as u32);
+                r.push(serde_json::json!([crate::awbw::action_to_contract(&a), sd]));
+                let mut next = crate::runcheck::luck_rng(sd);
+                let mut roll = |lo: i32, hi: i32| crate::co::roll_luck(lo, hi, &mut next);
+                crate::sim::step(&mut s, &a, &mut roll).unwrap();
+            } else {
+                crate::sim::step(&mut s, &a, &mut luck).unwrap();
+            }
             campaign_after(&before, &a, &mut s);
             if s.current != turn { campaign_turn_start(&mut s); }
         }
         (None, low, digest)
+    }
+
+    /// A scripted win, recorded and replayed by the verifier: the same win and day; a move past the
+    /// win, an unplayable action, a bad seed and an unknown mission are refused.
+    #[test]
+    fn a_recorded_win_is_verified() {
+        use serde_json::json;
+        let mut log = vec![];
+        let (won, _, _) = playtest_run(1, 25, false, Some(&mut log));
+        let won = won.expect("the scripted player wins");
+        let run = json!({"mission": "hard-rain", "log": log});
+        let out = crate::runcheck::verify(&run).unwrap();
+        assert_eq!((out.won, out.day, out.actions), (true, won, log.len()));
+        if let Ok(path) = std::env::var("LIBAW_RECORD_OUT") { std::fs::write(path, run.to_string()).unwrap(); }
+        // A move after the win.
+        let mut more = log.clone();
+        more.push(json!([{"type": "end_turn"}, 1]));
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": more})).unwrap_err().contains("already over"));
+        // Dropping the last action: no win.
+        let short: Vec<_> = log[..log.len() - 1].to_vec();
+        assert!(!crate::runcheck::verify(&json!({"mission": "hard-rain", "log": short})).unwrap().won);
+        // An action the player could not make (a unit that isn't theirs, a build with no money, a bad seed).
+        let mut bad = log.clone();
+        bad[0] = json!([{"type": "build", "at": [0, 0], "unit": "Tank"}, 1]);
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": bad})).is_err());
+        let mut bad = log.clone();
+        bad[3] = json!([{"type": "end_turn"}, -4]);
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": bad})).is_err());
+        assert!(crate::runcheck::verify(&json!({"mission": "nope", "log": []})).is_err());
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain"})).is_err());
     }
 
     #[test]
