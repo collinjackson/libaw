@@ -12,10 +12,18 @@ export const OPERATION = 'Operation Hard Rain';
 export const BONUS = 'takeover';
 /** Each mission's words and boss: the Field Orders' title, the win lines, the briefing, the face on the
  *  boss's speech card (our own drawing, by `style`: bossFace; `badge` is the letter shown when a boss has none; never a game's portrait) and the
- *  CO whose theme plays on the boss's turn. */
+ *  CO whose theme plays on the boss's turn. `lost`: the boss loses control (local.js bossLosing: about
+ *  to lose, the boss takes command in person and plays worse): the `line` on the card as that turn
+ *  begins, the one `after` the next turn, and the `news` in the orders. */
 export const MISSIONS = {
-  'hard-rain': { title: OPERATION, par: 13, boss: { name: 'Sturm', badge: 'S', co: 'Sturm', style: 'sturm' } },
-  [BONUS]: { title: 'Operation Hostile Takeover', par: 14, boss: { name: 'Sasha', badge: '$', co: 'Sasha', style: 'sasha' } },
+  'hard-rain': { title: OPERATION, par: 13, boss: { name: 'Sturm', badge: 'S', co: 'Sturm', style: 'sturm', lost: {
+    line: 'Useless, all of you! I will command this battle MYSELF!',
+    after: 'S-see? Everything is under control. Completely under control!',
+    news: 'Intercepted: Sturm has thrown out his tacticians and taken command himself. His orders are getting sloppy. Press the attack.' } } },
+  [BONUS]: { title: 'Operation Hostile Takeover', par: 14, boss: { name: 'Sasha', badge: '$', co: 'Sasha', style: 'sasha', lost: {
+    line: 'My analysts are fired. All of them. I\u2019ll manage this front personally.',
+    after: 'A temporary correction, nothing more. Stop looking at my vault.',
+    news: 'Intercepted: Sasha has fired her analysts and is running the front herself. Her orders are getting sloppy. Press the attack.' } } },
 };
 /** Each boss's face on the speech card, by `boss.style`: our own drawings (flat shapes, CC0 like the
  *  rest of libaw's art), not any game's character: a masked commander in a peaked cap, an
@@ -50,6 +58,37 @@ const FACES = {
 export const bossFace = (boss) => (FACES[boss?.style] ? `<svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true" focusable="false">${FACES[boss.style]}</svg>` : '');
 /** The mission's entry for a mission id (Operation Hard Rain's for anything unknown). */
 export const missionOf = (id) => MISSIONS[id] ?? MISSIONS['hard-rain'];
+
+/** "The boss loses control": in a campaign whose boss a hosted bot plays (local.js), once the boss is clearly
+ *  about to lose, the in-page greedy bot plays the boss for the rest of the game (the page gives the
+ *  boss a line for it). The rule is fixed and reads only the position at the start of the boss's
+ *  turn (no luck, no clock), so the same game always switches at the same point. The boss's doors
+ *  must be open (they can be captured: the mission's last stretch), and either
+ *    1. a door falls next turn: a unit of the player's stands on one of the boss's doors with the
+ *       capture begun, and its displayed HP covers what is left of the capture; or
+ *    2. it is past day LOST_DAY and the player's army is worth at least LOST_RATIO times the boss's
+ *       (unit cost by displayed HP, every unit on the map or carried; the player has an army).
+ *  Returns 'door', 'army' or null. `doors`: [[x, y]]; `doorsOpen`: they can be captured now. */
+export const LOST_DAY = 8, LOST_RATIO = 3;
+/** Unit costs by the engine's unit kind, for army value (data/units.json's, names without punctuation; a test keeps them equal). */
+export const UNIT_COST = { Infantry: 1000, Mech: 3000, MdTank: 16000, Tank: 7000, Recon: 4000, APC: 5000, Artillery: 6000, Rocket: 15000, AntiAir: 8000, Missile: 12000, Fighter: 20000, Bomber: 22000, BCopter: 9000, TCopter: 5000, Battleship: 28000, Cruiser: 18000, Lander: 12000, Sub: 20000, BlackBoat: 7500, Carrier: 30000, Stealth: 24000, Neotank: 22000, Piperunner: 20000, BlackBomb: 25000, MegaTank: 28000 };
+const shownHp = (u) => Math.ceil((u.hp?.hi ?? 100) / 10);
+export function armyValue(state, pid) {
+  let v = 0;
+  for (const u of Object.values(state.units ?? {})) if (u.owner === pid) v += (UNIT_COST[u.kind] ?? 0) * shownHp(u) / 10;
+  return v;
+}
+export function bossLosing(state, { me, boss, doors = [], doorsOpen = false }) {
+  if (!doorsOpen) return null;
+  for (const [x, y] of doors) {
+    const b = state.buildings.find(([bx, by]) => bx === x && by === y)?.[2];
+    const u = Object.values(state.units).find((v) => v.x === x && v.y === y && v.carried_by == null);
+    if (b && b.owner === boss && b.capture < 20 && u?.owner === me && shownHp(u) >= b.capture) return 'door';
+  }
+  const mine = armyValue(state, me);
+  if (state.day > LOST_DAY && mine > 0 && mine >= LOST_RATIO * armyValue(state, boss)) return 'army';
+  return null;
+}
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 /** The NEW ORDERS line for units just unlocked ([names]): "Tanks and Artillery are now available

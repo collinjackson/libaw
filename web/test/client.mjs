@@ -17,6 +17,7 @@ catch { console.log('client: skipped (no playwright)'); process.exit(0); }
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+let botPass = 0;
 const server = createServer(async (req, res) => {
   // A host page framing the practice page, keeping what it hears (libaw-play messages).
   if (req.url.startsWith('/__frame.html')) {
@@ -25,6 +26,8 @@ const server = createServer(async (req, res) => {
 <script>window.plays = []; addEventListener('message', (e) => { if (e.data?.type === 'libaw-play') plays.push(e.data); });</script>`);
     return;
   }
+  // A hosted bot's relay whose bot only ends its turns (counted).
+  if (req.url.startsWith('/__bot-pass')) { botPass += 1; res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true,"action":{"type":"end_turn"}}'); return; }
   // A hosted bot's relay that is down (the campaign's ?bot=): every request fails.
   if (req.url.startsWith('/__bot-down')) { res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"ok":false,"error":"down"}'); return; }
   const path = normalize(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
@@ -335,6 +338,79 @@ if (!process.env.CLIENT_BASE) {
   await kept.locator('summary').tap();
   assert.match(await kept.innerText(), /Day 3: Search AI isn't answering \(it is offline\)/);
   assert.deepEqual(asked, [], 'nothing asked of any other site');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+}
+// The boss loses control (framed by a host page, a hosted boss that only ends its turns): the plan
+// of test/lostcontrol.mjs by clicks. As the boss's day-11 turn begins, with a door about to fall,
+// his card says so (not the failure note), the relay is asked no more, the host hears that turn as
+// the greedy bot's, the orders carry the news next day, and the win still comes with its run.
+if (!process.env.CLIENT_BASE) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 960 } });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await p.goto(`${origin}/__frame.html?src=${encodeURIComponent(`/web/practice.html?art=libaw&anim=0&bot=${encodeURIComponent(`${origin}/__bot-pass`)}&botname=${encodeURIComponent('Search AI')}`)}`);
+  const f = p.frames()[1];
+  await f.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  await p.waitForTimeout(800);
+  const click = async (x, y) => { const [a, b] = await f.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]); await p.mouse.click(a, b); await p.waitForTimeout(300); };
+  const menu = async () => (await f.locator('#menu:not([hidden]) button').allInnerTexts()).join('|');
+  const choose = async (label) => { await f.locator('#menu:not([hidden]) button', { hasText: label }).first().click(); await p.waitForTimeout(300); };
+  const yourTurn = async (day) => { for (let i = 0; i < 300; i++) { if (new RegExp(`Day ${day}\\b.*your turn`).test(await f.locator('#turninfo').innerText())) return true; await p.waitForTimeout(100); } return false; };
+  const PLAN = {
+    1: [[[4, 10], [4, 7], 'Wait'], [[6, 10], [6, 7], 'Wait'], ['build', [4, 11]], ['build', [6, 11]]],
+    2: [[[4, 7], [4, 4], 'Wait'], [[6, 7], [5, 5], 'Wait'], [[4, 11], [4, 8], 'Wait'], [[6, 11], [6, 8], 'Wait']],
+    3: [[[5, 5], [5, 4], 'Wait'], [[4, 8], [4, 5], 'Wait'], [[6, 8], [4, 7], 'Wait']],
+    4: [[[4, 7], [4, 6], 'Wait']],
+    10: [[[4, 4], [3, 4], 'Wait'], [[4, 5], [4, 4], 'Capture'], [[4, 6], [4, 5], 'Wait']],
+    11: [[[4, 4], [4, 4], 'Capture']],
+  };
+  const unitAt = (x, y) => f.locator('#board').evaluate((svg, [x, y]) => [...svg.querySelectorAll('g.unit')].some((g) => { const r = g.getBoundingClientRect(), q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return q.x > r.left && q.x < r.right && q.y > r.top && q.y < r.bottom; }), [x, y]);
+  const playDay = async (day) => {
+    for (const [from, to, order] of PLAN[day] ?? []) {
+      if (from === 'build') { await click(...to); await choose('Infantry'); continue; }
+      await click(...from); await click(...to);
+      const m = await menu();
+      if (m) { assert.ok(m.split('|').some((x) => x.startsWith(order)), `day ${day}: menu at ${to}: ${m}`); await choose(order); }
+      await p.waitForTimeout(250);
+      assert.ok(await unitAt(...to), `day ${day}: a unit at ${to}`);
+    }
+  };
+  const card = f.locator('#p-taunt'), LOST = /^Useless, all of you! I will command this battle MYSELF!$/;
+  for (let day = 1; day <= 10; day++) {
+    await playDay(day);
+    await f.locator('#btn-end').click();
+    assert.ok(await yourTurn(day + 1), `day ${day + 1} comes`);
+    assert.ok(!LOST.test(await card.locator('.line').innerText()), `no switch on day ${day}`);
+  }
+  await p.waitForTimeout(600);
+  const plays = () => p.evaluate(() => window.plays.map((m) => ({ event: m.event, bot: m.bot, won: m.won, run: !!m.run })));
+  assert.deepEqual((await plays()).filter((m) => m.event === 'turn'), [], 'the passive boss: no turns counted yet');
+  const askedBefore = botPass;
+  assert.ok(askedBefore >= 7, `the relay was asked each acting day (${askedBefore})`);
+  // Day 11: the second capture; End turn; the boss's turn begins with his line.
+  await playDay(11);
+  await f.locator('#btn-end').click();
+  await f.locator('#p-taunt:not([hidden])').waitFor({ timeout: 10000 });
+  assert.match(await card.locator('.line').innerText(), LOST, 'the boss says so as his turn begins');
+  assert.equal(await card.locator('.face svg').count(), 1);
+  assert.ok(await f.locator('#p-note').isHidden(), 'not the failure note');
+  assert.ok(await yourTurn(12), 'day 12 comes');
+  await p.waitForTimeout(600);
+  assert.equal(botPass, askedBefore, 'the relay is asked no more');
+  if (await card.isVisible()) assert.match(await card.locator('.line').innerText(), LOST, 'his line stays up over that turn (no other word replaces it)');
+  assert.deepEqual((await plays()).filter((m) => m.event === 'turn').map((m) => m.bot), ['greedy'], 'the host hears that turn as the greedy bot\'s');
+  assert.match(await f.locator('#p-practice .memo').innerText(), /Intercepted: Sturm has thrown out his tacticians/i, 'the news is in the orders the next day');
+  assert.equal(await f.locator('#p-practice .memo details.notes').count(), 0, 'no outage note');
+  // Day 12: the door falls; the win is reported with its run.
+  await click(4, 4); await click(4, 4); await choose('Capture');
+  await f.locator('#p-over:not([hidden])').waitFor({ timeout: 10000 });
+  await p.waitForTimeout(300);
+  const over = (await plays()).find((m) => m.event === 'over');
+  assert.deepEqual(over, { event: 'over', bot: undefined, won: true, run: true });
+  assert.equal(botPass, askedBefore);
   assert.deepEqual(errors, []);
   await ctx.close();
 }

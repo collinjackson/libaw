@@ -21,6 +21,7 @@
 // One seat plays every side: after each action the client takes the seat of whoever is to move,
 // so a player can try their turn, end it, and try the opponent's reply.
 import init, * as E from '../pkg/libaw_wasm.js';
+import { bossLosing } from './campaign.js';
 
 let ready = null;
 const engine = (wasm) => (ready ??= init(wasm ? { module_or_path: wasm } : undefined));   // wasm: bytes, for Node
@@ -303,7 +304,7 @@ export class LocalConn {
     const g = this.game, before = g.state;
     const luckSeed = (g.seed + g.seq * 7919) >>> 0;
     const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, luckSeed));
-    let respawned = false;
+    let respawned = false, lost = null;
     if (g.practice?.real) {
       // The campaign (libaw::practice): kills, launches and objectives after each action, funds wired.
       if (g.practice.campaign) {
@@ -322,6 +323,15 @@ export class LocalConn {
           for (const k of ['events', 'news', 'arrived', 'hit']) r.campaign[k] = [...(r.campaign[k] ?? []), ...(t.campaign[k] ?? [])];
           if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? this.botFor() : 'pass';
         }
+      }
+      // The boss loses control (bossLosing): decided at the start of the boss's turn from the
+      // position alone, once; every position after it stays so (Undo to before it takes it back).
+      g.lost ??= new WeakSet();
+      if (g.lost.has(before)) g.lost.add(r.state);
+      else if (g.practice.campaign && g.bot.kind === 'hosted' && r.state.current !== before.current && r.state.current === g.bot.player && r.winner == null) {
+        const info = parse(E.practice_campaign(JSON.stringify(r.state)));
+        const why = bossLosing(r.state, { me: g.practice.player, boss: g.bot.player, doors: info.doors, doorsOpen: info.doors_open });
+        if (why) { g.lost.add(r.state); lost = { type: 'lost_control', game: g.id, day: r.state.day, why }; }
       }
     } else if (g.practice) {
       // The engine restocks the sandbox (libaw::practice::keep_going): no one is ever out, and the
@@ -350,6 +360,7 @@ export class LocalConn {
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
       label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}), ...(r.built ? { built: r.built } : {}), ...(r.campaign ? { campaign: r.campaign } : {}) });
     this.broadcast(out);
+    if (lost) out.push(lost);
     if (reel) out.push(reel);
     g.over = r.winner != null;
     if (r.winner != null) out.push({ type: 'game_over', game: g.id, winner: r.winner, reason: 'last_standing', day: r.state.day });
@@ -373,8 +384,12 @@ export class LocalConn {
     const g = this.game;
     if (!g?.bot) return null;
     if (g.seats) return g.seats[pid] ?? null;
-    return pid === g.bot.player ? g.bot.kind : null;
+    if (pid !== g.bot.player) return null;
+    // The boss has lost control (apply): the greedy bot plays it from then on, the hosted bot is not asked.
+    return g.bot.kind === 'hosted' && this.lostControl() ? 'engine' : g.bot.kind;
   }
+  /** Whether the boss has lost control in the game as it stands (bossLosing fired at or before this position). */
+  lostControl() { const g = this.game; return !!g?.lost?.has(g.state); }
 
   botMoves() {
     const g = this.game;

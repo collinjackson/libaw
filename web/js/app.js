@@ -203,6 +203,9 @@ function onMessage(m) {
       if (m.ok) log(`${m.name}: ${m.ms} ms`, 'muted');
       else { log(m.note, 'err'); if (!m.quiet) showNote(m.note, ui.state?.day); }
       break;
+    case 'lost_control':
+      if (campaignOn() && m.game === ui.game) lostControl(m);
+      break;
     case 'turn_steps':
       if (campaignOn() && m.game === ui.game) campaignTurn(m);
       break;
@@ -1110,7 +1113,7 @@ function setupPlanner() {
 // fold into the pouch at the first touch on the board. Sturm has a word after his turn.
 // Orange Star's id (ui.me follows the player to move, as in the planner).
 const practiceMe = () => ui.conn?.game?.practice?.player ?? ui.me;
-const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [] };
+const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [], lost: null };
 // The briefing stays as the player left it (open or folded) across the memo's redraws.
 // (A click on its summary: a redraw with it open fires 'toggle' too, so that isn't the player.)
 document.getElementById('p-practice')?.addEventListener('click', (e) => { const d = e.target.closest?.('summary')?.parentElement; if (d?.classList.contains('brief')) camp.brief = !d.open; });
@@ -1168,7 +1171,7 @@ function playEvent(m) {
 }
 function campaignReset() {
   Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false });
-  Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [] });
+  Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [], lost: null });
   hideTaunt(); hideNote();
   $('p-over')?.setAttribute('hidden', '');
 }
@@ -1228,13 +1231,33 @@ function campaignEvent(m) {
   if (c.shown?.length) camp.newOrders = true;
   if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length || c.news?.length) campaignRefresh();
 }
+// The boss loses control (local.js lost_control, as the boss's turn begins: about to lose, the boss
+// takes command in person, and the greedy bot plays the rest of the game for the hosted one): the
+// boss's line on the card now, news in the orders for our next turn, and a second line after the
+// boss's next turn. A story beat, worded apart from the hosted bot's failure note (showNote).
+function lostControl(m) {
+  const words = missionOf(missionId()).boss.lost;
+  log(`Day ${m.day}: ${missionOf(missionId()).boss.name} takes command in person; libaw's greedy bot plays Black Hole from here on.`, 'muted');
+  if (!words) return;
+  camp.lost = { turns: 0 };
+  if (!camp.news.some((n) => n.key === 'lost')) { camp.news.push({ text: words.news, day: m.day + 1, key: 'lost' }); camp.fresh.add('lost'); camp.newOrders = true; }
+  if (!ui.over) showTaunt(words.line, { low: true, hold: 6000 });   // low: the doors, where it is happening, are at the top
+}
 // A turn's steps (local.js turn_steps): ours are kept for Sturm's answer; after his, his word,
 // and the orders open if there are new ones.
 function campaignTurn(m) {
   if (m.player === practiceMe()) { camp.mine = m; return; }
+  // Undone to before the boss lost control: its news and second line go too.
+  if (camp.lost && !ui.conn.lostControl?.()) { camp.lost = null; camp.news = camp.news.filter((n) => n.key !== 'lost'); }
   campaignRefresh();   // a new day: today's orders and objectives
   const phaseThen = camp.phase;
   camp.phase = camp.news.at(-1)?.phase ?? camp.phase;
+  // Losing control: the turn it happens keeps that line up (no other word); the next turn's is its second line.
+  if (camp.lost) {
+    camp.lost.turns += 1;
+    if (camp.lost.turns === 1) { camp.line = null; camp.arrivedTop = false; if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); } return; }
+    if (camp.lost.turns === 2) camp.line = missionOf(missionId()).boss.lost?.after ?? camp.line;
+  }
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
     bh: m, mine: camp.mine, me: practiceMe(), him: m.player, mission: missionId() });
   camp.line = null;
@@ -1277,7 +1300,7 @@ function flashGold() {
 // The boss's speech card: near the top of the board, never in the way (taps pass through), gone at
 // the next tap or after a few seconds. The face is our own drawing (campaign.js bossFace), never a
 // game's portrait; a boss without one gets its letter badge.
-function showTaunt(text, { low = false } = {}) {
+function showTaunt(text, { low = false, hold = 3500 } = {}) {
   const t = $('p-taunt');
   if (!t) return;
   const boss = missionOf(missionId()).boss;
@@ -1292,7 +1315,7 @@ function showTaunt(text, { low = false } = {}) {
   t.hidden = false;
   t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
   clearTimeout(showTaunt.t);
-  showTaunt.t = setTimeout(hideTaunt, Math.max(3500, 2000 + text.length * 60));
+  showTaunt.t = setTimeout(hideTaunt, Math.max(hold, 2000 + text.length * 60));
   // The next tap anywhere dismisses it (and still does what it does).
   setTimeout(() => document.addEventListener('pointerdown', hideTaunt, { once: true, capture: true }), 0);
 }
