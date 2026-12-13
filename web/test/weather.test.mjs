@@ -18,6 +18,7 @@ class Node {
     return c;
   }
   remove() { if (this.parentNode) { const p = this.parentNode; p.childNodes.splice(p.childNodes.indexOf(this), 1); this.parentNode = null; } }
+  after(n) { const p = this.parentNode; if (p) { const next = this.nextSibling; p.insertBefore(n, next === n ? n.nextSibling : next); } }
   replaceWith(n) { const p = this.parentNode; if (p) { p.insertBefore(n, this); this.remove(); } }
   replaceChildren(...cs) { for (const c of [...this.childNodes]) c.remove(); for (const c of cs) this.appendChild(c); }
   get firstChild() { return this.childNodes[0] ?? null; }
