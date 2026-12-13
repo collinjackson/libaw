@@ -145,6 +145,177 @@ pub fn game_of(turns: Vec<Value>) -> Value {
     json!({"format": GAME_FORMAT, "version": VERSION, "turns": turns})
 }
 
+/// The board after the first steps of a turn: `start` (the storyboard's own start) with `steps`
+/// played by the engine, each shot (a move with what the unit did there) as the legal action it
+/// names, every attack with the luck rolls that give the recorded HP. So a turn shown part way
+/// (the replay viewer's place) becomes a state a planner can play on. A step the engine can't
+/// play is skipped and named in the second value, as is a result it can't match (the recorded HP
+/// is then set): an engine/replay parity question. Stops at the turn's `end`. CO powers, dives,
+/// seams and deletes are on, as AWBW offers them.
+pub fn advance(start: &State, steps: &[Value]) -> (State, Vec<String>) {
+    use crate::actions::{legal_actions, Action, Then};
+    use crate::data::Power;
+    let mut s = start.clone();
+    (s.powers, s.dives, s.seams, s.deletes) = (true, true, true, true);
+    let mut notes = Vec::new();
+    let pos = |v: &Value| -> Option<(u16, u16)> { Some((v[0].as_u64()? as u16, v[1].as_u64()? as u16)) };
+    let follows = ["fire", "capture", "join", "load", "unload", "supply", "hide", "unhide", "explode", "launch", "repair", "delete"];
+    let mut i = 0;
+    while i < steps.len() {
+        let st = &steps[i];
+        let ty = st["type"].as_str().unwrap_or("");
+        i += 1;
+        match ty {
+            "end" => break,
+            "build" => {
+                let Ok(u) = serde_json::from_value::<Unit>(st["unit"].clone()) else { notes.push(format!("step {}: bad build", i - 1)); continue };
+                let before: alloc::collections::BTreeSet<UnitId> = s.units.keys().copied().collect();
+                if let Err(e) = crate::sim::step(&mut s, &Action::Build { at: (u.x, u.y), kind: u.kind }, &mut |lo: i32, _| lo) {
+                    notes.push(format!("step {}: build {} at ({}, {}): {e}", i - 1, u.kind.name(), u.x, u.y));
+                    continue;
+                }
+                // The record's id for the new unit, which later steps use.
+                if let Some(&new) = s.units.keys().find(|k| !before.contains(k)) {
+                    if new != u.id && !s.units.contains_key(&u.id) {
+                        let mut n = s.units.remove(&new).unwrap();
+                        n.id = u.id;
+                        s.units.insert(u.id, n);
+                    }
+                }
+            }
+            "power" => {
+                let kind = if st["super"].as_bool().unwrap_or(false) { Power::Scop } else { Power::Cop };
+                if let Err(e) = crate::sim::step(&mut s, &Action::Power { kind }, &mut |lo: i32, _| lo) {
+                    notes.push(format!("step {}: power: {e}", i - 1));
+                }
+            }
+            "move" | "fire" | "capture" | "join" | "load" | "unload" | "supply" | "hide" | "unhide" | "launch" | "repair" | "delete" | "explode" => {
+                // The unit and where it ends, then what it does there.
+                let (mv, f) = if ty == "move" {
+                    // What follows belongs to this move only if it names this unit (a capture: where it stopped).
+                    let mid = st["unit_id"].as_u64();
+                    let f = steps.get(i).filter(|n| {
+                        let nt = n["type"].as_str().unwrap_or("");
+                        let who = match nt {
+                            "fire" => n["attacker"]["unit_id"].as_u64(),
+                            "unload" => n["transport_id"].as_u64(),
+                            "join" => n["from"].as_u64(),
+                            "load" | "repair" | "hide" | "unhide" | "delete" | "explode" => n["unit_id"].as_u64(),
+                            _ => mid,
+                        };
+                        follows.contains(&nt) && who.is_none_or(|w| Some(w) == mid)
+                            && (nt != "capture" || pos(&n["at"]) == st["path"].as_array().and_then(|p| p.last()).and_then(pos))
+                    });
+                    if f.is_some() { i += 1; }
+                    (Some(st), f)
+                } else { (None, Some(st)) };
+                let fty = f.map(|f| f["type"].as_str().unwrap_or("")).unwrap_or("");
+                let uid: Option<UnitId> = match (mv, f) {
+                    (Some(m), _) => m["unit_id"].as_u64().map(|v| v as UnitId),
+                    (None, Some(f)) => match fty {
+                        "fire" => f["attacker"]["unit_id"].as_u64().map(|v| v as UnitId),
+                        "unload" | "repair" => f[if fty == "unload" { "transport_id" } else { "unit_id" }].as_u64().map(|v| v as UnitId),
+                        "capture" => pos(&f["at"]).and_then(|(x, y)| s.unit_at(x, y)).map(|u| u.id),
+                        "hide" | "unhide" | "delete" | "explode" => f["unit_id"].as_u64().map(|v| v as UnitId),
+                        "load" => f["unit_id"].as_u64().map(|v| v as UnitId),
+                        "join" => f["from"].as_u64().map(|v| v as UnitId),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let Some(u) = uid.and_then(|id| s.units.get(&id)).cloned() else {
+                    notes.push(format!("step {}: {ty}{}: no such unit", i - 1, if fty.is_empty() { String::new() } else { format!(" + {fty}") }));
+                    continue;
+                };
+                let end = mv.and_then(|m| m["path"].as_array().and_then(|p| p.last()).and_then(pos)).unwrap_or((u.x, u.y));
+                let want = |t: &Then| -> bool {
+                    match (fty, t) {
+                        ("", Then::Wait) | ("capture", Then::Capture) | ("join", Then::Join) | ("load", Then::Load)
+                        | ("supply", Then::Supply) | ("hide", Then::Hide) | ("unhide", Then::Unhide) | ("delete", Then::Delete) => true,
+                        ("fire", Then::Attack { target }) => f.and_then(|f| pos(&f["defender"]["at"])).is_none_or(|d| d == *target),
+                        ("unload", Then::Unload { cargo, to }) => f.is_some_and(|f| f["unit_id"].as_u64() == Some(*cargo as u64) && pos(&f["to"]) == Some(*to)),
+                        ("launch", Then::Launch { target }) => f.and_then(|f| pos(&f["target"])) == Some(*target),
+                        ("repair", Then::Repair { target }) => f.and_then(|f| f["target_id"].as_u64()).and_then(|t| s.units.get(&(t as UnitId))).is_some_and(|t| (t.x, t.y) == *target),
+                        _ => false,
+                    }
+                };
+                let recorded: Vec<(u16, u16)> = mv.and_then(|m| m["path"].as_array()).map(|p| p.iter().filter_map(pos).collect()).unwrap_or_default();
+                let cands: Vec<Action> = legal_actions(&s).into_iter().filter(|a| matches!(a, Action::Move { unit, path, then }
+                    if *unit == u.id && path.last() == Some(&end) && want(then))).collect();
+                let Some(a) = cands.iter().find(|a| matches!(a, Action::Move { path, .. } if *path == recorded)).or(cands.first()).cloned() else {
+                    notes.push(format!("step {}: {} {} -> ({}, {}){}: not a legal action here", i - 1, u.kind.name(), u.id, end.0, end.1,
+                        if fty.is_empty() { String::new() } else { format!(" + {fty}") }));
+                    // Keep the board in step with the record as far as it goes: the unit moves.
+                    if let Some(m) = s.units.get_mut(&u.id) { (m.x, m.y, m.moved) = (end.0, end.1, true); }
+                    continue;
+                };
+                if fty == "fire" {
+                    let f = f.unwrap();
+                    let shown = |v: &Value| v["display_hp"].as_u64().map(|d| d as u8);
+                    let (att, def) = (shown(&f["attacker"]), shown(&f["defender"]));
+                    let def_id = f["defender"]["unit_id"].as_u64().map(|v| v as UnitId);
+                    let hp = |t: &State, id: Option<UnitId>| id.map(|id| t.units.get(&id).map_or(0, |u| u.hp.display_hi()));
+                    // AWBW shows HP rounded up, so a unit's true HP is any value in its range: try
+                        // the top first (what the engine assumes), then the rest.
+                    let hp_range = |id: Option<UnitId>| -> Vec<u8> {
+                        id.and_then(|id| s.units.get(&id)).map(|u| (u.hp.lo.max(1)..=u.hp.hi).rev().collect()).unwrap_or_else(|| vec![0])
+                    };
+                    let try_rolls = |ra: i32, rc: i32, ha: u8, hd: u8| -> Option<State> {
+                        let mut t = s.clone();
+                        if ha > 0 { if let Some(x) = t.units.get_mut(&u.id) { x.hp = crate::Hp::exact(ha); } }
+                        if hd > 0 { if let Some(x) = def_id.and_then(|d| t.units.get_mut(&d)) { x.hp = crate::Hp::exact(hd); } }
+                        let mut n = 0;
+                        let mut roll = |lo: i32, hi: i32| { n += 1; (lo + if n == 1 { ra } else { rc }).min(hi) };
+                        crate::sim::step(&mut t, &a, &mut roll).ok()?;
+                        Some(t)
+                    };
+                    let mut found = None;
+                    let (ha_all, hd_all) = (hp_range(Some(u.id)), hp_range(def_id));
+                    let span = |pid: Option<crate::PlayerId>| pid.map_or(0, |p| { let (lo, hi) = crate::co::luck(&crate::combat::co_of(&s, p), &crate::combat::pw(&s, p)); hi - lo });
+                    let (na, nc) = (span(Some(u.owner)), span(def_id.and_then(|d| s.units.get(&d)).map(|d| d.owner)));
+                    'outer: for &ha in &ha_all {
+                        for &hd in &hd_all {
+                            for ra in 0..=na {
+                                let Some(t) = try_rolls(ra, 0, ha, hd) else { break };
+                                if def.is_some() && hp(&t, def_id) != def { continue; }
+                                for rc in 0..=nc {
+                                    let Some(t) = try_rolls(ra, rc, ha, hd) else { break };
+                                    if att.is_none() || hp(&t, Some(u.id)) == att { found = Some(t); break 'outer; }
+                                }
+                            }
+                        }
+                    }
+                    match found {
+                        // AWBW records display HP only: the units carry it as a range, as a turn
+                        // record's units do (awbw::hp_of), not the exact value this roll gave.
+                        Some(t) => {
+                            s = t;
+                            for (id, d) in [(Some(u.id), att), (def_id, def)] {
+                                if let (Some(id), Some(d)) = (id, d) {
+                                    if let Some(x) = s.units.get_mut(&id) { if d > 0 { x.hp = crate::Hp::from_display(d); } }
+                                }
+                            }
+                        }
+                        None => {
+                            notes.push(format!("step {}: {} {} attacks: no luck roll gives the recorded HP (attacker {:?}, defender {:?})", i - 1, u.kind.name(), u.id, att, def));
+                            if let Some(t) = try_rolls(0, 0, 0, 0) { s = t; }
+                            for (id, d) in [(Some(u.id), att), (def_id, def)] {
+                                let (Some(id), Some(d)) = (id, d) else { continue };
+                                if d == 0 { crate::sim::remove_unit(&mut s, id); } else if let Some(x) = s.units.get_mut(&id) { x.hp = crate::Hp::from_display(d); }
+                            }
+                        }
+                    }
+                } else if let Err(e) = crate::sim::step(&mut s, &a, &mut |lo: i32, _| lo) {
+                    notes.push(format!("step {}: {e}", i - 1));
+                }
+            }
+            "other" if st["action"] == "Resign" => {}
+            other => notes.push(format!("step {}: {} isn't played", i - 1, if other == "other" { st["action"].as_str().unwrap_or(other) } else { other })),
+        }
+    }
+    (s, notes)
+}
+
 /// The weather a power of the current player's CO sets, if any.
 fn power_weather_of(s: &State, kind: crate::data::Power) -> Option<char> {
     s.player(s.current).and_then(|p| crate::co::instant(p.co, kind)).and_then(|e| e.weather)
@@ -272,6 +443,53 @@ mod tests {
         json!({"units_id": id, "units_players_id": owner, "units_name": kind, "units_x": x, "units_y": y,
                "units_hit_points": hp, "units_fuel": 99, "units_ammo": 9, "units_moved": 0,
                "units_cargo1_units_id": 0, "units_cargo2_units_id": 0, "units_sub_dive": "N"})
+    }
+
+    /// A turn the engine plays, written as a storyboard (steps_of_action) and played back by
+    /// `advance`, at every place in it, gives the engine's own states: units (HP, fuel, ammo,
+    /// moved), buildings (owner, capture), funds and power meters.
+    #[test]
+    fn advance_replays_an_engine_turn_at_every_place() {
+        use crate::actions::{legal_actions, Action, Then};
+        let start = crate::practice::sandbox("Andy", "Max");
+        let mut s = start.clone();
+        let mut rng = 7u64;
+        let mut luck = move |lo: i32, hi: i32| { rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1); lo + ((rng >> 33) as i32).rem_euclid(hi - lo + 1) };
+        let mut steps: Vec<Value> = vec![];
+        let mut states = vec![s.clone()];
+        // Attacks first, then a capture-free mix: waits and builds.
+        for round in 0..12 {
+            let acts = legal_actions(&s);
+            let a = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Attack { .. }, .. }))
+                .or_else(|| acts.iter().find(|a| matches!(a, Action::Build { .. }) && round % 2 == 0))
+                .or_else(|| acts.iter().find(|a| matches!(a, Action::Move { then: Then::Wait, path, .. } if path.len() > 1)))
+                .cloned();
+            let Some(a) = a else { break };
+            let before = s.clone();
+            crate::sim::step(&mut s, &a, &mut luck).unwrap();
+            steps.extend(steps_of_action(&before, &a, &s));
+            states.push(s.clone());
+        }
+        assert!(states.len() > 6, "a turn with something in it");
+        let sb = engine_turn(&start, &Default::default(), &Default::default());
+        // The storyboard's start round-trips through JSON as the engine's state.
+        let back: State = serde_json::from_value(sb["start"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), serde_json::to_value(&start).unwrap());
+        // Each prefix of steps ends a shot; compare at the end of each.
+        let shot_ends: Vec<usize> = (1..=steps.len()).filter(|&n| n == steps.len() || steps[n]["type"] != "fire" && steps[n]["type"] != "capture").collect();
+        assert_eq!(shot_ends.len(), states.len() - 1);
+        // HP as displayed (all a record keeps; advance carries it as AWBW's range).
+        let norm = |s: &State| {
+            let mut v = serde_json::to_value(s).unwrap();
+            for k in ["powers", "dives", "seams", "deletes"] { v[k] = Value::Null; }
+            for u in v["units"].as_object_mut().unwrap().values_mut() { let d = (u["hp"]["hi"].as_u64().unwrap() + 9) / 10; u["hp"] = json!(d); }
+            v
+        };
+        for (n, want) in shot_ends.iter().zip(&states[1..]) {
+            let (got, notes) = advance(&back, &steps[..*n]);
+            assert!(notes.is_empty(), "{notes:?}");
+            assert_eq!(norm(&got), norm(want), "after {n} steps");
+        }
     }
 
     #[test]

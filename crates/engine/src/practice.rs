@@ -10,17 +10,18 @@ use crate::prelude::*;
 use crate::state::{Building, Hp, Player, PlayerId, State, Unit, UnitId, WeatherSetting};
 use alloc::collections::BTreeMap;
 
-/// The player who practices (Orange Star) and the targets' owner (Blue Moon).
+/// The player who practices (Orange Star) and the targets' owner (Black Hole, in a page's colors).
 pub const PLAYER: PlayerId = 1;
 pub const TARGETS: PlayerId = 2;
 /// Funds the player starts with (and is topped up to each turn with `Restock::funds`).
 pub const FUNDS: i64 = 50_000;
 
 /// The map, ours (CC0, like libaw's art). Legend:
-///   .  plain   f  wood   m  mountain   ~  sea   r  road (joined automatically)
+///   .  plain   f  wood   m  mountain   ~  sea   s  shoal (a beach: Landers land units there)
+///   r  road (joined automatically)
 ///   n  neutral city
 ///   H  HQ   B  base   A  airport   P  port   C  city   (the player's, Orange Star)
-///   c  city (the targets' owner, Blue Moon: something to capture)
+///   c  city (the targets' owner: something to capture)
 const MAP: [&str; 9] = [
     "mm..f..n..f.mm",
     ".H.rrrr....f..",
@@ -29,7 +30,7 @@ const MAP: [&str; 9] = [
     "...r.f.rrrrrr.",
     ".B.r...f...c..",
     "..Crrr.....m..",
-    "~~P~~~~~~~~~~~",
+    "s~Ps~~~~ss~~~s",
     "~~~~~~~~~~~~~~",
 ];
 
@@ -60,6 +61,7 @@ fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
         'm' => (2, None),
         'f' => (3, None),
         '~' => (28, None),
+        's' => (29, None),
         'n' => (34, None),
         'C' => (38, Some(PLAYER)),
         'B' => (39, Some(PLAYER)),
@@ -107,7 +109,7 @@ fn player(id: PlayerId, order: u32, co: &str, funds: i64) -> Player {
 }
 
 /// The sandbox at day 1, the player to move. `co` and `target_co` are CO names ("No CO", or an
-/// unknown name, plays without one). CO powers are on.
+/// unknown name, plays without one). CO powers are off.
 pub fn sandbox(co: &str, target_co: &str) -> State {
     let rows: Vec<Vec<char>> = MAP.iter().map(|r| r.chars().collect()).collect();
     let (w, h) = (rows[0].len(), rows.len());
@@ -144,13 +146,15 @@ pub fn sandbox(co: &str, target_co: &str) -> State {
         weather_setting: WeatherSetting::Clear,
         weather_seed: 0,
         move_override: BTreeMap::new(),
-        powers: true,
+        // No CO powers: a first lesson in units and damage (Plan this turn keeps a game's powers).
+        powers: false,
         seams: false,
         dives: false,
         deletes: false,
         fog: false,
         partial: false,
-        banned: crate::state::default_bans(),
+        // No pipes on this map: a Piperunner could never move.
+        banned: { let mut b = crate::state::default_bans(); b.push(UnitType::Piperunner); b },
         lab_units: vec![],
         unit_limit: None,
         capture_limit: None,
@@ -249,6 +253,7 @@ mod tests {
         for k in [UnitType::Infantry, UnitType::Neotank, UnitType::Fighter, UnitType::Bomber, UnitType::Battleship, UnitType::Carrier] {
             assert!(builds.contains(&k), "can't build {k:?}");
         }
+        assert!(!builds.contains(&UnitType::Piperunner), "no pipes here");
         assert!(s.player(PLAYER).unwrap().co == Co::from_name("Andy").unwrap());
     }
 

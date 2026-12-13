@@ -17,6 +17,27 @@
     .chart td + td, .chart th + th { text-align: right; }
     .how { margin: 0; padding-left: 18px; font-size: 13px; }
     .how li { margin: 3px 0; }
+    /* Clear, AWBW-like highlights, readable on any terrain in either theme: where the unit can go
+       (pale blue with a light edge), what it can hit (red with a light edge), targets to pick (gold
+       with a dark edge), the square chosen and the path there. */
+    .mark.move { fill: rgba(150, 205, 255, .58); stroke: rgba(255, 255, 255, .95); stroke-width: 2; }
+    .mark.attack { fill: rgba(235, 40, 40, .55); stroke: rgba(255, 255, 255, .95); stroke-width: 2; }
+    .mark.pick { fill: rgba(255, 200, 0, .55); stroke: #1d1606; stroke-width: 3; }
+    .mark.path { fill: rgba(255, 255, 255, .5); }
+    .mark.dest { fill: rgba(255, 255, 255, .35); stroke: #fff; stroke-width: 4; stroke-dasharray: 8 5; }
+    .unit.selected use, .unit.selected image { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px #fff) drop-shadow(0 0 3px #ffb300); }
+    /* Black Hole's colors for the targets in libaw's own art (seat 2). */
+    body:not(.plan) .p1 { --team: #6a4a8c; --team-dark: #2c1d3d; --team-light: #cdb8e6; }
+    .dmgpop { font: 800 22px system-ui, sans-serif; fill: #fff; stroke: #b3261e; stroke-width: 5px; paint-order: stroke; text-anchor: middle; pointer-events: none; transform-box: fill-box; }
+    .army { margin: 0 0 8px; font-size: 13.5px; }
+    .army .sw { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -1px; }
+    .sw.os { background: #e5603b; } .sw.bh { background: #6a4a8c; }
+    details.more > summary { font-size: 13px; color: var(--muted); }
+    details.more[open] > summary { margin-bottom: 8px; }
+    .ptitle { font-weight: 600; margin: 0 0 6px; }
+    .safe { margin: 0 0 8px; padding: 6px 9px; border-radius: 8px; font-size: 12.5px; background: color-mix(in srgb, var(--ok) 14%, transparent); }
+    #p-summary { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+    :not(svg)[hidden] { display: none !important; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
     @media (max-width: 860px) {
       .top { padding: 8px 10px; gap: 8px; }
@@ -41,9 +62,10 @@
     <div class="brand"><span class="logo">◆</span> libaw <small>practice</small></div>
     <div class="turninfo" id="turninfo">loading…</div>
     <div class="actions">
-      <button id="btn-power" class="ghost" disabled title="CO power">CO Power</button>
-      <button id="btn-super" class="ghost" disabled title="Super power">Super</button>
+      <button id="btn-power" class="ghost plan-only" hidden disabled title="CO power">CO Power</button>
+      <button id="btn-super" class="ghost plan-only" hidden disabled title="Super power">Super</button>
       <button id="btn-undo" disabled title="Undo the last action (U)">Undo</button>
+      <button id="btn-redo" class="plan-only" hidden disabled title="Redo (R)">Redo</button>
       <button id="btn-reset" disabled title="Back to the start">Reset</button>
       <button id="btn-end" class="primary" disabled title="End turn (E): the targets pass, and it's your turn again">End turn</button>
       <button id="btn-resign" hidden disabled>Resign</button>
@@ -59,18 +81,51 @@
     </section>
 
     <aside class="side">
-      <div class="card">
-        <h3>Practice</h3>
+      <div class="card plan-only" hidden>
+        <h3>Plan this turn</h3>
+        <p id="p-title" class="ptitle">Waiting for the game…</p>
+        <p class="army" id="p-army-plan"></p>
+        <p class="safe">Nothing here is sent to AWBW. It's a what-if on your own screen: play your turn out, then make it for real on AWBW.</p>
         <ol class="how">
-          <li>Tap one of your units: blue is where it can move, red what it can hit.</li>
-          <li>Tap a red tile to see the damage (the luck range), then <b>Fire</b>.</li>
-          <li>Tap a base, airport or port to build any unit. New units move next turn.</li>
-          <li><b>End turn</b>: the targets do nothing, and it's your turn again.</li>
-          <li>Tap a target to see its ranges.</li>
+          <li>Tap one of your units, then a lit square to move there (or the unit itself to stay). Pick what to do there: Fire, Capture, Wait…</li>
+          <li>Fire: tap a marked target to see the damage forecast (the luck range), then <b>Fire</b>. Escape or a right-click steps back.</li>
+          <li><b>Undo</b>/<b>Redo</b> step by step, <b>Reset</b> to the game as it was, <b>End turn</b> to see the next day's income and repairs.</li>
         </ol>
-        <div class="two">
+        <p id="p-notes" class="muted small" hidden></p>
+      </div>
+
+      <div class="card" id="p-practice">
+        <h3>How to play</h3>
+        <p class="army" id="p-army">Your army: <b>Orange Star</b> <span class="sw os"></span> · Targets: <b>Black Hole</b> <span class="sw bh"></span></p>
+        <ol class="how">
+          <li>Tap one of your units, then a lit square to move there (or the unit itself to stay).</li>
+          <li>Pick <b>Fire</b>, tap a marked target to see the damage, then <b>Fire</b>.</li>
+          <li>Tap a base, airport or port to build. <b>End turn</b>: the targets do nothing, and it's your turn again.</li>
+        </ol>
+      </div>
+
+      <div class="card" id="info-card" hidden>
+        <h3>Tile</h3>
+        <div id="info" class="info muted">Tap or hover a tile.</div>
+      </div>
+
+      <div class="card plan-only" hidden>
+        <h3>Summary</h3>
+        <textarea id="p-summary" readonly rows="8" spellcheck="false"></textarea>
+        <div class="row"><button id="p-copy">Copy</button><span class="muted small">Plain text, to paste anywhere.</span></div>
+      </div>
+
+      <details class="card more" id="p-more">
+        <summary>More options</summary>
+        <div class="two practice-only">
           <label>Your CO <select id="p-co"></select></label>
           <label>Targets' CO <select id="p-target"></select></label>
+        </div>
+        <div class="two">
+          <label title="What the other side does when you end your turn">Opponents <select id="p-opp">
+            <option value="pass">Pass</option>
+            <option value="bot">Greedy (in browser)</option>
+          </select></label>
           <label>Luck <select id="luck">
             <option value="random">Random</option>
             <option value="average">Average</option>
@@ -82,31 +137,23 @@
             <option value="libaw">libaw</option>
           </select></label>
         </div>
-        <label class="inline"><input type="checkbox" id="p-respawn"> Targets come back each turn</label>
-        <label class="inline"><input type="checkbox" id="p-funds"> Funds topped up each turn</label>
-      </div>
-
-      <div class="card" id="info-card" hidden>
-        <h3>Tile</h3>
-        <div id="info" class="info muted">Tap or hover a tile.</div>
-      </div>
-
-      <div class="card">
-        <h3>Units</h3>
+        <p class="muted small">Greedy is libaw's simple built-in bot, running in this page: one possible reply, not a prediction. Undo takes its whole turn back.</p>
+        <div class="practice-only">
+          <label class="inline"><input type="checkbox" id="p-respawn"> Targets come back each turn</label>
+          <label class="inline"><input type="checkbox" id="p-funds"> Funds topped up each turn</label>
+        </div>
+        <label class="inline"><input type="checkbox" id="p-anim"> Animate units</label>
+        <h4>Units</h4>
         <label>Unit <select id="p-unit"></select></label>
         <div id="p-chart" class="info"></div>
-      </div>
-
-      <div class="card" id="players-card" hidden>
-        <h3 id="gametitle">Players</h3>
-        <div id="players"></div>
-        <div class="weather muted" id="weather"></div>
-      </div>
-
-      <div class="card">
-        <h3>Log</h3>
+        <div id="players-card" hidden>
+          <h4 id="gametitle">Players</h4>
+          <div id="players"></div>
+          <div class="weather muted" id="weather"></div>
+        </div>
+        <h4>Log</h4>
         <ol id="log" class="log"></ol>
-      </div>
+      </details>
     </aside>
   </main>
   <footer class="foot muted">Every rule is libaw's engine, running in this page · <a href="planner.html">Move planner</a></footer>

@@ -4,9 +4,14 @@
 // It speaks the subset app.js uses (hello, list, create, join, act, preview, state, leave) with the
 // same reply and broadcast shapes, plus planner requests: undo, reset, luck, bot, practice.
 //
-// Practice (create with `practice: {co, target_co, respawn, funds}`, practice.html): the engine's
+// Practice (create with `practice: {co, target_co, respawn, funds, opponents}`, practice.html): the engine's
 // sandbox (libaw::practice), the targets' side played by a bot that passes, and after every action
 // the engine's practice::keep_going restocks the board, so the game never ends.
+//
+// Plan (create with `plan: {start, steps, names, countries, opponents}`): one turn of a recorded
+// game, from a storyboard turn's start with the steps already played (storyboard::advance). The
+// player to move plans; the other seats pass, or with opponents 'bot' the engine's greedy baseline
+// plays every seat outside the planner's team. Undo, redo, and a log of the plan (planLines).
 //
 // A bot can take one player: FlakBot through awbw-bot's HTTP contract on this machine (POST /act
 // with an AWBW turn file; awbw-bot allows localhost pages), or the engine's greedy baseline in the
@@ -64,7 +69,14 @@ export class LocalConn {
       case 'create': {
         // A practice sandbox (libaw::practice): the engine's own map, the targets' side passes.
         const pr = msg.practice ? parse(E.practice_start(JSON.stringify({ co: msg.practice.co, target_co: msg.practice.target_co }))) : null;
-        const r = pr ?? (msg.turn ? parse(E.position(JSON.stringify(msg.turn))) : { state: msg.state });
+        // A plan (planning one turn of a recorded game): a storyboard turn's start with the steps
+        // already played this turn, played by the engine (storyboard::advance).
+        const pl = msg.plan ? parse(E.plan_start(JSON.stringify(msg.plan.start), JSON.stringify(msg.plan.steps ?? []))) : null;
+        // A map to play (practice with `map: {turn, opponents}`, from a map editor): its day-1 turn
+        // file, no powers; the first army is the player's, the others pass or the greedy bot plays them.
+        const mp = msg.map ? parse(E.start_with(JSON.stringify(msg.map.turn), JSON.stringify({ powers: false }))) : null;
+        const r = pr ?? pl ?? mp ?? (msg.turn ? parse(E.position(JSON.stringify(msg.turn))) : { state: msg.state });
+        if (pl) for (const p of r.state.players) p.name = msg.plan.names?.[p.id] ?? p.name;
         // AWBW usernames, for the player list and the log.
         const names = {};
         for (const p of Object.values(msg.turn?.gameState?.players ?? {})) names[Number(p.players_id)] = p.users_username;
@@ -83,12 +95,31 @@ export class LocalConn {
           if (ws[w]) r.state.weather = ws[w];
         }
         this.game = { id, start: r.state, state: r.state, history: [], seq: 0, luck: msg.luck || 'random',
-          seed, template: msg.turn ?? null, bot: null, busy: false, practice: null };
+          seed, template: msg.turn ?? null, bot: null, busy: false, practice: null, future: [], log: [], logLens: [], undone: [],
+          countries: msg.plan?.countries ?? null, notes: pl?.notes ?? [] };
+        if (pl) {
+          // The player to move plans; the other seats pass, or (opponents: 'bot') the engine's greedy
+          // baseline plays every seat outside the planner's team (teammates pass).
+          const me = r.state.current;
+          this.game.plan = { player: me, opponents: msg.plan.opponents === 'bot' ? 'bot' : 'pass' };
+          this.game.seats = this.planSeats(r.state);
+          this.game.bot = { player: null, kind: 'seats', url: '' };
+        }
+        if (mp) {
+          this.game.template = msg.map.turn;
+          this.game.plan = { player: r.state.players[0].id, opponents: msg.map.opponents === 'bot' ? 'bot' : 'pass' };
+          this.game.mapPlay = true;
+          this.game.seats = this.planSeats(r.state);
+          this.game.bot = { player: null, kind: 'seats', url: '' };
+          r.state.players.forEach((p, i) => { p.name = i === 0 ? 'You' : p.name || `Army ${i + 1}`; });
+        }
         if (pr) {
           for (const p of r.state.players) p.name = p.id === pr.player ? 'You' : 'Targets';
           this.game.practice = { player: pr.player, targets: pr.targets, respawn: !!msg.practice.respawn,
             funds: msg.practice.funds === false ? null : pr.funds };
-          this.game.bot = { player: pr.targets, kind: 'pass', url: '' };
+          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'bot' ? 'engine' : 'pass', url: '' };
+          // Orange Star against Black Hole (the targets are the villains), for AWBW's art and colors.
+          this.game.countries = { [pr.player]: 'os', [pr.targets]: 'bh' };
         }
         return { type: 'created', game: id, seed: this.game.seed, players: r.state.players.map((p) => p.id), awbw_format: false };
       }
@@ -105,6 +136,10 @@ export class LocalConn {
         need(g);
         out.push(this.turnMsg());
         return { type: 'ok' };
+      case 'build_menu': {
+        need(g);
+        return parse(E.build_menu(JSON.stringify(g.state), msg.at[0], msg.at[1]));
+      }
       case 'preview': {
         need(g);
         return parse(E.preview(JSON.stringify(g.state), JSON.stringify(msg.action)));
@@ -113,7 +148,11 @@ export class LocalConn {
         need(g);
         if (g.busy || this.botMoves()) throw new Error('the bot has the move');
         g.history.push(g.state);
-        this.apply(msg.action, out);
+        g.logLens.push(g.log.length);
+        g.future = []; g.undone = [];
+        const entry = g.plan ? this.planEntry(msg.action) : null;
+        const r = this.apply(msg.action, out);
+        if (entry) { entry.label = r.label; entry.result = this.planResult(entry, r.state); g.log.push(entry); }
         return { type: 'ok', seq: g.seq };
       }
       case 'bot': {
@@ -127,6 +166,8 @@ export class LocalConn {
         g.over = false;
         if (g.busy) throw new Error('the bot is still moving');
         if (!g.history.length) throw new Error('nothing to undo');
+        g.future.push(g.state);
+        g.undone.push(g.log.splice(g.logLens.pop() ?? g.log.length));
         g.state = g.history.pop();
         g.seq += 1;
         this.broadcast(out);
@@ -136,8 +177,30 @@ export class LocalConn {
         need(g);
         if (g.history.length) g.history = [];
         if (g.busy) throw new Error('the bot is still moving');
+        g.future = []; g.log = []; g.logLens = []; g.undone = [];
         g.state = g.start;
         g.over = false;
+        g.seq += 1;
+        this.broadcast(out);
+        return { type: 'ok', seq: g.seq };
+      }
+      case 'opponents': {
+        // A plan's other seats: 'pass' or 'bot' (the engine's greedy baseline), from the next turn on.
+        need(g);
+        if (g.practice) { g.bot.kind = msg.opponents === 'bot' ? 'engine' : 'pass'; return { type: 'ok' }; }
+        if (!g.plan) throw new Error('not a plan');
+        g.plan.opponents = msg.opponents === 'bot' ? 'bot' : 'pass';
+        g.seats = this.planSeats(g.state);
+        return { type: 'ok' };
+      }
+      case 'redo': {
+        need(g);
+        if (g.busy) throw new Error('the bot is still moving');
+        if (!g.future.length) throw new Error('nothing to redo');
+        g.history.push(g.state);
+        g.state = g.future.pop();
+        g.logLens.push(g.log.length);
+        g.log.push(...(g.undone.pop() ?? []));
         g.seq += 1;
         this.broadcast(out);
         return { type: 'ok', seq: g.seq };
@@ -196,9 +259,48 @@ export class LocalConn {
     return r;
   }
 
+  /** The kind of bot playing player pid now, or null: a person plays it. */
+  botKind(pid) {
+    const g = this.game;
+    if (!g?.bot) return null;
+    if (g.seats) return g.seats[pid] ?? null;
+    return pid === g.bot.player ? g.bot.kind : null;
+  }
+
   botMoves() {
     const g = this.game;
-    return !!g?.bot && g.state.current === g.bot.player && !g.over && parse(E.legal(JSON.stringify(g.state))).actions.length > 0;
+    return !!this.botKind(g?.state.current) && !g.over && parse(E.legal(JSON.stringify(g.state))).actions.length > 0;
+  }
+
+  /** A plan's seats: {player id: 'pass' | 'engine'} for everyone but the planner. */
+  planSeats(state) {
+    const P = this.game.plan, team = state.players.find((p) => p.id === P.player)?.team;
+    return Object.fromEntries(state.players.filter((p) => p.id !== P.player)
+      .map((p) => [p.id, P.opponents === 'bot' && p.team !== team ? 'engine' : 'pass']));
+  }
+
+  /** A plan line before the action: what an attack is expected to do (the engine's preview). */
+  planEntry(action) {
+    const g = this.game, e = { action, by: g.state.current, day: g.state.day, expect: null };
+    if (action.then?.type === 'attack') {
+      try { e.expect = parse(E.preview(JSON.stringify(g.state), JSON.stringify(action))); } catch { /* no preview */ }
+    }
+    return e;
+  }
+
+  /** What an attack did: the defender's and attacker's HP after (display HP). */
+  planResult(e, after) {
+    if (!e.expect) return null;
+    const at = (t) => Object.values(after.units).find((u) => u.x === t[0] && u.y === t[1] && u.carried_by == null);
+    const d = at(e.action.then.target), end = e.action.path[e.action.path.length - 1], a = at(end);
+    return { defender_hp: d ? d.hp.hi : 0, attacker_hp: a ? a.hp.hi : 0 };
+  }
+
+  /** The plan as text lines: this turn's actions (attacks with their expected damage and the roll), and
+   *  the replies the other seats made after End turn, marked as one possible reply. */
+  planLines() {
+    const g = this.game;
+    return g.log.map((e) => ({ by: e.by, day: e.day, label: e.label, expect: e.expect, result: e.result, reply: e.by !== g.plan?.player }));
   }
 
   /** Plays the bot's turn if it has the move (after the caller's reply and broadcasts). */
@@ -215,19 +317,24 @@ export class LocalConn {
       const player = g.state.current;
       let action;
       try {
-        action = g.bot.kind === 'pass' ? { type: 'end_turn' } : g.bot.kind === 'flakbot' ? await this.askFlakBot(g) : this.engineMove(g);
+        const kind = this.botKind(player);
+        action = kind === 'pass' ? { type: 'end_turn' } : kind === 'flakbot' ? await this.askFlakBot(g) : this.engineMove(g);
       } catch (e) {
         this.onMessage({ type: 'error', message: `bot: ${e.message}; it ends its turn` });
         action = { type: 'end_turn' };
       }
       if (this.game !== g || g.state.current !== player) return;   // reset or undone meanwhile
       const out = [];
-      try { this.apply(action, out); } catch (e) {
+      try {
+        const entry = g.plan && this.botKind(player) === 'engine' ? this.planEntry(action) : null;
+        const r = this.apply(action, out);
+        if (entry && action.type !== 'end_turn') { entry.label = r.label; entry.result = this.planResult(entry, r.state); g.log.push(entry); }
+      } catch (e) {
         this.onMessage({ type: 'error', message: `bot move refused (${e.message}); it ends its turn` });
         this.apply({ type: 'end_turn' }, out);
       }
       emit(out);
-      if (g.bot.kind === 'flakbot') await new Promise((r) => setTimeout(r, 150));   // watchable
+      if (this.botKind(player) === 'flakbot' || this.botKind(player) === 'engine') await new Promise((r) => setTimeout(r, 150));   // watchable
     }
   }
 
@@ -267,7 +374,7 @@ export class LocalConn {
   turnMsg() {
     const g = this.game;
     // The bot's seat gets no legal actions here, so the board can't move its units.
-    const legal = g.bot && g.state.current === g.bot.player ? [] : parse(E.legal(JSON.stringify(g.state))).actions.map((a) => a.action);
+    const legal = this.botKind(g.state.current) ? [] : parse(E.legal(JSON.stringify(g.state))).actions.map((a) => a.action);
     return { type: 'turn', game: g.id, player: g.state.current, day: g.state.day, seq: g.seq, legal };
   }
 
@@ -277,6 +384,7 @@ export class LocalConn {
   }
 
   get canUndo() { return !!this.game?.history.length; }
+  get canRedo() { return !!this.game?.future?.length; }
 }
 
 function parse(text) {

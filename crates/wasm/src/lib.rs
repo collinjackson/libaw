@@ -336,3 +336,14 @@ pub fn matchups(state: &str, attacker: u32, defender: u32) -> String {
     }
     json!({"units": all.iter().map(|u| u.name()).collect::<Vec<_>>(), "damage": table}).to_string()
 }
+
+/// A turn's start (a storyboard's `start`) with its first `steps` played by the engine
+/// (`storyboard::advance`): the replay viewer's place as a state to plan on. Returns {"state",
+/// "notes": [steps it couldn't play or match, as text]}.
+#[wasm_bindgen]
+pub fn plan_start(start: &str, steps: &str) -> String {
+    let s = match load(start) { Ok(s) => s, Err(e) => return err(e) };
+    let st: Vec<Value> = match serde_json::from_str(steps) { Ok(v) => v, Err(e) => return err(e) };
+    let (s, notes) = libaw::storyboard::advance(&s, &st);
+    json!({"state": s, "notes": notes, "winner": sim::winner(&s)}).to_string()
+}

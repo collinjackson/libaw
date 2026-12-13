@@ -1,6 +1,6 @@
 {
  "about": "UI feature parity with AWBW's game page. AWBW column: what AWBW offers, from public use of the site. Ours: what web/ does today. Edit this file; parity.html renders it.",
- "updated": "2026-11-11",
+ "updated": "2026-12-12",
  "features": [
   {
    "area": "Board",
@@ -106,6 +106,13 @@
    "awbw": true,
    "ours": "done",
    "notes": "only legal choices appear"
+  },
+  {
+   "area": "Moving",
+   "feature": "Menus look and behave like AWBW's (compact list beside the tile, AWBW's names and order, no header, cancel by Escape, right-click or a tap elsewhere; damage % on the target)",
+   "awbw": true,
+   "ours": "done",
+   "notes": "our own CSS; phones get a sheet along the bottom. Fire: hover or tap a target for the forecast, then Fire or tap it again"
   },
   {
    "area": "Moving",
@@ -377,8 +384,8 @@
    "area": "Build",
    "feature": "Build menu with prices",
    "awbw": true,
-   "ours": "partial",
-   "notes": "base prices; CO price changes (Colin, Kanbei, Hachi) not shown"
+   "ours": "done",
+   "notes": "every unit the building makes, with its sprite in the board's art, at its owner's prices (Colin, Kanbei, Hachi); the ones the funds don't cover dimmed"
   },
   {
    "area": "Build",
