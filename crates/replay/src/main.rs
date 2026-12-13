@@ -439,9 +439,14 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                 let (aid, did) = (num(&ra["units_id"]) as u32, num(&rd["units_id"]) as u32);
                 // Sasha's War Bonds: `gainedFunds` maps player id -> funds earned by this attack
                 // (cost x displayed HP lost / 20, as sim::attack pays).
-                if let Some(g) = a["gainedFunds"].as_object() {
-                    for (pid, amt) in g {
-                        let (Ok(pid), Some(amt)) = (pid.parse::<u32>(), amt.as_i64()) else { continue };
+                // Newer records give just the amount, earned by the player to move (her power
+                // lasts her own turn): game-1760883 day 13.
+                let gained: Vec<(u32, i64)> = match &a["gainedFunds"] {
+                    Value::Object(g) => g.iter().filter_map(|(p, v)| Some((p.parse::<u32>().ok()?, v.as_i64()?))).collect(),
+                    v => v.as_i64().map(|amt| vec![(s.current, amt)]).unwrap_or_default(),
+                };
+                {
+                    for (pid, amt) in gained {
                         // Her counters pay too: the earner's victim is whichever side isn't hers.
                         let (vid, rv) = if s.units.get(&aid).is_some_and(|u| u.owner == pid) { (did, rd) } else { (aid, ra) };
                         if let (Some(d), true) = (s.units.get(&vid), pid != 0) {
@@ -722,7 +727,8 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                 };
                 let sum = a1 as u32 + a2 as u32;
                 let want_hp = sum.min(10) as u8;
-                let refund = (sum.saturating_sub(10)) as i64 * tables().unit(mover.kind).cost as i64 / 10;
+                // At the owner's price (Kanbei's joins refund 120%).
+                let refund = (sum.saturating_sub(10)) as i64 * libaw::sim::owner_price(s, mover.owner, mover.kind) / 10;
                 r.check("join.hp", hp_display(&a["joinedUnit"]["units_hit_points"]) == want_hp, || {
                     tag(c, format!("{a1}+{a2} -> {}", hp_display(&a["joinedUnit"]["units_hit_points"])))
                 });
