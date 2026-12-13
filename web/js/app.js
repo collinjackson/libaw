@@ -792,12 +792,14 @@ function setupPlanner() {
 // ---------- practice: the instant replay ----------
 // After each turn, its highlights in libaw's reel (reel.html) under the orders: Andy speaks for
 // Orange Star's turns, Sturm for Black Hole's, in lines made here from the turn's own steps.
+// Orange Star's id (ui.me follows the player to move, as in the planner).
+const practiceMe = () => ui.conn?.game?.practice?.player ?? ui.me;
 const REEL_NOTABLE = new Set(['fire', 'capture', 'build', 'launch']);
 function reelLines(doc, voice) {
   const states = statesOf(doc), all = storyShots(doc);
   const picked = all.filter((sh) => REEL_NOTABLE.has(doc.steps[sh.to - 1]?.type)).slice(-4);
   const captions = {}, speakers = {};
-  const me = ui.me, andy = voice === 'Andy';
+  const me = practiceMe(), andy = voice === 'Andy';
   for (const sh of picked) {
     const k = sh.to - 1, st = doc.steps[k], before = states[k];
     const kind = (id) => before.units[id]?.kind ?? 'unit';
@@ -820,7 +822,7 @@ let reelBlob = null;
 function showReel(m) {
   const card = $('p-reel');
   if (!card) return;
-  const voice = m.player === ui.me ? 'Andy' : 'Sturm';
+  const voice = m.player === practiceMe() ? 'Andy' : 'Sturm';
   const extra = reelLines(m.doc, voice);
   if (!extra.pick.length) return;   // nothing worth replaying this turn
   const doc = { ...m.doc, ...extra, structures: board.b.structures ?? [] };
@@ -890,7 +892,7 @@ function hostSound(after) {
     }
     if (out.length) post({ type: 'libaw-sfx', steps: out });
   }
-  const side = after.current === ui.me ? 'player' : 'enemy';
+  const side = after.current === practiceMe() ? 'player' : 'enemy';
   if (side !== lastSide) { lastSide = side; post({ type: 'libaw-turn', side, co: side === 'player' ? 'Andy' : 'Sturm' }); }
 }
 const TILE_S = 0.14;   // seconds a tile (story.js DUR.tile)
