@@ -818,10 +818,18 @@ function reelLines(doc, voice) {
   }
   return { pick: picked.map((sh) => sh.from), captions, speakers };
 }
-let reelBlob = null;
+// One reel at a time: Black Hole's turn waits for ours to finish (reel.html says when, 'libaw:reel'
+// end); with reduced motion (no autoplay) the newest shows at once.
+let reelBlob = null, reelBusy = false, reelNext = null;
+addEventListener('message', (e) => {
+  if (e.data?.type !== 'libaw:reel' || e.data.state !== 'end' || e.source !== $('p-reel')?.querySelector('iframe')?.contentWindow) return;
+  reelBusy = false;
+  if (reelNext) { const n = reelNext; reelNext = null; showReel(n); }
+});
 function showReel(m) {
   const card = $('p-reel');
   if (!card) return;
+  if (reelBusy && !REDUCED && card.open) { reelNext = m; return; }
   const voice = m.player === practiceMe() ? 'Andy' : 'Sturm';
   const extra = reelLines(m.doc, voice);
   if (!extra.pick.length) return;   // nothing worth replaying this turn
@@ -835,6 +843,9 @@ function showReel(m) {
   card.hidden = false;
   card.querySelector('.who').textContent = `Day ${m.day} · ${voice === 'Andy' ? 'Orange Star' : 'Black Hole'}`;
   card.querySelector('iframe').src = `reel.html?${p}&sb=${encodeURIComponent(reelBlob)}`;
+  reelBusy = true;
+  clearTimeout(showReel.t);
+  showReel.t = setTimeout(() => { reelBusy = false; if (reelNext) { const n = reelNext; reelNext = null; showReel(n); } }, 30000);   // never stuck
 }
 
 // ---------- practice: animation ----------
