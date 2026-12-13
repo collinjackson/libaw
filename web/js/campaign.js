@@ -113,3 +113,15 @@ export function taunt({ phase = 4, sturm = phase >= 4, doors = DOORS, bh, mine =
   return sturm ? pick(day, ['The megabase is patient. Are you?', 'Bow now and I’ll go easy. I won’t, but bow anyway.'])
     : pick(day, ['Is that all, Orange Star?', 'I’ve seen scarier rain clouds.']);
 }
+
+// ---- The end of the campaign: days are the score ----
+/** Par: the scripted playtests' win day (practice.rs the_campaign_can_be_won: days 12-13). */
+export const PAR = 13;
+/** The end card's title and line. Days are what count (never time on the clock); `best`: the
+ *  fewest days of an earlier win in this browser, or null. */
+export function overText({ won, day, best = null }) {
+  if (!won) return { title: 'Sturm held out', body: `You reached day ${day}. Sturm: "Back to the academy with you."` };
+  const record = best == null || day < best;
+  const note = best == null ? '' : record ? ` A new best (it was day ${best}).` : ` Your best: day ${best}.`;
+  return { title: `Victory on day ${day} · par ${PAR}`, body: `The megabase is ours.${note}` };
+}

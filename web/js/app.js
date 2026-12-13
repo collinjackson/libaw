@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, taunt, unlockNews } from './campaign.js';
+import { ordersHTML, overText, taunt, unlockNews } from './campaign.js';
 import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1276,9 +1276,19 @@ function showOver(m) {
   const box = $('p-over');
   if (!box) return;
   const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === practiceMe())?.team ?? practiceMe());
-  box.querySelector('h2').textContent = won ? 'Victory!' : 'Black Hole wins';
-  box.querySelector('p').textContent = won ? `The megabase is ours. Day ${m.day}. Andy: "That's how it's done, Commander!"`
-    : `Day ${m.day}. Sturm: "Back to the academy with you."`;
+  if (campaignOn()) {
+    // The campaign's score is its day count; the fewest days of a win stay in this browser only.
+    const KEY = 'libaw-campaign-best-day';
+    let best = null;
+    try { const v = Number(localStorage.getItem(KEY)); best = v > 0 ? v : null; if (won && (best == null || m.day < best)) localStorage.setItem(KEY, String(m.day)); } catch { /* no storage */ }
+    const t = overText({ won, day: m.day, best });
+    box.querySelector('h2').textContent = t.title;
+    box.querySelector('p').textContent = t.body;
+  } else {
+    box.querySelector('h2').textContent = won ? 'Victory!' : 'Black Hole wins';
+    box.querySelector('p').textContent = won ? `The megabase is ours. Day ${m.day}. Andy: "That's how it's done, Commander!"`
+      : `Day ${m.day}. Sturm: "Back to the academy with you."`;
+  }
   box.querySelector('button').textContent = won ? 'Play again' : 'Try again';
   box.hidden = false;
 }

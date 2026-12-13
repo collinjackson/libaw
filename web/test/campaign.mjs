@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { LocalConn, hostedBanned } from '../js/local.js';
-import { ordersHTML, taunt } from '../js/campaign.js';
+import { ordersHTML, overText, PAR, taunt } from '../js/campaign.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const c = await new LocalConn().open(readFileSync(here('../pkg/libaw_wasm_bg.wasm')));
@@ -108,5 +108,14 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   const b = hostedBanned({ current: 2, banned: ['Missile'], quotas: [{ player: 1, builds: ['Tank'] }, { player: 2, builds: ['Infantry'] }, { player: 2, at: [[1, 1]], builds: ['Lander'] }] });
   assert.ok(!b.includes('Infantry') && !b.includes('Lander') && b.includes('Tank') && b.includes('Missile'));
   assert.deepEqual(hostedBanned({ current: 2, banned: ['Missile'], quotas: [] }), ['Missile']);
+}
+{
+  // The end card: days are the score, against par; nothing about time.
+  assert.deepEqual(overText({ won: true, day: 12 }), { title: `Victory on day 12 · par ${PAR}`, body: 'The megabase is ours.' });
+  assert.match(overText({ won: true, day: 11, best: 12 }).body, /new best \(it was day 12\)/);
+  assert.match(overText({ won: true, day: 14, best: 12 }).body, /Your best: day 12/);
+  assert.equal(overText({ won: false, day: 9 }).title, 'Sturm held out');
+  assert.match(overText({ won: false, day: 9 }).body, /day 9/);
+  for (const t of [overText({ won: true, day: 12, best: 11 }), overText({ won: false, day: 5 })]) assert.doesNotMatch(t.title + t.body, /minute|second|hour|time/i);
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');
