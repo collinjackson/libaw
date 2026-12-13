@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { LocalConn, hostedBanned } from '../js/local.js';
+import { LocalConn, hostedBanned, hostedView } from '../js/local.js';
 import { ordersHTML, taunt } from '../js/campaign.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -108,5 +108,10 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   const b = hostedBanned({ current: 2, banned: ['Missile'], quotas: [{ player: 1, builds: ['Tank'] }, { player: 2, builds: ['Infantry'] }, { player: 2, at: [[1, 1]], builds: ['Lander'] }] });
   assert.ok(!b.includes('Infantry') && !b.includes('Lander') && b.includes('Tank') && b.includes('Missile'));
   assert.deepEqual(hostedBanned({ current: 2, banned: ['Missile'], quotas: [] }), ['Missile']);
+}
+{
+  // Hosted bots see the megabase's walls as sea (nothing on the ground, no Piperunner, crosses).
+  const v = hostedView({ width: 2, height: 1, terrain: [1201, 1], buildings: [], units: {}, campaign: { region: null } }).state;
+  assert.deepEqual(v.terrain, [28, 1]);
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');

@@ -39,12 +39,15 @@ export function hostedBanned(s) {
 const UNIT_NAMES = ['APC', 'Anti-Air', 'Artillery', 'B-Copter', 'Battleship', 'Black Boat', 'Black Bomb', 'Bomber', 'Carrier', 'Cruiser', 'Fighter',
   'Infantry', 'Lander', 'Md.Tank', 'Mech', 'Mega Tank', 'Missile', 'Neotank', 'Piperunner', 'Recon', 'Rocket', 'Stealth', 'Sub', 'T-Copter', 'Tank'];
 
+const MEGABASE_WALL = 1201, SEA = 28;
 export function hostedView(s) {
   const reg = s.campaign?.region;
   const [rx, ry, rw, rh] = reg ?? [0, 0, s.width, s.height];
   const inside = (x, y) => x >= rx && y >= ry && x < rx + rw && y < ry + rh;
   const terrain = [];
-  for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { const t = s.terrain[y * s.width + x]; terrain.push(t); }
+  // The megabase's walls go as sea: impassable to every ground unit and to a Piperunner (hosted
+  // bots that don't know libaw's wall tile would plan a Piperunner through it).
+  for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { const t = s.terrain[y * s.width + x]; terrain.push(t === MEGABASE_WALL ? SEA : t); }
   const buildings = s.buildings.filter(([x, y]) => inside(x, y)).map(([x, y, b]) => [x - rx, y - ry, b]);
   const units = Object.fromEntries(Object.entries(s.units).filter(([, u]) => u.carried_by != null || inside(u.x, u.y))
     .map(([id, u]) => [id, { ...u, x: u.x - rx, y: u.y - ry }]));
