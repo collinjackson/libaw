@@ -282,9 +282,9 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                         }
                     }
                 }
-                // Leaving a building mid-capture resets it.
+                // Leaving a building mid-capture resets it (not a pipe seam: that field is its HP).
                 if (u.x, u.y) != (rec.x, rec.y) {
-                    if let Some(b) = s.buildings.get_mut(&(u.x, u.y)) {
+                    if let Some(b) = s.buildings.get_mut(&(u.x, u.y)).filter(|b| !matches!(b.terrain, 113 | 114)) {
                         b.capture = CAPTURE_POINTS;
                     }
                 }
@@ -699,6 +699,12 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                     m.x = uu.x;
                     m.y = uu.y;
                     m.moved = true;
+                }
+                // Dropped on rubble: as a unit stopping there, its leftover seam HP resets.
+                if let Some(b) = s.buildings.get_mut(&(uu.x, uu.y)) {
+                    if matches!(b.terrain, 115 | 116) {
+                        b.capture = CAPTURE_POINTS;
+                    }
                 }
             }
             "Join" => {

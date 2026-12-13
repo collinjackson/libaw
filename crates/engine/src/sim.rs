@@ -11,9 +11,10 @@ use crate::state::*;
 
 pub fn remove_unit(s: &mut State, id: UnitId) {
     if let Some(u) = s.units.remove(&id) {
-        // A capture in progress is lost with the unit.
+        // A capture in progress is lost with the unit. A pipe seam's field is its HP instead:
+        // it stays (a predeployed Black Boat sunk on a seam, game-1609592 day 7: still 99).
         if u.carried_by.is_none() {
-            if let Some(b) = s.buildings.get_mut(&(u.x, u.y)) {
+            if let Some(b) = s.buildings.get_mut(&(u.x, u.y)).filter(|b| !matches!(b.terrain, 113 | 114)) {
                 b.capture = CAPTURE_POINTS;
             }
         }
@@ -782,8 +783,8 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
                 m.moved = true;
             }
             if end != (u.x, u.y) {
-                if let Some(b) = s.buildings.get_mut(&(u.x, u.y)) {
-                    b.capture = CAPTURE_POINTS; // left mid-capture
+                if let Some(b) = s.buildings.get_mut(&(u.x, u.y)).filter(|b| !matches!(b.terrain, 113 | 114)) {
+                    b.capture = CAPTURE_POINTS; // left mid-capture (a seam's field is its HP)
                 }
                 if let Some(b) = s.buildings.get_mut(&end) {
                     if matches!(b.terrain, 115 | 116) {
@@ -1005,6 +1006,13 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
                     cu.x = to.0;
                     cu.y = to.1;
                     cu.moved = true;
+                    // Dropped on pipe rubble: its leftover seam HP resets to 20, as when a unit
+                    // moves onto it (game-1648103 day 8: an Infantry unloaded onto rubble at 49).
+                    if let Some(b) = s.buildings.get_mut(to) {
+                        if matches!(b.terrain, 115 | 116) {
+                            b.capture = CAPTURE_POINTS;
+                        }
+                    }
                     Ok(())
                 }
             }
