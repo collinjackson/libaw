@@ -255,6 +255,9 @@ function render() {
   const visible = s.fog && ui.me != null
     ? L.visibleTiles(s, ui.me, ui.data.units, (t) => ui.data.terrain[t]?.name) : null;
   board.b.draw(s, { order: order(), visible, marks, selected: ui.selected ?? ui.threat?.id ?? null });
+  $('board').classList.toggle('tracing', ui.selected != null && !ui.pending && !ui.mode);
+  if (trace.unit !== ui.selected) traceReset(ui.selected);
+  drawTrace();
   if (PRACTICE && $('p-gold')) { const me = s.players.find((p) => p.id === ui.me); if (me) $('p-gold').textContent = me.funds.toLocaleString(); }
   renderPlayers();
   const myTurn = isMyTurn();
@@ -327,6 +330,7 @@ function unitTip(t) {
 function showInfo(t) {
   unitTip(t);
   hoverForecast(t);
+  if (pointerKind === 'mouse' && t && ui.selected != null && !ui.pending && !ui.mode) traceTo(t);
   const s = ui.state;
   if (t && ui.mode?.kind === 'pick') {
     const acts = ui.mode.tiles.get(L.key(t[0], t[1]));
@@ -381,6 +385,126 @@ async function hoverPreview(x, y) {
   }
 }
 
+// ---------- path tracing ----------
+// As on AWBW, the unit takes the path you trace: hover (mouse) or drag (touch) from the selected
+// unit through reachable squares, or tap squares one by one as waypoints (touch). Backtracking
+// onto the path cuts it there; a step the unit can't afford (movement or fuel) falls back to the
+// engine's cheapest path to that square, and tracing goes on from there; a jump fills in the
+// shortest way between. The engine checks each path (path_check) and plays the move along it.
+const trace = { unit: null, path: [], cost: 0, limit: 0, seq: 0 };
+const same = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+function traceReset(unitId = null) {
+  const u = unitId != null ? ui.state?.units?.[unitId] : null;
+  Object.assign(trace, { unit: u ? unitId : null, path: u ? [[u.x, u.y]] : [], cost: 0, limit: 0 });
+  trace.seq += 1;
+  const b = $('p-clearpath'); if (b) b.hidden = true;
+}
+function traceEnd() { return trace.path.at(-1); }
+// The shortest way between two squares through squares the unit can reach (a jump's filler).
+function traceLeg(from, to, reach) {
+  const prev = new Map([[L.key(...from), null]]), q = [from];
+  while (q.length) {
+    const c = q.shift();
+    if (same(c, to)) break;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = [c[0] + dx, c[1] + dy], k = L.key(...n);
+      if (!prev.has(k) && reach.has(k)) { prev.set(k, c); q.push(n); }
+    }
+  }
+  if (!prev.has(L.key(...to))) return null;
+  const leg = [];
+  for (let c = to; c && !same(c, from); c = prev.get(L.key(...c))) leg.unshift(c);
+  return leg;
+}
+async function traceTo(t) {
+  if (ui.selected == null || !t || !isMyTurn()) return;
+  if (trace.unit !== ui.selected) traceReset(ui.selected);
+  const dests = L.movesByDest(ui.legal, ui.selected), k = L.key(...t);
+  const u = ui.state.units[ui.selected];
+  if (!dests.has(k) && !same(t, [u.x, u.y])) return;
+  const at = trace.path.findIndex((p) => same(p, t));
+  let cand;
+  if (at >= 0) cand = trace.path.slice(0, at + 1);
+  else {
+    const reach = new Set([...dests.keys(), L.key(u.x, u.y)]);
+    const leg = traceLeg(traceEnd(), t, reach);
+    cand = leg ? trace.path.concat(leg) : null;
+  }
+  const seq = ++trace.seq;
+  const check = async (path) => { try { return await ui.conn.request({ type: 'path_check', game: ui.game, unit_id: ui.selected, path }); } catch { return null; } };
+  let r = cand ? await check(cand) : null;
+  if (seq !== trace.seq) return;
+  if (!r?.ok) {
+    // Too long (or blocked): the engine's cheapest path to the square, and on from there.
+    const best = [...(dests.get(k) ?? [])].sort((a, b) => a.path.length - b.path.length)[0];
+    cand = best ? best.path.map((p) => [...p]) : [[u.x, u.y]];
+    r = await check(cand);
+    if (seq !== trace.seq) return;
+  }
+  Object.assign(trace, { path: cand, cost: r?.cost ?? 0, limit: r?.limit ?? 0 });
+  const b = $('p-clearpath'); if (b) b.hidden = pointerKind === 'mouse' || trace.path.length < 2;
+  drawTrace();
+}
+// The arrow along the traced path, and the movement left by its head.
+function drawTrace() {
+  const g = board.b?.layers?.arrows;
+  if (!g) return;
+  g.querySelector('.trace')?.remove();
+  if (ui.selected == null || trace.unit !== ui.selected || trace.path.length < 2 || ui.pending || ui.mode) return;
+  const NS = 'http://www.w3.org/2000/svg', T = TILE;
+  const grp = document.createElementNS(NS, 'g');
+  grp.setAttribute('class', 'trace'); grp.setAttribute('pointer-events', 'none');
+  const pts = trace.path.map(([x, y]) => `${(x + 0.5) * T},${(y + 0.5) * T}`).join(' ');
+  for (const [cls, w] of [['edge', 13], ['line', 7]]) {
+    const pl = document.createElementNS(NS, 'polyline');
+    pl.setAttribute('points', pts); pl.setAttribute('class', cls); pl.setAttribute('stroke-width', w);
+    grp.append(pl);
+  }
+  const [hx, hy] = traceEnd(), [px, py] = trace.path.at(-2);
+  const ang = Math.atan2(hy - py, hx - px) * 180 / Math.PI;
+  const head = document.createElementNS(NS, 'path');
+  head.setAttribute('d', 'M 10 0 L -6 -9 L -6 9 Z');
+  head.setAttribute('class', 'head');
+  head.setAttribute('transform', `translate(${(hx + 0.5) * T},${(hy + 0.5) * T}) rotate(${ang})`);
+  grp.append(head);
+  const left = document.createElementNS(NS, 'text');
+  left.setAttribute('x', (hx + 0.5) * T); left.setAttribute('y', hy * T - 3);
+  left.setAttribute('class', 'left');
+  left.textContent = `${Math.max(0, trace.limit - trace.cost)} left`;
+  grp.append(left);
+  g.append(grp);
+}
+// The moves to a square with the traced path when it ends there.
+function withTrace(acts, k) {
+  if (trace.unit !== ui.selected || trace.path.length < 2 || L.key(...traceEnd()) !== k) return acts;
+  return acts.map((a) => ({ ...a, path: trace.path.map((p) => [...p]) }));
+}
+// Touch: drag from the selected unit to trace; letting go commits the move.
+function setupTraceDrag() {
+  const svg = $('board');
+  let drag = null;
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || ui.selected == null || ui.pending || ui.mode) return;
+    const t = board.b.tileOf(e), u = ui.state?.units?.[ui.selected];
+    if (t && u && same(t, [u.x, u.y])) drag = { moved: false };
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerType === 'mouse') return;
+    const t = board.b.tileOf(e);
+    if (!t || same(t, traceEnd())) return;
+    drag.moved = true;
+    clearTimeout(hold.timer);
+    traceTo(t);
+  });
+  svg.addEventListener('pointerup', async (e) => {
+    const d = drag; drag = null;
+    if (!d?.moved || e.pointerType === 'mouse') return;
+    hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400);
+    const end = traceEnd(), dests = L.movesByDest(ui.legal, ui.selected), k = end && L.key(...end);
+    if (k && dests.has(k) && trace.path.length > 1) openMoveMenu(withTrace(dests.get(k), k), end[0], end[1]);
+  });
+}
+
 // ---------- play ----------
 function onTile(x, y, e) {
   if (!ui.state) return;
@@ -400,14 +524,22 @@ function onTile(x, y, e) {
   const unit = L.unitsByTile(ui.state).get(k);
   if (ui.selected != null) {
     const dests = L.movesByDest(ui.legal, ui.selected);
-    if (dests.has(k)) { openMoveMenu(dests.get(k), x, y); return; }
-    // Fire straight from where the unit stands or can reach: click the target.
-    const targets = L.attackTargets(ui.legal, ui.selected);
-    if (targets.has(k)) { chooseAmong(targets.get(k), x, y, e); return; }
+    if (dests.has(k)) {
+      // Touch: a square that isn't the traced path's end is a waypoint (the path extends to it, or
+      // is cut back to it); its end tapped again is the move. A mouse clicks where it traced.
+      if (e?.pointerType && e.pointerType !== 'mouse' && trace.unit === ui.selected && !same([x, y], traceEnd())) { traceTo([x, y]); return; }
+      if (e?.pointerType && e.pointerType !== 'mouse' && trace.unit !== ui.selected) { traceReset(ui.selected); if (!same([x, y], traceEnd())) { traceTo([x, y]); return; } }
+      openMoveMenu(withTrace(dests.get(k), k), x, y);
+      return;
+    }
+    // An enemy (marked or not) while choosing a move: its info only, the unit stays selected. Fire
+    // comes from the action menu after the move, as on AWBW.
+    if (unit && unit.owner !== ui.me) { if (PRACTICE) practiceChart(unit.kind); render(); return; }
   }
   if (unit && PRACTICE) practiceChart(unit.kind);
   if (unit && unit.owner === ui.me && L.movableUnits(ui.legal).has(unit.id)) {
     ui.selected = ui.selected === unit.id ? null : unit.id;
+    traceReset(ui.selected);
     render();
     return;
   }
@@ -456,15 +588,14 @@ async function confirmFire(a, x, y) {
   } catch { /* an older server without preview: fire without it */ }
 }
 
-// With a mouse, the forecast follows the cursor over each target (a click there fires).
+// With a mouse, the forecast follows the cursor over each target after Fire (a click there fires).
 let hoverKey = null, pointerKind = 'mouse';
 addEventListener('pointermove', (e) => { pointerKind = e.pointerType; }, { passive: true });
 addEventListener('pointerdown', (e) => { pointerKind = e.pointerType; }, { passive: true });
 async function hoverForecast(t) {
   if (pointerKind !== 'mouse' || ui.aim) return;
   const k = t ? L.key(t[0], t[1]) : null;
-  const acts = !k ? null : ui.mode?.kind === 'pick' ? ui.mode.tiles.get(k)
-    : ui.selected != null && !ui.mode && isMyTurn() ? L.attackTargets(ui.legal, ui.selected).get(k) : null;
+  const acts = k && ui.mode?.kind === 'pick' ? ui.mode.tiles.get(k) : null;
   const a = acts && [...acts].sort((p, q) => p.path.length - q.path.length)[0];
   const want = a?.then?.type === 'attack' ? k : null;
   if (want === hoverKey) return;
@@ -1327,6 +1458,8 @@ async function main() {
   board.b.onTile = (x, y, e) => { if (hold.swallow) { hold.swallow = false; return; } onTile(x, y, e); };
   board.b.onHover = showInfo;
   setupHold();
+  setupTraceDrag();
+  $('p-clearpath')?.addEventListener('click', () => { traceReset(ui.selected); drawTrace(); });
   if ($('newstate')) STATES.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.label; $('newstate').append(o); });
   if (PRACTICE) await setupPractice();
   else if (PLANNER) setupPlanner();

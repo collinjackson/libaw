@@ -21,7 +21,8 @@
        (pale blue with a light edge), what it can hit (red with a light edge), targets to pick (gold
        with a dark edge), the square chosen and the path there. */
     .mark.move { fill: rgba(150, 205, 255, .58); stroke: rgba(255, 255, 255, .95); stroke-width: 2; }
-    .mark.attack { fill: rgba(235, 40, 40, .55); stroke: rgba(255, 255, 255, .95); stroke-width: 2; }
+    /* Enemies the selected unit can hit after moving: a red target, unlike the blue move tiles. */
+    .mark.attack { fill: rgba(235, 40, 40, .28); stroke: #e3202b; stroke-width: 4; stroke-dasharray: 12 7; stroke-dashoffset: 6; }
     .mark.pick { fill: rgba(255, 200, 0, .55); stroke: #1d1606; stroke-width: 3; }
     .mark.path { fill: rgba(255, 255, 255, .5); }
     .mark.dest { fill: rgba(255, 255, 255, .35); stroke: #fff; stroke-width: 4; stroke-dasharray: 8 5; }
@@ -65,6 +66,15 @@
     .taunt .line { font-size: 14.5px; line-height: 1.35; }
     .taunt.in { animation: taunt-in .25s ease-out; }
     @keyframes taunt-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
+    /* A traced path: the arrow, the movement left by its head, and (touch) Clear path. */
+    .trace polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .trace .edge { stroke: rgba(20, 20, 30, .55); }
+    .trace .line { stroke: #ffd34d; }
+    .trace .head { fill: #ffd34d; stroke: rgba(20, 20, 30, .7); stroke-width: 2; }
+    .trace .left { font: 800 13px system-ui, sans-serif; fill: #fff; stroke: #1d1606; stroke-width: 4px; paint-order: stroke; text-anchor: middle; }
+    #board.tracing { touch-action: none; }
+    .clearpath { position: absolute; right: 12px; bottom: 12px; z-index: 25; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-weight: 650; box-shadow: var(--shadow); }
+    .clearpath[hidden] { display: none; }
     /* The game's end. */
     .over { position: absolute; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(0,0,0,.35); }
     .over[hidden] { display: none; }
@@ -156,6 +166,7 @@
       <svg id="board" class="board" hidden></svg>
       <div class="menu" id="menu" hidden></div>
       <div class="banner" id="banner" hidden></div>
+      <button class="clearpath" id="p-clearpath" type="button" hidden>Clear path</button>
       <div class="taunt" id="p-taunt" hidden aria-live="polite"><img alt="" width="56" height="56"><span class="initial" hidden>S</span><div><b>Sturm</b><span class="line"></span></div></div>
       <div class="over" id="p-over" hidden><div class="card"><h2></h2><p></p><button class="primary" type="button"></button></div></div>
     </section>

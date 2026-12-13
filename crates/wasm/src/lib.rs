@@ -418,3 +418,15 @@ pub fn story_doc(start: &str, steps: &str, names: &str, countries: &str) -> Stri
     doc["steps"] = serde_json::from_str(steps).unwrap_or(json!([]));
     doc.to_string()
 }
+
+/// Whether a traced path (from the unit's square, [[x, y], ...]) is one the unit may take this
+/// turn, its cost and the unit's limit (movement, or fuel if less): {"ok", "cost", "limit"}
+/// (`awbw::path_check`).
+#[wasm_bindgen]
+pub fn path_check(state: &str, unit: u32, path: &str) -> String {
+    let s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let p: Vec<(u16, u16)> = serde_json::from_str::<Vec<[u16; 2]>>(path).unwrap_or_default().into_iter().map(|[x, y]| (x, y)).collect();
+    let c = libaw::awbw::path_check(&s, unit, &p);
+    let limit = s.units.get(&unit).map(|u| libaw::rules::movement_range(&s, u).min(u.fuel.max(0) as u32));
+    json!({"ok": c.is_some(), "cost": c, "limit": limit}).to_string()
+}

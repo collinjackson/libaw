@@ -142,6 +142,11 @@ export class LocalConn {
         need(g);
         out.push(this.turnMsg());
         return { type: 'ok' };
+      case 'path_check': {
+        // A traced path: may the unit take it, at what cost (libaw::awbw::path_check).
+        need(g);
+        return { type: 'path_check', ...parse(E.path_check(JSON.stringify(g.state), msg.unit_id, JSON.stringify(msg.path))) };
+      }
       case 'campaign': {
         // The practice campaign as the page shows it (libaw::practice, wasm practice_campaign).
         need(g);

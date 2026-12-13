@@ -497,24 +497,49 @@ pub fn action_from_contract(s: &State, v: &Value) -> Result<Action, String> {
     }
 }
 
-/// A reply's path is usable if it's connected, passes no enemy, and costs no more than the
-/// engine's cheapest path to the same tile (both are within the unit's movement).
+/// A given path is usable if it's connected, passes no enemy, and is within the unit's movement
+/// and fuel (a player may trace a longer way round than the engine's cheapest path, as on AWBW).
 fn path_ok(s: &State, unit: UnitId, path: &[(u16, u16)], best: &[(u16, u16)]) -> bool {
     let Some(u) = s.units.get(&unit) else { return false };
+    let limit = crate::rules::movement_range(s, u).min(u.fuel.max(0) as u32);
+    let seen = crate::fog::vision(s, u.owner);
     let cost = |p: &[(u16, u16)]| -> Option<u32> {
         let mut c = 0;
         for w in p.windows(2) {
             if crate::rules::dist(w[0], w[1]) != 1 {
                 return None;
             }
-            if s.unit_at(w[1].0, w[1].1).is_some_and(|o| !s.allied(o.owner, u.owner)) {
+            if blocks(s, u, &seen, w[1]) {
                 return None;
             }
             c += crate::rules::step_cost(s, u, s.terrain_at(w[1].0, w[1].1))?;
         }
         Some(c)
     };
-    matches!((cost(path), cost(best)), (Some(a), Some(b)) if a <= b)
+    matches!((cost(path), cost(best)), (Some(a), Some(b)) if a <= b.max(limit))
+}
+
+/// An enemy the mover can see stops a planned path; one it can't (in fog, or a hidden Sub or
+/// Stealth) doesn't: the move is played and the unit is trapped there (`fog::trap`, in `sim`).
+fn blocks(s: &State, u: &Unit, seen: &[u8], at: (u16, u16)) -> bool {
+    s.unit_at(at.0, at.1).is_some_and(|o| !s.allied(o.owner, u.owner)
+        && !crate::fog::concealed(s, o, u.owner)
+        && !(s.fog && seen.get(at.1 as usize * s.width as usize + at.0 as usize).is_some_and(|&v| v == 0)))
+}
+
+/// Whether `path` (from the unit's square) is one the unit may take this turn (`path_ok`), and its
+/// cost: a page tracing a path checks each step with this.
+pub fn path_check(s: &State, unit: UnitId, path: &[(u16, u16)]) -> Option<u32> {
+    let u = s.units.get(&unit)?;
+    if path.first() != Some(&(u.x, u.y)) { return None; }
+    let limit = crate::rules::movement_range(s, u).min(u.fuel.max(0) as u32);
+    let seen = crate::fog::vision(s, u.owner);
+    let mut c = 0;
+    for w in path.windows(2) {
+        if crate::rules::dist(w[0], w[1]) != 1 || blocks(s, u, &seen, w[1]) { return None; }
+        c += crate::rules::step_cost(s, u, s.terrain_at(w[1].0, w[1].1))?;
+    }
+    (c <= limit).then_some(c)
 }
 
 #[cfg(test)]
@@ -540,5 +565,51 @@ mod record_kind_tests {
         assert!(!fog(json!("")));
         assert!(!fog(json!({})));
         assert!(fog(json!({"recorded": false})));
+    }
+}
+
+#[cfg(test)]
+mod traced_path_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn apc_and_hidden_infantry() -> State {
+        let mut s = crate::practice::sandbox("No CO", "No CO");
+        s.fog = true;
+        let mut t = s.units[&1].clone();
+        s.units.retain(|_, u| u.owner != 1);
+        t.id = 50; t.kind = crate::data::UnitType::APC; t.x = 0; t.y = 10;
+        t.fuel = 70; t.ammo = 9;
+        s.units.insert(50, t);
+        let mut e = s.units[&3].clone();
+        e.id = 51; e.x = 0; e.y = 8;
+        s.units.insert(51, e);
+        s
+    }
+
+    #[test]
+    fn a_traced_path_is_kept_and_an_unseen_enemy_on_it_traps_the_unit() {
+        let mut s = apc_and_hidden_infantry();
+        assert_eq!(crate::fog::vision(&s, 1)[8 * s.width as usize], 0, "(0,8) is out of sight");
+        // The way round (longer than the cheapest path) is kept as traced.
+        let round = json!({"type": "move", "unit_id": 50, "path": [[0,10],[1,10],[1,9],[1,8],[1,7],[0,7]], "then": {"type": "wait"}});
+        let Action::Move { path, .. } = action_from_contract(&s, &round).unwrap() else { panic!() };
+        assert_eq!(path.len(), 6);
+        // Straight through the unseen Infantry: kept, and the APC stops in front of it.
+        let through = json!({"type": "move", "unit_id": 50, "path": [[0,10],[0,9],[0,8],[0,7]], "then": {"type": "wait"}});
+        let a = action_from_contract(&s, &through).unwrap();
+        let Action::Move { path, .. } = &a else { panic!() };
+        assert_eq!(path.len(), 4);
+        crate::sim::step(&mut s, &a, &mut |lo: i32, _| lo).unwrap();
+        assert_eq!((s.units[&50].x, s.units[&50].y), (0, 9), "trapped");
+        assert!(s.units[&50].moved);
+        // Without fog the Infantry is seen: that path isn't taken (the engine's own is).
+        let mut c = apc_and_hidden_infantry();
+        c.fog = false;
+        let Action::Move { path, .. } = action_from_contract(&c, &through).unwrap() else { panic!() };
+        assert!(!path.contains(&(0, 8)));
+        assert!(path_check(&c, 50, &[(0, 10), (0, 9), (0, 8)]).is_none());
+        assert_eq!(path_check(&c, 50, &[(0, 10), (1, 10), (1, 9)]), Some(2));
+        assert!(path_check(&c, 50, &[(0, 10), (1, 10), (1, 9), (1, 8), (1, 7), (2, 7), (3, 7), (4, 7)]).is_none(), "past the APC's 6 moves");
     }
 }
