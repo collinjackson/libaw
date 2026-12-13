@@ -38,6 +38,11 @@ const VARIANTS = [
   { name: 'libaw', flags: { art: 'libaw' }, golden: true },
   { name: 'libaw-hp', flags: { art: 'libaw', hp: 'bars' }, golden: true },
   { name: 'libaw-fog', flags: { art: 'libaw', fog: '1' }, fog: true, golden: true },
+  // Light and dark (capture=1 defaults to dark), and embedded as Battle Lab embeds the board
+  // (embed=1, bg= its board colour), at one moment only and not in the window-size sweep.
+  { name: 'libaw-light', flags: { art: 'libaw', theme: 'light' }, golden: true, moments: [0.5], sweep: false },
+  { name: 'libaw-embed-light', flags: { art: 'libaw', theme: 'light', embed: '1', bg: '#ffffff', power: '0' }, golden: true, moments: [0.5], sweep: false },
+  { name: 'libaw-embed-dark', flags: { art: 'libaw', theme: 'dark', embed: '1', bg: '#0b0d11', power: '0' }, golden: true, moments: [0.5], sweep: false },
   { name: 'awbw-standin', flags: { art: 'awbw', anim: '0' } },
   { name: 'awbw-standin-hp', flags: { art: 'awbw', anim: '0', hp: 'bars' } },
 ];
@@ -137,7 +142,7 @@ const cmpPage = await cmpCtx.newPage();
 const rows = [];
 let failed = 0;
 try {
-  for (const g of games) for (const v of VARIANTS) for (const at of MOMENTS) {
+  for (const g of games) for (const v of VARIANTS) for (const at of v.moments ?? MOMENTS) {
     if (args.only && !`${g}-${v.name}-${at}`.includes(args.only)) continue;
     const id = `${g.replace(/\.json$/, '')}-${v.name}-${String(Math.round(at * 100)).padStart(2, '0')}`;
     const tip = at === 0.5 && !v.flags.fog;
@@ -199,7 +204,7 @@ try {
   // art sets. Sizes chosen so a tile is a fraction of a pixel before the board snaps it.
   const VIEWS = [{ w: 1337, h: 900, dpr: 1 }, { w: 1337, h: 900, dpr: 1.25 }, { w: 1201, h: 803, dpr: 1.5 }, { w: 1440, h: 900, dpr: 2 },
     { w: 1280, h: 777, dpr: 0.9 }, { w: 1280, h: 777, dpr: 1.1 }, { w: 1000, h: 1000, dpr: 1, zoom: 1.37 }, { w: 1100, h: 850, dpr: 1.25, zoom: 2.3 }];
-  for (const g of games) for (const v of VARIANTS.filter((x) => !x.flags.fog && !x.flags.hp)) for (const view of VIEWS) {
+  for (const g of games) for (const v of VARIANTS.filter((x) => !x.flags.fog && !x.flags.hp && x.sweep !== false)) for (const view of VIEWS) {
     const id = `${g.replace(/\.json$/, '')}-${v.name}-${view.w}x${view.h}@${view.dpr}${view.zoom ? `-zoom${view.zoom}` : ''}`;
     if (args.only && !id.includes(args.only)) continue;
     const a = await shot(browser, base, g, v.flags, 0.5, undefined, [], false, view);
