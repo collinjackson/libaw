@@ -26,6 +26,7 @@ pub mod data;
 pub mod fog;
 pub mod fx;
 pub mod num;
+pub mod obs;
 pub mod mission;
 pub mod practice;
 pub mod rules;
