@@ -68,7 +68,7 @@ export function attackTargets(legal, unitId) {
   return m;
 }
 
-const THEN_ORDER = ['attack', 'capture', 'launch', 'attack_seam', 'join', 'load', 'unload', 'supply', 'repair', 'hide', 'unhide', 'wait', 'delete'];
+const THEN_ORDER = ['attack', 'capture', 'launch', 'attack_seam', 'join', 'load', 'unload', 'supply', 'repair', 'hide', 'unhide', 'delete', 'wait'];   // Wait last, as on AWBW
 export const THEN_LABEL = {
   attack: 'Fire', capture: 'Capture', launch: 'Launch', attack_seam: 'Hit seam', join: 'Join', load: 'Load',
   unload: 'Unload', supply: 'Supply', repair: 'Repair', hide: 'Dive / Hide', unhide: 'Surface / Unhide', wait: 'Wait',

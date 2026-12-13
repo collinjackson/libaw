@@ -295,23 +295,61 @@ pub fn view(state: &str, pid: u32, fog: bool) -> String {
 
 /// The practice sandbox (`libaw::practice`): day 1 of an original small map, the first player
 /// with factories, funds and units, the second player's units standing in reach as targets.
-/// `opts`: {"co": name, "target_co": name}.
+/// `opts`: {"co": name, "target_co": name}, or {"campaign": true} (`practice::campaign_start`: the
+/// escalating game; `practice_campaign` describes it as it goes).
 #[wasm_bindgen]
 pub fn practice_start(opts: &str) -> String {
     let o: Value = serde_json::from_str(opts).unwrap_or(json!({}));
-    let s = libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO"));
+    let s = if o["campaign"].as_bool() == Some(true) { libaw::practice::campaign_start() }
+        else { libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO")) };
     let (x, y, w, h) = libaw::practice::MEGABASE;
     done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS,
         "structures": [{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "doors": libaw::practice::MEGABASE_DOORS}]}))
 }
 
 /// At the start of each turn of a practice game (`practice::turn_start`): the megabase's free
-/// units on Black Hole's first turn. Returns {"state", "built": [unit names]}.
+/// units on Black Hole's first turn; in the campaign (`practice::campaign_turn_start`), a new
+/// phase, objectives done or newly shown. Returns {"state", "built": [unit names], "campaign":
+/// report or null}.
 #[wasm_bindgen]
 pub fn practice_turn_start(state: &str) -> String {
     let mut s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    if s.campaign.is_some() {
+        let r = libaw::practice::campaign_turn_start(&mut s);
+        return json!({"state": s, "built": r.built, "campaign": r}).to_string();
+    }
     let built = libaw::practice::turn_start(&mut s);
-    json!({"state": s, "built": built}).to_string()
+    json!({"state": s, "built": built, "campaign": null}).to_string()
+}
+
+/// After each action of the campaign (`practice::campaign_after`): kills and launches counted,
+/// objectives done (funds wired). Returns {"state", "report", "winner"}.
+#[wasm_bindgen]
+pub fn practice_after(before: &str, action: &str, after: &str) -> String {
+    let b = match load(before) { Ok(s) => s, Err(e) => return err(e) };
+    let mut a = match load(after) { Ok(s) => s, Err(e) => return err(e) };
+    let v: Value = match serde_json::from_str(action) { Ok(v) => v, Err(e) => return err(e) };
+    let act = match action_from_contract(&b, &v) { Ok(x) => x, Err(e) => return err(e) };
+    let r = libaw::practice::campaign_after(&b, &act, &mut a);
+    let w = libaw::sim::winner(&a);
+    json!({"state": a, "report": r, "winner": w}).to_string()
+}
+
+/// The campaign as the page shows it: Black Hole's phase (its news and Sturm's line) and whether
+/// it acts, the objectives (text, reward, shown, done), and Orange Star's locked units with what
+/// unlocks each. Null outside the campaign.
+#[wasm_bindgen]
+pub fn practice_campaign(state: &str) -> String {
+    use libaw::practice as p;
+    let s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let Some(c) = &s.campaign else { return "null".into() };
+    let ph = p::PHASES[c.phase as usize];
+    json!({"phase": c.phase, "acts": ph.acts, "news": ph.news, "line": ph.line, "kills": c.kills, "launches": c.launches,
+        "doors_open": c.phase >= p::DOORS_OPEN,
+        "phases": p::PHASES.iter().map(|x| json!({"news": x.news, "line": x.line})).collect::<Vec<_>>(),
+        "objectives": p::OBJECTIVES.iter().map(|o| json!({"id": o.id, "text": o.text, "reward": o.reward,
+            "shown": o.shown <= c.phase, "done": c.done.contains(&o.id), "phase": o.shown})).collect::<Vec<_>>(),
+        "locked": p::campaign_locked(&s).into_iter().map(|(k, why)| json!({"kind": k, "hint": why})).collect::<Vec<_>>()}).to_string()
 }
 
 /// After each action of a practice game (`practice::keep_going`): no one is out, and the targets

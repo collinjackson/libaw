@@ -69,7 +69,9 @@ export class LocalConn {
       case 'create': {
         // A practice sandbox (libaw::practice): the engine's own map, the targets' side passes.
         // The practice map: Orange Star (no CO) against Black Hole under Sturm, a real little game.
-        const pr = msg.practice ? parse(E.practice_start(JSON.stringify({ co: msg.practice.co ?? 'No CO', target_co: msg.practice.target_co ?? 'Sturm' }))) : null;
+        // `practice.campaign`: the escalating game (libaw::practice::campaign_start).
+        const pr = msg.practice ? parse(E.practice_start(JSON.stringify(msg.practice.campaign ? { campaign: true }
+          : { co: msg.practice.co ?? 'No CO', target_co: msg.practice.target_co ?? 'Sturm' }))) : null;
         // A plan (planning one turn of a recorded game): a storyboard turn's start with the steps
         // already played this turn, played by the engine (storyboard::advance).
         const pl = msg.plan ? parse(E.plan_start(JSON.stringify(msg.plan.start), JSON.stringify(msg.plan.steps ?? []))) : null;
@@ -117,9 +119,11 @@ export class LocalConn {
         if (pr) {
           for (const p of r.state.players) p.name = p.id === pr.player ? 'Orange Star' : 'Black Hole';
           // A real game now: no restocking; Black Hole is played by libaw's greedy bot in this page.
-          this.game.practice = { player: pr.player, targets: pr.targets, respawn: false, funds: null, real: true };
+          const camp = msg.practice.campaign ? parse(E.practice_campaign(JSON.stringify(r.state))) : null;
+          this.game.practice = { player: pr.player, targets: pr.targets, respawn: false, funds: null, real: true, campaign: !!camp };
           this.game.structures = pr.structures ?? [];
-          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'pass' ? 'pass' : 'engine', url: '' };
+          // The campaign's first days: Black Hole only ends its turns.
+          this.game.bot = { player: pr.targets, kind: msg.practice.opponents === 'pass' || camp?.acts === false ? 'pass' : 'engine', url: '' };
           // Orange Star against Black Hole (the targets are the villains), for AWBW's art and colors.
           this.game.countries = { [pr.player]: 'os', [pr.targets]: 'bh' };
         }
@@ -138,9 +142,17 @@ export class LocalConn {
         need(g);
         out.push(this.turnMsg());
         return { type: 'ok' };
+      case 'campaign': {
+        // The practice campaign as the page shows it (libaw::practice, wasm practice_campaign).
+        need(g);
+        return { type: 'campaign', info: g.practice?.campaign ? parse(E.practice_campaign(JSON.stringify(g.state))) : null };
+      }
       case 'build_menu': {
         need(g);
-        return parse(E.build_menu(JSON.stringify(g.state), msg.at[0], msg.at[1]));
+        const menu = parse(E.build_menu(JSON.stringify(g.state), msg.at[0], msg.at[1]));
+        // The campaign: Orange Star's locked units too, with what unlocks each.
+        if (g.practice?.campaign && g.state.current === g.practice.player) menu.locked = parse(E.practice_campaign(JSON.stringify(g.state)))?.locked ?? [];
+        return menu;
       }
       case 'preview': {
         need(g);
@@ -247,11 +259,22 @@ export class LocalConn {
     const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, (g.seed + g.seq * 7919) >>> 0));
     let respawned = false;
     if (g.practice?.real) {
-      // The megabase's free units at the start of Black Hole's first turn (libaw::practice::turn_start).
+      // The campaign (libaw::practice): kills, launches and objectives after each action, funds wired.
+      if (g.practice.campaign) {
+        const a = parse(E.practice_after(JSON.stringify(before), JSON.stringify(action), JSON.stringify(r.state)));
+        r.state = a.state; r.winner = a.winner;
+        r.campaign = { completed: a.report.completed, shown: [], phase: null };
+      }
+      // At each turn's start: the megabase's free units, the campaign's phases and objectives.
       if (r.state.current !== before.current) {
         const t = parse(E.practice_turn_start(JSON.stringify(r.state)));
         r.state = t.state;
         if (t.built?.length) r.built = t.built;
+        if (t.campaign) {
+          r.campaign.completed.push(...t.campaign.completed);
+          r.campaign.shown = t.campaign.shown; r.campaign.phase = t.campaign.phase;
+          if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? 'engine' : 'pass';
+        }
       }
     } else if (g.practice) {
       // The engine restocks the sandbox (libaw::practice::keep_going): no one is ever out, and the
@@ -261,23 +284,22 @@ export class LocalConn {
         JSON.stringify({ player: P.player, new_turn: newTurn, respawn: P.respawn, ...(P.funds != null ? { funds: P.funds } : {}) })));
       r.state = k.state; r.winner = k.winner; respawned = k.respawned;
     }
-    // Practice records each turn as a storyboard; at its end the page gets it (a reel of the turn).
+    // Practice records each turn as storyboard steps; at its end the page gets them ({type: 'turn_steps'},
+    // for Sturm's word on his turn).
     let reel = null;
     if (g.practice?.real) {
       g.turn ??= { start: before, steps: [], lens: [] };
       g.turn.lens.push(g.turn.steps.length);
       try { g.turn.steps.push(...parse(E.story_steps(JSON.stringify(before), JSON.stringify(action), JSON.stringify(r.state)))); } catch { /* no steps */ }
       if (r.state.current !== before.current || r.winner != null) {
-        const names = { [g.practice.player]: 'Orange Star', [g.practice.targets]: 'Black Hole' };
-        reel = { type: 'reel', game: g.id, player: before.current, day: before.day,
-          doc: parse(E.story_doc(JSON.stringify(g.turn.start), JSON.stringify(g.turn.steps), JSON.stringify(names), JSON.stringify(g.countries ?? {}))) };
+        reel = { type: 'turn_steps', game: g.id, player: before.current, day: before.day, start: g.turn.start, steps: g.turn.steps, end: r.state };
         g.turn = { start: r.state, steps: [], lens: [] };
       }
     }
     g.state = r.state;
     g.seq += 1;
     out.push({ type: 'event', game: g.id, seq: g.seq, by: before.current, day: before.day, action,
-      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}), ...(r.built ? { built: r.built } : {}) });
+      label: r.label, ended_turn: r.state.current !== before.current || r.state.day !== before.day, ...(respawned ? { respawned } : {}), ...(r.built ? { built: r.built } : {}), ...(r.campaign ? { campaign: r.campaign } : {}) });
     this.broadcast(out);
     if (reel) out.push(reel);
     g.over = r.winner != null;

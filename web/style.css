@@ -160,6 +160,9 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 .menu button:disabled { opacity: .42; cursor: default; }
 .menu .lbl { flex: 1; }
 .menu .cost { font-variant-numeric: tabular-nums; font-weight: 600; }
+.menu .sub { display: block; font-size: 11px; font-weight: 500; opacity: .9; }
+.menu button.locked:disabled { opacity: .5; }
+.menu button.locked .ico { filter: grayscale(1); }
 .menu.build { min-width: 190px; }
 .menu.build button { padding: 2px 8px 2px 4px; }
 .menu .ico { width: 30px; height: 36px; flex: none; overflow: visible; }

@@ -257,7 +257,7 @@ pub fn options_at(s: &State, u: &Unit, to: Pos) -> Vec<Then> {
         if let Some(b) = s.buildings.get(&to) {
             let kind = tables().tile(b.terrain).building;
             let mine = b.owner.is_some_and(|o| s.allied(o, u.owner));
-            if !mine && !matches!(kind, Some(B::PipeSeam) | Some(B::Missile) | None) {
+            if !mine && !matches!(kind, Some(B::PipeSeam) | Some(B::Missile) | None) && !crate::practice::sealed(s, to) {
                 out.push(Then::Capture);
             }
         }
@@ -315,6 +315,7 @@ pub fn builds(s: &State) -> Vec<(Pos, U)> {
                 && builds_here(b.terrain, name)
                 && !s.banned.contains(&name)
                 && crate::rules::lab_allows(s, me, name)
+                && s.quota_allows(me, name)
                 && co::price(info.cost as i64, &p.co, &p.power) <= p.funds
             {
                 out.push((pos, name));
@@ -352,7 +353,7 @@ pub fn build_menu(s: &State, at: Pos) -> Vec<(U, i64)> {
     let Some(p) = b.owner.and_then(|o| s.player(o)) else { return vec![] };
     let classes = build_classes(b.terrain, p);
     let mut out: Vec<(U, i64)> = tables().units()
-        .filter(|(name, info)| classes.contains(&info.move_type) && builds_here(b.terrain, *name) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name))
+        .filter(|(name, info)| classes.contains(&info.move_type) && builds_here(b.terrain, *name) && !s.banned.contains(name) && crate::rules::lab_allows(s, p.id, *name) && s.quota_allows(p.id, *name))
         .map(|(name, info)| (name, co::price(info.cost as i64, &p.co, &p.power)))
         .collect();
     out.sort_by_key(|&(name, cost)| (cost, tables().unit(name).cost));

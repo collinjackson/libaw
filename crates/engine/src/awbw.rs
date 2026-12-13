@@ -190,6 +190,7 @@ pub fn state_from(turn: &Value) -> State {
         lab_units: vec![],
         unit_limit: crate::state::default_unit_limit(),
         capture_limit: None,
+        quotas: vec![], campaign: None,
         deletes: false,
         fog: gs["fog_array"].is_array() || gs["fog_array"].is_object(),
         partial: gs["fog_array"].is_array() || gs["fog_array"].is_object(),

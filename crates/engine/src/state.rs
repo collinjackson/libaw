@@ -178,6 +178,30 @@ pub struct State {
     /// use `rules::league_capture_limit`. The records don't carry the setting.
     #[serde(default)]
     pub capture_limit: Option<u32>,
+    /// libaw's practice campaign (`practice::campaign`): players' production and income set by the
+    /// campaign's schedule rather than by their properties. Not an AWBW setting; empty elsewhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quotas: Vec<Quota>,
+    /// The practice campaign's progress (phase, counters, objectives done). None elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<crate::practice::Campaign>,
+}
+
+/// A practice campaign's limits on one player: the only units it may build (at any of its
+/// buildings), and its income each day in place of its properties' funds (None: its properties').
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Quota {
+    pub player: PlayerId,
+    pub builds: Vec<crate::data::UnitType>,
+    #[serde(default)]
+    pub income: Option<i64>,
+}
+
+impl State {
+    /// Whether the campaign's quotas (if any) let `who` build `kind`.
+    pub fn quota_allows(&self, who: PlayerId, kind: crate::data::UnitType) -> bool {
+        self.quotas.iter().all(|q| q.player != who || q.builds.contains(&kind))
+    }
 }
 
 /// A game's weather setting, as AWBW's game options name them.

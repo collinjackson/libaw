@@ -65,8 +65,10 @@ pub fn start_turn(s: &mut State, next: PlayerId, day: u32) {
         .count() as i64;
     // Sasha's +100 per property comes on top of the game's funds setting, not instead of it.
     let fpp = if s.funds_per_property > 0 { s.funds_per_property + co::property_fund_increase(&co_of(s, next)) } else { 0 };
+    // A practice mission's quota sets its player's income outright.
+    let income = s.quotas.iter().find(|q| q.player == next).and_then(|q| q.income).unwrap_or(props * fpp);
     if let Some(p) = s.player_mut(next) {
-        p.funds += props * fpp;
+        p.funds += income;
     }
     // Fuel burn (air and sea units, per their daily rate; dived subs and hidden stealths more).
     let co = co_of(s, next);

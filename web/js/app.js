@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { shots as storyShots, statesOf } from './story.js';
+import { ordersHTML, taunt } from './campaign.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -190,8 +190,8 @@ function onMessage(m) {
       if (m.ended_turn) { const nx = nextPlayer(m.by); banner(nx === ui.me ? 'Your turn' : `${playerName(nx)}'s turn`); }
       break;
     }
-    case 'reel':
-      if (PRACTICE && !PLAN && m.game === ui.game) showReel(m);
+    case 'turn_steps':
+      if (campaignOn() && m.game === ui.game) campaignTurn(m);
       break;
     case 'game_over': {
       ui.over = m;
@@ -199,7 +199,7 @@ function onMessage(m) {
       const side = (ui.state?.players ?? []).filter((p) => String(p.team ?? p.id) === String(m.winner)).map((p) => playerName(p.id));
       const won = m.winner == null ? 'No winner' : `${side.length ? side.join(' & ') : `Team ${m.winner}`} ${side.length > 1 ? 'win' : 'wins'}`;
       log(`Game over: ${won} (${m.reason.replace('_', ' ')}), day ${m.day}`);
-      banner(`Game over · ${won}`, 0);
+      if (campaignOn()) { hideTaunt(); showOver(m); } else banner(`Game over · ${won}`, 0);
       render();
       break;
     }
@@ -326,6 +326,7 @@ function unitTip(t) {
 
 function showInfo(t) {
   unitTip(t);
+  hoverForecast(t);
   const s = ui.state;
   if (t && ui.mode?.kind === 'pick') {
     const acts = ui.mode.tiles.get(L.key(t[0], t[1]));
@@ -389,8 +390,8 @@ function onTile(x, y, e) {
   if (ui.aim) { ui.aim = null; clearForecast(); closeMenu(); }
   if (ui.mode?.kind === 'pick') {
     const acts = ui.mode.tiles.get(k);
-    if (acts) { chooseAmong(acts, x, y); return; }
-    if (PRACTICE) { stepBack(); return; }
+    if (acts) { chooseAmong(acts, x, y, e); return; }
+    if (PRACTICE) { ui.aim = null; clearForecast(); stepBack(); return; }
     ui.mode = null; render(); return;
   }
   if (PRACTICE && ui.pending && !$('menu').hidden) { stepBack(); return; }
@@ -402,7 +403,7 @@ function onTile(x, y, e) {
     if (dests.has(k)) { openMoveMenu(dests.get(k), x, y); return; }
     // Fire straight from where the unit stands or can reach: click the target.
     const targets = L.attackTargets(ui.legal, ui.selected);
-    if (targets.has(k)) { chooseAmong(targets.get(k), x, y); return; }
+    if (targets.has(k)) { chooseAmong(targets.get(k), x, y, e); return; }
   }
   if (unit && PRACTICE) practiceChart(unit.kind);
   if (unit && unit.owner === ui.me && L.movableUnits(ui.legal).has(unit.id)) {
@@ -419,39 +420,61 @@ function onTile(x, y, e) {
   render();
 }
 
-/** Several legal actions point at one picked tile (e.g. firing from different squares). */
-function chooseAmong(acts, x, y) {
-  ui.mode = null;
-  if (acts.length === 1) { confirmFire(acts[0], x, y); return; }
+/** Several legal actions point at one picked tile (e.g. firing from different squares). With a
+ *  mouse the click is the order (the forecast or blast already showed under the cursor); a tap
+ *  aims first (confirmFire) and a second tap on the same tile fires. */
+function chooseAmong(acts, x, y, e) {
+  const mouse = e?.pointerType === 'mouse';
+  const pick = (a) => (mouse && ['attack', 'launch'].includes(a.then?.type) ? act(a) : confirmFire(a, x, y));
+  if (acts.length === 1) { pick(acts[0]); return; }
   // Prefer the shortest path (fire from where it stands when it can), else let the player choose.
   const short = [...acts].sort((a, b) => a.path.length - b.path.length);
   // Practice fires from the nearest square (move first to choose another, as on AWBW).
-  if (PRACTICE || short[0].path.length === 1 || short.length <= 1) { confirmFire(short[0], x, y); return; }
+  if (PRACTICE || short[0].path.length === 1 || short.length <= 1) { pick(short[0]); return; }
+  ui.mode = null;
   openMenu(x, y, short.map((a) => ({ label: `From ${a.path[a.path.length - 1].join(',')}`, run: () => confirmFire(a, x, y) })), 'Fire from');
 }
 
 /** An attack shows its damage range first (the server's `preview`: the move played on a copy at
  * the lowest and highest luck); anything else, or a preview that fails, goes straight through. */
-/** A target chosen: its damage forecast on the target (as AWBW shows the % by the cursor) and Fire
- *  beside it. Tapping the same target again fires too; Escape, a right-click or a tap elsewhere
- *  steps back. */
+/** A target tapped (touch): aimed, no menu. An attack shows its damage forecast on the target (as
+ *  AWBW shows the % by the cursor), a missile its blast; tapping the same tile again fires, another
+ *  target moves the aim, Escape, a right-click or a tap off the targets steps back. */
 async function confirmFire(a, x, y) {
-  if (a.then?.type === 'launch') {
-    // A missile: the blast shown, then Launch (or the same tile again).
-    ui.aim = { a, x, y };
-    ui.mode = { kind: 'pick', tiles: new Map([[L.key(x, y), [a]]]), blastAt: [x, y] };
+  if (!['attack', 'launch'].includes(a.then?.type)) { act(a); return; }
+  closeMenu();
+  ui.aim = { a, x, y };
+  if (a.then.type === 'launch') {
+    if (ui.mode?.kind === 'pick') ui.mode.blastAt = [x, y];
     render();
-    openMenu(x, y, [{ label: 'Launch', run: () => act(a) }]);
     return;
   }
-  if (a.then?.type !== 'attack') { act(a); return; }
-  ui.aim = { a, x, y };
+  hoverKey = null;
   try {
     const p = await ui.conn.request({ type: 'preview', game: ui.game, action: a });
     if (p.type === 'preview' && ui.aim?.a === a) showForecast(x, y, L.damageLabel(p));
   } catch { /* an older server without preview: fire without it */ }
-  if (ui.aim?.a !== a) return;
-  openMenu(x, y, [{ label: 'Fire', run: () => act(a) }]);
+}
+
+// With a mouse, the forecast follows the cursor over each target (a click there fires).
+let hoverKey = null, pointerKind = 'mouse';
+addEventListener('pointermove', (e) => { pointerKind = e.pointerType; }, { passive: true });
+addEventListener('pointerdown', (e) => { pointerKind = e.pointerType; }, { passive: true });
+async function hoverForecast(t) {
+  if (pointerKind !== 'mouse' || ui.aim) return;
+  const k = t ? L.key(t[0], t[1]) : null;
+  const acts = !k ? null : ui.mode?.kind === 'pick' ? ui.mode.tiles.get(k)
+    : ui.selected != null && !ui.mode && isMyTurn() ? L.attackTargets(ui.legal, ui.selected).get(k) : null;
+  const a = acts && [...acts].sort((p, q) => p.path.length - q.path.length)[0];
+  const want = a?.then?.type === 'attack' ? k : null;
+  if (want === hoverKey) return;
+  hoverKey = want;
+  clearForecast();
+  if (!want) return;
+  try {
+    const p = await ui.conn.request({ type: 'preview', game: ui.game, action: a });
+    if (hoverKey === want && !ui.aim && p.type === 'preview') showForecast(t[0], t[1], L.damageLabel(p));
+  } catch { /* no preview */ }
 }
 
 /** The damage forecast drawn on the board over a target tile ("55–64%"), until the next render. */
@@ -483,8 +506,11 @@ function stepBack() {
 }
 
 function openMoveMenu(acts, x, y) {
+  const entries = L.menuAt(acts);
+  // Only Wait: no menu, the unit moves and waits (as on AWBW).
+  if (entries.length === 1 && entries[0].kind === 'wait') { act(entries[0].actions[0]); return; }
   if (PRACTICE) { ui.pending = { x, y, acts }; render(); }
-  const items = L.menuAt(acts).map((entry) => ({
+  const items = entries.map((entry) => ({
     label: entry.label,
     run: () => {
       const needsPick = ['attack', 'unload', 'repair', 'launch', 'attack_seam'].includes(entry.kind);
@@ -524,15 +550,18 @@ function startPick(actions) {
  *  server without the build_menu request lists only the affordable ones. */
 async function openBuildMenu(builds, x, y) {
   const can = new Map(builds.map((a) => [a.unit, a]));
-  let rows = null;
+  let rows = null, locked = [];
   try {
     const m = await ui.conn.request({ type: 'build_menu', game: ui.game, at: [x, y] });
     if (Array.isArray(m?.units)) rows = m.units;
+    if (Array.isArray(m?.locked)) locked = m.locked;
   } catch { /* an older server */ }
   rows ??= builds.map((a) => ({ unit: a.unit, cost: ui.data.units[a.unit]?.cost ?? 0 })).sort((p, q) => p.cost - q.cost);
   const owner = ui.me;
   const items = rows.map(({ unit, cost }) => ({ label: unit, note: `${cost.toLocaleString()}`, icon: { kind: unit, owner },
     disabled: !can.has(unit), run: () => act(can.get(unit)) }));
+  // The practice campaign's locked units, dimmed, with what unlocks each.
+  for (const { kind, hint } of locked) items.push({ label: kind, sub: `Unlocks: ${hint.charAt(0).toLowerCase()}${hint.slice(1)}`, icon: { kind, owner }, disabled: true, locked: true });
   openMenu(x, y, items, 'Build', 'build');
 }
 
@@ -570,6 +599,8 @@ function openMenu(x, y, items, head, kind = '') {
     if (it.icon) b.append(unitIcon(it.icon));
     const l = document.createElement('span'); l.className = 'lbl'; l.textContent = it.label; b.append(l);
     if (it.note) { const c = document.createElement('span'); c.className = 'cost'; c.textContent = it.note; b.append(c); }
+    if (it.sub) { const c = document.createElement('span'); c.className = 'sub'; c.textContent = it.sub; l.append(c); }
+    if (it.locked) b.classList.add('locked');
     if (it.disabled) b.disabled = true;
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); it.run(); };
     m.append(b);
@@ -789,63 +820,114 @@ function setupPlanner() {
   });
 }
 
-// ---------- practice: the instant replay ----------
-// After each turn, its highlights in libaw's reel (reel.html) under the orders: Andy speaks for
-// Orange Star's turns, Sturm for Black Hole's, in lines made here from the turn's own steps.
+// ---------- practice: the campaign ----------
+// One game that escalates (libaw::practice's schedule). The Field Orders list the objectives with
+// their rewards and each phase's NEW ORDERS; they open at the start of a turn with new orders and
+// fold into the pouch at the first touch on the board. Sturm has a word after his turn.
 // Orange Star's id (ui.me follows the player to move, as in the planner).
 const practiceMe = () => ui.conn?.game?.practice?.player ?? ui.me;
-const REEL_NOTABLE = new Set(['fire', 'capture', 'build', 'launch']);
-function reelLines(doc, voice) {
-  const states = statesOf(doc), all = storyShots(doc);
-  const picked = all.filter((sh) => REEL_NOTABLE.has(doc.steps[sh.to - 1]?.type)).slice(-4);
-  const captions = {}, speakers = {};
-  const me = practiceMe(), andy = voice === 'Andy';
-  for (const sh of picked) {
-    const k = sh.to - 1, st = doc.steps[k], before = states[k];
-    const kind = (id) => before.units[id]?.kind ?? 'unit';
-    let line = '';
-    if (st.type === 'fire' && st.attacker && st.defender) {
-      const d = st.defender, a = st.attacker, mine = before.units[a.unit_id]?.owner === me;
-      const pct = Math.max(0, (before.units[d.unit_id]?.hp?.hi ?? 100) - (d.hp?.hi ?? (d.display_hp ?? 0) * 10));
-      const lost = (a.display_hp ?? 1) <= 0;
-      if (andy) line = mine ? (d.display_hp <= 0 ? `Scratch one ${kind(d.unit_id)}!` : lost ? `We lost the ${kind(a.unit_id)} on that one…` : `Direct hit, ${pct}%!`)
-        : (d.display_hp <= 0 ? `They took out our ${kind(d.unit_id)}…` : `Hold on! Our ${kind(d.unit_id)} took ${pct}%.`);
-      else line = mine ? `Your ${kind(a.unit_id)} breaks on my armor.` : (d.display_hp <= 0 ? `Your ${kind(d.unit_id)} is scrap.` : `Feel that? ${pct}%.`);
-    } else if (st.type === 'launch') line = andy ? 'Silo away!' : 'Missiles away. Scatter, worms.';
-    else if (st.type === 'build') line = andy ? `Fresh ${st.unit?.kind ?? 'unit'} off the line!` : `Another ${st.unit?.kind ?? 'unit'} for my army.`;
-    else if (st.type === 'capture') line = andy ? (st.done ? 'The flag is ours!' : `Taking it! ${st.capture} to go.`) : (st.done ? 'Mine now.' : 'This ground is mine.');
-    if (line) { captions[k] = line; speakers[k] = voice; }
-  }
-  return { pick: picked.map((sh) => sh.from), captions, speakers };
+const camp = { info: null, news: [], fresh: new Set(), wired: {}, mine: null, phase: 0, line: null, newOrders: false };
+const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaign;
+async function campaignRefresh() {
+  if (!campaignOn()) return;
+  try { camp.info = (await ui.conn.request({ type: 'campaign', game: ui.game })).info; } catch { return; }
+  const memo = $('p-practice')?.querySelector('.memo');
+  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired });
 }
-// One reel at a time: Black Hole's turn waits for ours to finish (reel.html says when, 'libaw:reel'
-// end); with reduced motion (no autoplay) the newest shows at once.
-let reelBlob = null, reelBusy = false, reelNext = null;
-addEventListener('message', (e) => {
-  if (e.data?.type !== 'libaw:reel' || e.data.state !== 'end' || e.source !== $('p-reel')?.querySelector('iframe')?.contentWindow) return;
-  reelBusy = false;
-  if (reelNext) { const n = reelNext; reelNext = null; showReel(n); }
-});
-function showReel(m) {
-  const card = $('p-reel');
-  if (!card) return;
-  if (reelBusy && !REDUCED && card.open) { reelNext = m; return; }
-  const voice = m.player === practiceMe() ? 'Andy' : 'Sturm';
-  const extra = reelLines(m.doc, voice);
-  if (!extra.pick.length) return;   // nothing worth replaying this turn
-  const doc = { ...m.doc, ...extra, structures: board.b.structures ?? [] };
-  if (reelBlob) URL.revokeObjectURL(reelBlob);
-  reelBlob = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
-  const p = new URLSearchParams({ face: 'sides', loop: '1', art: $('art')?.value === 'libaw' ? 'libaw' : 'awbw',
-    theme: document.documentElement.dataset.theme || 'auto', anim: animOn() ? '1' : '0' });
-  if (!REDUCED) p.set('autoplay', '1');
-  if (params.get('water')) p.set('water', params.get('water'));
-  card.hidden = false;
-  card.querySelector('.who').textContent = `Day ${m.day} · ${voice === 'Andy' ? 'Orange Star' : 'Black Hole'}`;
-  card.querySelector('iframe').src = `reel.html?${p}&sb=${encodeURIComponent(reelBlob)}`;
-  reelBusy = true;
-  clearTimeout(showReel.t);
-  showReel.t = setTimeout(() => { reelBusy = false; if (reelNext) { const n = reelNext; reelNext = null; showReel(n); } }, 30000);   // never stuck
+function campaignReset() {
+  Object.assign(camp, { info: null, news: [], fresh: new Set(), wired: {}, mine: null, phase: 0, line: null, newOrders: false });
+  hideTaunt();
+  $('p-over')?.setAttribute('hidden', '');
+}
+// An event's campaign news (local.js): objectives paid, a new phase, objectives added.
+function campaignEvent(m) {
+  const c = m.campaign;
+  if (!c) return;
+  for (const [id, reward] of c.completed ?? []) {
+    camp.wired[id] = true;
+    const o = camp.info?.objectives?.find((x) => x.id === id);
+    banner(`${o ? `☑ ${o.text}` : 'Objective complete'}${reward ? ` · HQ has wired ${reward.toLocaleString('en-US')} G` : ''}`, 2600);
+    flashGold();
+  }
+  if (c.phase != null) {
+    camp.news.push({ phase: c.phase, day: m.day + (m.by !== practiceMe() ? 1 : 0) });   // phases start on our turn, after his
+    camp.fresh.add(c.phase);
+    camp.line = camp.info?.phases?.[c.phase]?.line ?? null;
+    camp.newOrders = true;
+  }
+  if (c.shown?.length) camp.newOrders = true;
+  if (c.phase != null || c.completed?.length || c.shown?.length) campaignRefresh();
+}
+// A turn's steps (local.js turn_steps): ours are kept for Sturm's answer; after his, his word,
+// and the orders open if there are new ones.
+function campaignTurn(m) {
+  if (m.player === practiceMe()) { camp.mine = m; return; }
+  const phaseThen = camp.phase;
+  camp.phase = camp.news.at(-1)?.phase ?? camp.phase;
+  const line = camp.line ?? taunt({ phase: phaseThen, bh: m, mine: camp.mine, me: practiceMe(), him: m.player });
+  camp.line = null;
+  if (line && !ui.over) showTaunt(line);
+  if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
+}
+function flashGold() {
+  const g = $('p-gold');
+  if (!g) return;
+  g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
+}
+
+// Sturm's speech card: near the top of the board, never in the way (taps pass through), gone at
+// the next tap or after a few seconds. His portrait is AWBW's, linked at runtime (never copied);
+// with libaw's own art, an initial instead.
+function showTaunt(text) {
+  const t = $('p-taunt');
+  if (!t) return;
+  const img = t.querySelector('img');
+  const own = $('art')?.value === 'libaw';
+  img.hidden = own;
+  t.querySelector('.initial').hidden = !own;
+  if (!own && !img.getAttribute('src')) { img.onerror = () => { img.hidden = true; t.querySelector('.initial').hidden = false; }; img.src = 'https://awbw.amarriner.com/terrain/co-portraits/aw2/sturm.png'; }
+  t.querySelector('.line').textContent = text;
+  t.hidden = false;
+  t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+  clearTimeout(showTaunt.t);
+  showTaunt.t = setTimeout(hideTaunt, Math.max(3500, 2000 + text.length * 60));
+  // The next tap anywhere dismisses it (and still does what it does).
+  setTimeout(() => document.addEventListener('pointerdown', hideTaunt, { once: true, capture: true }), 0);
+}
+function hideTaunt() {
+  clearTimeout(showTaunt.t);
+  const t = $('p-taunt');
+  if (t) t.hidden = true;
+}
+
+// The Field Orders and their pouch: fold slides the memo into the pouch, open slides it out.
+function setOrders(open, { animate = true } = {}) {
+  const memo = $('p-practice');
+  if (!memo || PLAN || memo.tagName !== 'DETAILS') return;
+  if (memo.open === open) { document.body.classList.toggle('orders-folded', !open); return; }
+  const go = () => { memo.open = open; document.body.classList.toggle('orders-folded', !open); if (!open) { camp.fresh.clear(); for (const p of memo.querySelectorAll('p.new.fresh')) p.classList.remove('fresh'); } };
+  if (!animate || REDUCED || !memo.animate) { go(); return; }
+  const shut = [{ transform: 'none', opacity: 1 }, { transform: 'translate(12px, -6px) scale(.06)', opacity: 0 }];
+  if (!open) {
+    memo.style.transformOrigin = 'top right';
+    memo.animate(shut, { duration: 260, easing: 'ease-in' }).onfinish = () => { go(); $('p-pouch')?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 260 }); };
+  } else {
+    go();
+    memo.style.transformOrigin = 'top right';
+    memo.animate([...shut].reverse(), { duration: 300, easing: 'ease-out' });
+  }
+}
+
+// The game's end: a card over the board, with the way on.
+function showOver(m) {
+  const box = $('p-over');
+  if (!box) return;
+  const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === practiceMe())?.team ?? practiceMe());
+  box.querySelector('h2').textContent = won ? 'Victory!' : 'Black Hole wins';
+  box.querySelector('p').textContent = won ? `The megabase is ours. Day ${m.day}. Andy: "That's how it's done, Commander!"`
+    : `Day ${m.day}. Sturm: "Back to the academy with you."`;
+  box.querySelector('button').textContent = won ? 'Play again' : 'Try again';
+  box.hidden = false;
 }
 
 // ---------- practice: animation ----------
@@ -958,18 +1040,15 @@ async function setupPractice() {
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
   // The Field Orders: open on the first visit; then as last left (phones: folded unless last left open).
-  const reelCard = $('p-reel');
-  if (reelCard && !PLAN) {
-    reelCard.open = safeGet('libaw-practice-reel') !== 'folded';
-    reelCard.addEventListener('toggle', () => safeSet('libaw-practice-reel', reelCard.open ? 'open' : 'folded'));
-  }
+  // The Field Orders: the × folds them into the pouch, the pouch brings them back, and the first
+  // touch on the board folds them (they reopen when there are new orders).
   const memo = $('p-practice');
   if (memo?.tagName === 'DETAILS' && !PLAN) {
-    const kept = safeGet('libaw-practice-orders'), seen = safeGet('libaw-practice-seen');
-    memo.open = kept ? kept === 'open' : !(seen && matchMedia('(max-width: 860px)').matches);
-    safeSet('libaw-practice-seen', '1');
-    document.body.classList.toggle('orders-folded', !memo.open);
-    memo.addEventListener('toggle', () => { safeSet('libaw-practice-orders', memo.open ? 'open' : 'folded'); document.body.classList.toggle('orders-folded', !memo.open); });
+    memo.querySelector('summary')?.addEventListener('click', (e) => e.preventDefault());
+    $('p-close')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setOrders(false); });
+    $('p-pouch')?.addEventListener('click', () => setOrders(true));
+    $('board')?.addEventListener('pointerup', () => { if (memo.open) setTimeout(() => setOrders(false), 0); });
+    $('p-over')?.querySelector('button')?.addEventListener('click', () => practiceStart());
   }
   document.body.classList.toggle('plan', PLAN);
   if (PLAN) { $('p-more').open = true; $('p-more').querySelector('summary').textContent = 'Options, units and log'; }
@@ -1125,13 +1204,16 @@ async function practiceStart() {
   ui.conn.onMessage = animated;
   try {
     // Orange Star (no CO) against Sturm's Black Hole, played by libaw's greedy bot in this page.
-    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { co: 'No CO', target_co: 'Sturm', opponents: 'bot' } });
+    campaignReset();
+    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot' } });
     board.b.structures = ui.conn.game?.structures ?? [];
     const j = await ui.conn.request({ type: 'join', game: c.game });
     Object.assign(ui, { game: c.game, me: j.player, spectator: false, info: j.info });
     plannerArt();
     practiceChart($('p-unit').value);
-    log('Practice: Orange Star against Sturm\'s Black Hole. Take the megabase or rout them.');
+    await campaignRefresh();
+    setOrders(true, { animate: false });
+    log('Practice: Orange Star against Black Hole. Follow the Field Orders.');
   } catch (e) { log(`practice: ${e.message}`, 'err'); }
 }
 
@@ -1140,6 +1222,7 @@ function practiceEvent(m) {
   if (g?.plan) { planEvent(m); return; }
   const P = g?.practice;
   if (!P) return;
+  if (P.campaign) campaignEvent(m);
   if (m.by === P.player) log(`Day ${m.day}: ${m.label ?? L.describe(m.action, ui.state)}`, 'me');
   else if (ui.conn.botKind?.(m.by) === 'engine') { log(`Day ${m.day} · ${playerName(m.by)}: ${m.label ?? L.describe(m.action, ui.state)}`); if (m.ended_turn) banner('Your turn', 1000); }
   else if (m.action?.type === 'end_turn') { log(`Day ${m.day}: Black Hole passes`); banner('Your turn', 1000); }
