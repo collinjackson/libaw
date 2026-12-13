@@ -24,7 +24,8 @@ const server = createServer(async (req, res) => {
   catch { res.writeHead(404).end(); }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/web/practice.html?art=libaw`;
+// CLIENT_BASE: run against a deployed page instead (e.g. https://host/libaw/web/practice.html?art=libaw).
+const base = process.env.CLIENT_BASE ?? `http://127.0.0.1:${server.address().port}/web/practice.html?art=libaw`;
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) });
 
 async function page(touch, url = base, plan = null) {
