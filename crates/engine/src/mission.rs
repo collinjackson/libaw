@@ -15,7 +15,7 @@ use alloc::boxed::Box;
 use serde::{Deserialize, Serialize};
 
 /// The missions built into libaw (`crates/engine/missions/*.json`).
-const BUILTIN: &[&str] = &[include_str!("../missions/hard-rain.json")];
+const BUILTIN: &[&str] = &[include_str!("../missions/hard-rain.json"), include_str!("../missions/takeover.json")];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn built_in_missions_parse_and_check() {
-        assert_eq!(ids(), vec![String::from("hard-rain")]);
+        assert_eq!(ids(), vec![String::from("hard-rain"), String::from("takeover")]);
         let m = get("hard-rain").unwrap();
         assert_eq!(m.format, "libaw-mission");
         assert!(m.phase_trigger(1).is_some());

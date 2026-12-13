@@ -1,0 +1,73 @@
+{
+  "format": "libaw-mission",
+  "version": 1,
+  "id": "takeover",
+  "title": "Operation Hostile Takeover",
+  "map": [
+    "..f.MMM.f..",
+    ".mf.MMM.fm.",
+    "..f.MMM.f..",
+    ".bf.KKK.fb.",
+    "..rrrrrrr..",
+    ".f.r.y.r.f.",
+    "..rrr.rrr..",
+    "mm.f...f.mm",
+    "...f...f...",
+    ".f.nrrrn.f.",
+    "...r.f.r...",
+    "mm.rrrrr.mm",
+    ".f.r...r.f.",
+    "...rrrrr...",
+    "..CrBHBrC..",
+    "....rrr...."
+  ],
+  "origin": [0, 0],
+  "region": null,
+  "megabase": { "at": [4, 0, 3, 4], "doors": [[4, 3], [5, 3], [6, 3]] },
+  "players": [{"co": "No CO", "funds": 12000}, {"co": "Sasha", "funds": 0}],
+  "units": [
+    {"owner": 1, "kind": "Infantry", "at": [4, 13]},
+    {"owner": 1, "kind": "Infantry", "at": [6, 13]},
+    {"owner": 1, "kind": "Mech", "at": [5, 13]},
+    {"owner": 2, "kind": "Infantry", "at": [3, 6]},
+    {"owner": 2, "kind": "Infantry", "at": [7, 6]},
+    {"owner": 2, "kind": "Mech", "at": [5, 4]}
+  ],
+  "builds": ["Infantry", "Mech", "Recon", "Tank"],
+  "phases": [
+    {"acts": true, "builds": [], "income": 0, "co": "Sasha"},
+    {"acts": true, "builds": ["Infantry"], "income": 2000, "co": "Sasha"},
+    {"acts": true, "builds": ["Infantry", "Mech", "Recon", "Tank"], "income": 9000, "co": "Sasha"},
+    {"acts": true, "builds": ["Infantry", "Mech", "Recon", "Tank", "Md.Tank", "Artillery"], "income": 11000, "co": "Sasha"},
+    {"acts": true, "builds": ["Infantry", "Mech"], "income": 3000, "co": "Sasha", "doors_open": true}
+  ],
+  "objectives": [
+    {"id": 1, "text": "Capture the two neutral cities", "reward": 2000, "goal": {"all": [{"captured": [3, 9]}, {"captured": [7, 9]}]}},
+    {"id": 2, "text": "Destroy 3 Black Hole units", "reward": 3000, "goal": {"kills": 3}, "unlocks": ["Artillery", "Anti-Air"]},
+    {"id": 3, "text": "Capture the Exchange, the city before the vault", "reward": 6000, "unlocks": ["Md.Tank"], "goal": {"captured": [5, 5]}},
+    {"id": 4, "text": "Destroy 8 Black Hole units", "reward": 4000, "show": {"phase": 2}, "goal": {"kills": 8}},
+    {"id": 5, "text": "Capture a megabase door", "reward": 0, "show": {"phase": 4}, "goal": null}
+  ],
+  "triggers": [
+    { "id": "advance", "when": {"all": [{"phase_is": 0}, {"day": 3}]}, "effects": [
+      {"phase": 1},
+      {"news": "Sasha has opened her accounts: Black Hole now buys Infantry (2,000 G a day). Her vault is sealed, and the Exchange in front of it keeps her books."},
+      {"line": "You count tanks. I count margins."} ] },
+    { "id": "bonds", "when": {"all": [{"phase_is": 1}, {"day": 4}]}, "effects": [
+      {"phase": 2},
+      {"news": "War Bonds! Sasha now earns 9,000 G a day, more than you do, and builds Tanks and Recons. The vault's turrets hit anything parked at its doors. Capture the Exchange to cut her off."},
+      {"line": "I could buy this whole front. I'd rather watch you go bankrupt defending it."},
+      {"spawn": {"owner": 2, "units": [{"kind": "Tank", "at": [4, 3]}], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the vault.", "blocked": "Our units on the vault doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out."}} ] },
+    { "id": "margin", "when": {"all": [{"phase_is": 2}, {"day": 8}]}, "effects": [
+      {"phase": 3},
+      {"news": "The bond market is booming: 11,000 G a day for Sasha, with Medium Tanks and Artillery. Every day the Exchange stands costs you more."},
+      {"line": "Every shell you fire at me pays my dividends. Please, keep shooting."} ] },
+    { "id": "crash", "when": {"all": [{"captured": [5, 5]}, {"not": {"phase_is": 4}}]}, "effects": [
+      {"phase": 4},
+      {"news": "The Exchange is ours and the market has crashed: Sasha's income falls to 3,000 G a day and the vault's turrets go quiet. The vault doors can now be captured, but she is opening her reserves."},
+      {"line": "A minor write-down. I'll acquire it back at a discount."},
+      {"spawn": {"owner": 2, "units": [{"kind": "Tank", "at": [4, 3]}, {"kind": "Tank", "at": [5, 3]}, {"kind": "Md.Tank", "at": [6, 3]}], "from_doors": true, "news": "The vault opens its reserves: {units} rolled out.", "blocked": "Our units on the vault doors kept the reserves in.", "crowded": "Black Hole's own units are crowding its doors: no reserves got out."}} ] },
+    { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": {"any": [{"phase_is": 2}, {"phase_is": 3}]}, "effects": [
+      {"damage": {"owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The vault's turrets hit {n} of our units at its doors."}} ] }
+  ]
+}

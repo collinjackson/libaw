@@ -110,7 +110,7 @@ export class LocalConn {
         // A practice sandbox (libaw::practice): the engine's own map, the targets' side passes.
         // The practice map: Orange Star (no CO) against Black Hole under Sturm, a real little game.
         // `practice.campaign`: the escalating game (libaw::practice::campaign_start).
-        const pr = msg.practice ? parse(E.practice_start(JSON.stringify(msg.practice.campaign ? { campaign: true }
+        const pr = msg.practice ? parse(E.practice_start(JSON.stringify(msg.practice.campaign ? (msg.practice.mission && msg.practice.mission !== 'hard-rain' ? { mission: msg.practice.mission } : { campaign: true })
           : { co: msg.practice.co ?? 'No CO', target_co: msg.practice.target_co ?? 'Sturm' }))) : null;
         // A plan (planning one turn of a recorded game): a storyboard turn's start with the steps
         // already played this turn, played by the engine (storyboard::advance).

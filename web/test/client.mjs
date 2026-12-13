@@ -233,6 +233,35 @@ if (!process.env.CLIENT_BASE) {
   assert.deepEqual(await plays(), ['start', 'day2', 'day3']);
   await ctx.close();
 }
+// The bonus mission (Sasha): locked until Operation Hard Rain is won (?mission=takeover plays Hard Rain
+// until then), then it opens with its own orders and the whole map; on a phone the board is first.
+for (const touch of [false, true]) {
+  const how = touch ? 'phone' : 'desktop';
+  const ctx = await browser.newContext(touch ? { viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true } : { viewport: { width: 1300, height: 900 } });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  const url = `${base}${base.includes('?') ? '&' : '?'}qa=1&mission=takeover`;
+  const mission = () => p.evaluate(() => globalThis.__qa.state()?.campaign?.mission);
+  await p.goto(url);
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  assert.equal(await mission(), 'hard-rain', `${how}: locked until Hard Rain is won`);
+  assert.match(await p.locator('#p-practice .memo .op').innerText(), /Hard Rain/i);
+  await p.evaluate(() => localStorage.setItem('libaw-campaign-unlocked', 'takeover'));
+  await p.goto(url);
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  assert.equal(await mission(), 'takeover', `${how}: unlocked`);
+  assert.match(await p.locator('#p-practice .memo .op').innerText(), /Hostile Takeover/i);
+  assert.match(await p.locator('#p-practice .memo').innerText(), /Exchange/);
+  await p.waitForTimeout(500);
+  if (touch) {
+    const box = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { board: r('#board'), orders: r('#p-practice'), vh: innerHeight }; });
+    assert.ok(box.board.top < box.orders.top && box.board.bottom <= box.vh, `phone: the bonus board is on the first screen (${Math.round(box.board.bottom)} of ${box.vh})`);
+  }
+  // The end card names the other mission once the bonus is open.
+  assert.deepEqual(errors, [], `${how}: page errors`);
+  await ctx.close();
+}
 await browser.close();
 server.close();
 console.log('client ok: a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; a trace out of reach or a unit that can\'t reach is let go; mouse and touch');

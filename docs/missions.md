@@ -6,7 +6,7 @@ every move is still `sim::step`. A mission adds a schedule around the game: what
 objectives that pay and unlock units, and triggers that change the game when a condition holds.
 Evaluation is deterministic (file order, no randomness), so the same moves always give the same game.
 
-Built-in missions live in `crates/engine/missions/` and are listed in `mission.rs` (`BUILTIN`). A page
+Built-in missions live in `crates/engine/missions/` and are listed in `mission.rs` (`BUILTIN`): `hard-rain` (Operation Hard Rain, Sturm) and `takeover` (the bonus Operation Hostile Takeover: Sasha out-funds the player with War Bonds until the player takes the Exchange). A page
 starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(state)` describes it as it goes.
 
 ## Top level
@@ -15,7 +15,7 @@ starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(st
 |---|---|
 | `format`, `version` | `"libaw-mission"`, `1` |
 | `id`, `title` | Short id, and the name the page shows |
-| `map` | Rows of characters in the practice legend (`.` plain, `f` wood, `m` mountain, `r` road, `~` sea, `s` shoal, `n` city, `a` airport, `q` port, `H` HQ, `B` base, `S` silo, `M` megabase wall, `K` megabase door, `b` opponent's base, `|` pipe, `J` pipe bend (west and north), `=` pipe seam...). Roads join up by themselves |
+| `map` | Rows of characters in the practice legend (`.` plain, `f` wood, `m` mountain, `r` road, `~` sea, `s` shoal, `n` city, `a` airport, `q` port, `H` HQ, `B` base, `S` silo, `M` megabase wall, `K` megabase door, `b` opponent's base, `y` opponent's city, `|` pipe, `J` pipe bend (west and north), `=` pipe seam...). Roads join up by themselves |
 | `region` | `[x, y, w, h]` in play at the start, or `null` for the whole map. Outside it nothing moves, fires or earns |
 | `megabase` | `{"at": [x, y, w, h], "doors": [[x, y], ...]}`. Doors produce units; taking one takes the megabase |
 | `players` | `[{"co": "No CO", "funds": 8000}, ...]` for players 1, 2... in turn order. Player 1 is the human |

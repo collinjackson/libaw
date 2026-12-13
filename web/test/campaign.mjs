@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { LocalConn, hostedBanned } from '../js/local.js';
-import { ordersHTML, overText, PAR, taunt } from '../js/campaign.js';
+import { ordersHTML, overText, PAR, taunt, missionOf, MISSIONS } from '../js/campaign.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const c = await new LocalConn().open(readFileSync(here('../pkg/libaw_wasm_bg.wasm')));
@@ -119,3 +119,46 @@ assert.deepEqual(late, [], 'nothing hidden but later phases and events');
   for (const t of [overText({ won: true, day: 12, best: 11 }), overText({ won: false, day: 5 })]) assert.doesNotMatch(t.title + t.body, /minute|second|hour|time/i);
 }
 console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 orders, an event once');
+
+// The bonus mission (Sasha): its own orders, boss and map; the same engine.
+{
+  const b = await new LocalConn().open(readFileSync(here('../pkg/libaw_wasm_bg.wasm')));
+  await b.request({ type: 'create', practice: { campaign: true, mission: 'takeover' }, luck: 'best' });
+  await b.request({ type: 'join', game: 'plan' });
+  const bi = (await b.request({ type: 'campaign', game: 'plan' })).info;
+  assert.equal(bi.mission, 'takeover');
+  assert.equal(bi.region, null, 'the whole map is in play');
+  assert.deepEqual(b.game.structures.map((t) => t.kind), ['megabase']);
+  const text = ordersHTML(bi);
+  assert.match(text, /Operation Hostile Takeover &middot; Day 1/);
+  assert.match(text, /Capture the Exchange/);
+  assert.match(text, /sealed until the Exchange falls/);
+  assert.doesNotMatch(text, /Sturm|silo/i, 'the bonus mission has its own words');
+  assert.doesNotMatch(ordersHTML(info), /Exchange/, 'and Hard Rain is unchanged');
+  assert.equal(missionOf('takeover').boss.name, 'Sasha');
+  assert.equal(missionOf('nonsense').boss.name, 'Sturm');
+  // Sasha's words come from the turn: a lost property, shells fired at her, her builds, margins over tanks.
+  const start = { units: { 1: { owner: 2, kind: 'Tank', hp: { hi: 100 } }, 2: { owner: 1, kind: 'Infantry', hp: { hi: 100 } } } };
+  const ours = { start, steps: [{ type: 'capture', done: true }] };
+  assert.equal(taunt({ mission: 'takeover', phase: 2, bh: { day: 5, start, steps: [] }, mine: ours, me: 1, him: 2 }), 'A minor write-down. I’ll acquire it back at a discount.');
+  const shot = { start, steps: [{ type: 'fire', attacker: { unit_id: 2 }, defender: { unit_id: 1, hp: { hi: 60 }, display_hp: 6 } }] };
+  assert.match(taunt({ mission: 'takeover', phase: 2, bh: { day: 5, start, steps: [] }, mine: shot, me: 1, him: 2 }), /dividends|rounding error/);
+  const killed = { start, steps: [{ type: 'fire', attacker: { unit_id: 1 }, defender: { unit_id: 2, hp: { hi: 0 }, display_hp: 0 }, }] };
+  assert.match(taunt({ mission: 'takeover', phase: 2, bh: { day: 5, start, steps: killed.steps }, me: 1, him: 2 }), /margins|Write it off/);
+  assert.equal(taunt({ mission: 'takeover', phase: 1, bh: { day: 3, start, steps: [] }, me: 1, him: 2 }), null);
+  // The end card.
+  assert.deepEqual(overText({ won: true, day: 13, mission: 'takeover' }), { title: `Victory on day 13 · par ${MISSIONS.takeover.par}`, body: 'The vault is ours.' });
+  assert.match(overText({ won: false, day: 7, mission: 'takeover' }).title, /Sasha held out/);
+  // The bonus mission plays: Sasha's accounts open on day 3, War Bonds on day 4 (the orders say so).
+  const seenB = [];
+  b.onMessage = (m) => seenB.push(m);
+  for (let i = 0; i < 4; i++) {
+    await b.request({ type: 'act', game: 'plan', action: { type: 'end_turn' } });
+    for (let n = 0; n < 600 && (b.game.busy || b.game.state.current !== b.game.practice.player); n++) await tick(5);
+  }
+  assert.equal(b.game.state.day, 5);
+  const bonds = seenB.filter((m) => m.type === 'event' && m.campaign?.phase != null).map((m) => m.campaign.phase);
+  assert.deepEqual(bonds, [1, 2], 'phase 1 on day 3, War Bonds on day 4');
+  assert.match((await b.request({ type: 'campaign', game: 'plan' })).info.phases[2].news, /War Bonds/);
+  console.log('bonus mission ok');
+}

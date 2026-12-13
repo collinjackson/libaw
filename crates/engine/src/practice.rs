@@ -85,6 +85,7 @@ fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
         'M' => (1201, None),
         'K' => (1200, Some(TARGETS)),
         'b' => (92, Some(TARGETS)),
+        'y' => (91, Some(TARGETS)),
         'S' => (111, None),
         '|' => (101, None),
         'J' => (106, None),
@@ -911,6 +912,87 @@ mod tests {
             if s.current != turn { campaign_turn_start(&mut s); }
         }
         (None, low, digest)
+    }
+
+    /// The scripted Orange Star against another mission (the bonus mission "takeover"): infantry
+    /// and mechs march on the objective squares (`goals`, in order: the Exchange, then the doors),
+    /// capturing where they can, otherwise the greedy baseline holding a line south of the middle
+    /// while Black Hole's army outguns ours. Returns (win day or None, lowest unit count on days
+    /// 3 to 6). `rec`: the run as `runcheck` records it.
+    pub(crate) fn mission_playtest(id: &str, seed: u32, max: u32, goals: &[(u16, u16)], mut rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize) {
+        let mut s = mission_start(id).unwrap();
+        let mut x = seed.wrapping_mul(2654435761) | 1;
+        let mut luck = move |lo: i32, hi: i32| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; lo + (x % ((hi - lo + 1) as u32)) as i32 };
+        let mut low = usize::MAX;
+        let doors = doors(&s);
+        for _ in 0..4000 {
+            if let Some(w) = crate::sim::winner(&s) { return ((w == PLAYER.to_string()).then_some(s.day), low); }
+            if s.day > max { return (None, low); }
+            if (3..=6).contains(&s.day) { low = low.min(s.units.values().filter(|u| u.owner == PLAYER).count()); }
+            let a = if s.current == PLAYER {
+                let acts = legal_actions(&s);
+                // The first goal not ours yet (a door once the Exchange is).
+                let goal: Vec<(u16, u16)> = goals.iter().copied().find(|g| s.buildings.get(g).and_then(|b| b.owner) != Some(PLAYER)).map_or(doors.clone(), |g| vec![g]);
+                let cap = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Capture, path, .. } if goal.contains(path.last().unwrap()))).cloned();
+                let worth = |o| s.units.values().filter(|u| u.owner == o).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
+                let hold = worth(TARGETS) * 10 > worth(PLAYER) * 4;
+                let count = |k| s.units.values().filter(|u| u.owner == PLAYER && u.kind == k).count();
+                let want = if !s.quota_allows(PLAYER, UnitType::Tank) { UnitType::Mech }
+                    else if count(UnitType::Artillery) < count(UnitType::Tank) && s.quota_allows(PLAYER, UnitType::Artillery) { UnitType::Artillery } else { UnitType::Tank };
+                let gain: Vec<(f64, Action)> = crate::baseline::ranked(&s);
+                let fights = |u: UnitId| gain.iter().any(|(_, a)| matches!(a, Action::Move { unit, then: Then::Attack { .. }, .. } if *unit == u));
+                let to_goal = |p: (u16, u16)| goal.iter().map(|&d| crate::rules::dist(p, d)).min().unwrap_or(0);
+                let march = acts.iter().filter_map(|a| match a {
+                    Action::Move { unit, path, then: Then::Wait } if s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) && !fights(u.id))
+                        && to_goal(*path.last().unwrap()) + 1 < to_goal(path[0]) => Some((to_goal(*path.last().unwrap()), a.clone())),
+                    _ => None,
+                }).min_by_key(|(d, _)| *d).map(|(_, a)| a);
+                let line = 7;
+                cap.or(march).unwrap_or_else(|| gain.into_iter().map(|(_, a)| a).find(|a| match a {
+                    Action::Build { kind, .. } => *kind == want || (*kind == UnitType::Infantry && s.player(PLAYER).unwrap().funds < 6000),
+                    Action::Move { then: Then::Attack { .. }, unit, path } => !hold || path.last().unwrap().1 >= line - 1
+                        || s.units.get(unit).is_some_and(|u| u.kind == UnitType::Artillery),
+                    Action::Move { path, unit, .. } => !hold || path.last().unwrap().1 >= line || s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) || (u.y < line && path.len() == 1)),
+                    _ => true,
+                }).unwrap_or(Action::EndTurn))
+            } else if campaign_acts(&s) { crate::baseline::choose(&s) } else { Action::EndTurn };
+            let (turn, before) = (s.current, s.clone());
+            if let Some(r) = rec.as_deref_mut() {
+                let sd = seed.wrapping_mul(7919).wrapping_add(r.len() as u32);
+                r.push(serde_json::json!([crate::awbw::action_to_contract(&a), sd]));
+                let mut next = crate::runcheck::luck_rng(sd);
+                let mut roll = |lo: i32, hi: i32| crate::co::roll_luck(lo, hi, &mut next);
+                crate::sim::step(&mut s, &a, &mut roll).unwrap();
+            } else {
+                crate::sim::step(&mut s, &a, &mut luck).unwrap();
+            }
+            campaign_after(&before, &a, &mut s);
+            if s.current != turn { campaign_turn_start(&mut s); }
+        }
+        (None, low)
+    }
+
+    #[test]
+    fn the_bonus_mission_can_be_won() {
+        let runs: Vec<(Option<u32>, usize)> = (1..=6).map(|seed| mission_playtest("takeover", seed, 25, &[(5, 5)], None)).collect();
+        std::println!("takeover: (win day, fewest units on days 3-6) {runs:?}");
+        // Winnable by day ~13: the scripted player wins every seed, the slowest by day 16 (9-16 seen).
+        assert!(runs.iter().all(|r| r.0.is_some_and(|d| d <= 17)), "{runs:?}");
+        assert!(runs.iter().filter(|r| r.0.is_some_and(|d| d <= 14)).count() >= 3, "{runs:?}");
+    }
+
+    /// The bonus mission's run replays in the verifier to the same win and day, and a run for
+    /// another mission's rules doesn't.
+    #[test]
+    fn a_recorded_bonus_win_is_verified() {
+        use serde_json::json;
+        let mut log = vec![];
+        let (won, _) = mission_playtest("takeover", 1, 25, &[(5, 5)], Some(&mut log));
+        let day = won.expect("the scripted player wins");
+        let out = crate::runcheck::verify(&json!({"mission": "takeover", "log": log})).unwrap();
+        assert_eq!((out.won, out.day), (true, day));
+        if let Ok(path) = std::env::var("LIBAW_BONUS_RECORD_OUT") { std::fs::write(path, json!({"mission": "takeover", "log": log}).to_string()).unwrap(); }
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": log})).is_err());
     }
 
     /// A scripted win, recorded and replayed by the verifier: the same win and day; a move past the

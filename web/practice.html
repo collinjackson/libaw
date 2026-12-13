@@ -73,6 +73,10 @@
     .taunt .initial[hidden] { display: none; }
     .taunt b { display: block; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #c9a8ff; }
     .taunt .line { font-size: 14.5px; line-height: 1.35; }
+    /* Sasha's card (the bonus mission): gold on dark, our own sign for a badge. */
+    .taunt[data-boss="sasha"] { background: #2b2410; color: #fff3cf; border-color: #d4a72c; }
+    .taunt[data-boss="sasha"] b { color: #f0c75e; }
+    .taunt[data-boss="sasha"] .initial { background: #4a3a12; color: #f0c75e; }
     .taunt.in { animation: taunt-in .25s ease-out; }
     @keyframes taunt-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
     /* A traced path: the arrow, the movement left by its head, and (touch) Clear path. */
@@ -186,7 +190,7 @@
       <div class="banner" id="banner" hidden></div>
       <button class="clearpath" id="p-clearpath" type="button" hidden>Clear path</button>
       <div class="taunt" id="p-taunt" hidden aria-live="polite"><img alt="" width="56" height="56"><span class="initial" hidden>S</span><div><b>Sturm</b><span class="line"></span></div></div>
-      <div class="over" id="p-over" hidden><div class="card"><h2></h2><p></p><button class="primary" type="button"></button></div></div>
+      <div class="over" id="p-over" hidden><div class="card"><h2></h2><p></p><button class="primary" type="button"></button> <button id="p-other" type="button" hidden></button></div></div>
     </section>
 
     <aside class="side">

@@ -7,6 +7,18 @@
 export const DOORS = [[2, 3], [3, 3], [4, 3]];
 /** The campaign's name, at the head of the Field Orders. */
 export const OPERATION = 'Operation Hard Rain';
+/** The bonus mission, unlocked by winning Operation Hard Rain: Sasha commands Black Hole. Her money is
+ *  the threat (War Bonds); the Exchange in front of her vault is the way to cut her off. */
+export const BONUS = 'takeover';
+/** Each mission's words and boss: the Field Orders' title, the win lines, the briefing, the badge on the
+ *  boss's speech card (our own drawing: an initial or a sign, never a game's portrait) and the
+ *  CO whose theme plays on the boss's turn. */
+export const MISSIONS = {
+  'hard-rain': { title: OPERATION, par: 13, boss: { name: 'Sturm', badge: 'S', co: 'Sturm', style: 'sturm' } },
+  [BONUS]: { title: 'Operation Hostile Takeover', par: 14, boss: { name: 'Sasha', badge: '$', co: 'Sasha', style: 'sasha' } },
+};
+/** The mission's entry for a mission id (Operation Hard Rain's for anything unknown). */
+export const missionOf = (id) => MISSIONS[id] ?? MISSIONS['hard-rain'];
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 /** The NEW ORDERS line for units just unlocked ([names]): "Tanks and Artillery are now available
@@ -32,6 +44,7 @@ const G = (n) => `${Number(n).toLocaleString('en-US')} G`;
  *  {id: true} paid this session; `doneDay`: {id: day completed}; `brief`: the briefing is open (null: on day 1 only). */
 export const MAX_SHOWN = 4;
 export function ordersHTML(info, { news = [], fresh = new Set(), wired = {}, day = 1, doneDay = {}, brief = null } = {}) {
+  const mission = missionOf(info.mission);
   const shown = info.objectives.filter((o) => o.shown && o.text !== 'Capture a megabase door');
   const reward = (o) => (o.reward ? ` <span class="rw">+${G(o.reward)}</span>` : '');
   const line = (o) => `<li><span class="box" aria-hidden="true">\u2610</span> ${esc(o.text)}${reward(o)}${o.equipment ? ' <span class="eq">+ new equipment</span>' : ''}</li>`;
@@ -39,9 +52,10 @@ export function ordersHTML(info, { news = [], fresh = new Set(), wired = {}, day
   const open = shown.filter((o) => !o.done).map((o, i) => [o, i]).sort((a, b) => (b[0].phase ?? 0) - (a[0].phase ?? 0) || a[1] - b[1]).map(([o]) => o);
   const today = shown.filter((o) => o.done && wired[o.id] && (doneDay[o.id] ?? day) === day);
   const past = shown.filter((o) => o.done && !today.includes(o));
+  const bonus = info.mission === BONUS;
   const final = info.doors_open
-    ? '<li class="final"><span class="box" aria-hidden="true">\u2610</span> <b>Win: take a megabase door</b> or rout Black Hole</li>'
-    : '<li class="final"><span class="box" aria-hidden="true">\u2610</span> Win: take a megabase door (sealed until Sturm comes) or rout Black Hole</li>';
+    ? `<li class="final"><span class="box" aria-hidden="true">\u2610</span> <b>Win: take a ${bonus ? 'vault' : 'megabase'} door</b> or rout Black Hole</li>`
+    : `<li class="final"><span class="box" aria-hidden="true">\u2610</span> Win: take a ${bonus ? 'vault' : 'megabase'} door (sealed until ${bonus ? 'the Exchange falls' : 'Sturm comes'}) or rout Black Hole</li>`;
   const head = open.slice(0, MAX_SHOWN - 1), rest = open.slice(MAX_SHOWN - 1);
   const more = rest.length ? `<li class="more"><details><summary>${rest.length} more</summary><ul class="objectives">${rest.map(line).join('')}</ul></details></li>` : '';
   const done = today.map((o) => `<li class="done"><span class="box" aria-hidden="true">\u2611</span> ${esc(o.text)}${o.reward ? ` <b>+${G(o.reward)} \u2713</b>` : ' \u2713'}</li>`).join('');
@@ -50,16 +64,21 @@ export function ordersHTML(info, { news = [], fresh = new Set(), wired = {}, day
     const body = text ?? info.phases[phase]?.news;
     return body ? `<p class="new${fresh.has(key ?? phase) ? ' fresh' : ''}"><span class="newstamp">New orders</span> ${esc(body)}</p>` : '';
   }).join('');
-  return `<p class="op">${esc(OPERATION)} &middot; Day ${day}</p>
+  return `<p class="op">${esc(mission.title)} &middot; Day ${day}</p>
 ${orders}<ul class="objectives">${done}${head.map(line).join('')}${more}${final}</ul>
 ${pastLine}<details class="brief"${(brief ?? day <= 1) ? ' open' : ''}><summary>Briefing</summary>
-<p>Black Hole has a megabase to the north. Its outposts are idle for now: learn the ropes.</p>
+${bonus ? `<p>Sasha has turned Black Hole's vault into a bank, and her War Bonds will out-fund you if you wait. The Exchange, the city in front of her vault, keeps her books: take it before her money takes the front.</p>
+<ol class="how">
+<li>Tap a unit, then a blue square to move (or the unit again to stay). Click a red enemy to attack it (touch: tap twice).</li>
+<li>Capture cities for income. Objectives unlock units and pay funds.</li>
+<li>Her vault doors stay sealed until the Exchange falls. Units parked on them block her reinforcements, but the turrets hurt.</li>
+</ol>` : `<p>Black Hole has a megabase to the north. Its outposts are idle for now: learn the ropes.</p>
 <ol class="how">
 <li>Tap a unit, then a blue square to move (or the unit again to stay). Click a red enemy to attack it (touch: tap twice).</li>
 <li>Pick an order: Fire, Capture, Launch, Wait. Hold a unit to see its range.</li>
 <li>Tap a base to build. Objectives unlock units and pay funds.</li>
 <li>An Infantry on a silo can Launch: 3 damage to all within two squares.</li>
-</ol></details>`;
+</ol>`}</details>`;
 }
 
 // ---- Sturm's word after his turn ----
@@ -87,7 +106,8 @@ const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
  *  `mine`: Orange Star's turn before it (or null); `me`, `him`: their ids; `phase`: the
  *  campaign's phase during his turn (0: his outposts idle); `sturm`: Sturm in command; `doors`:
  *  the megabase's doors ([[x, y]], practice_campaign's). */
-export function taunt({ phase = 4, sturm = phase >= 4, doors = DOORS, bh, mine = null, me, him }) {
+export function taunt({ phase = 4, sturm = phase >= 4, doors = DOORS, bh, mine = null, me, him, mission = 'hard-rain' }) {
+  if (mission === BONUS) return sashaTaunt({ phase, bh, mine, me, him });
   const day = bh?.day ?? 1;
   // Idle: one bored line, the first time.
   if (phase === 0) return day === 1 ? 'Shooting at statues? Wake me when it’s a real fight.' : null;
@@ -114,14 +134,35 @@ export function taunt({ phase = 4, sturm = phase >= 4, doors = DOORS, bh, mine =
     : pick(day, ['Is that all, Orange Star?', 'I’ve seen scarier rain clouds.']);
 }
 
+/** Sasha's word after Black Hole's turn (the bonus mission), or null. Her drafts: dividends from the player's
+ *  shells, margins over tanks, buying the front, a write-down for a lost property. The rest is made from the
+ *  turn's steps, as Sturm's are. */
+function sashaTaunt({ phase, bh, mine, me, him }) {
+  const day = bh?.day ?? 1;
+  const ours = mine ? fires(mine.start, mine.steps) : [];
+  // A property of hers fell this turn.
+  if ((mine?.steps ?? []).some((st) => st.type === 'capture' && st.done)) return 'A minor write-down. I\u2019ll acquire it back at a discount.';
+  const his = fires(bh.start, bh.steps).filter((f) => f.by === him);
+  const kills = his.filter((f) => f.killed && f.owner === me);
+  if (kills.length) return pick(day, ['You count tanks. I count margins.', `One ${kills[0].kind} fewer on your books. Write it off.`]);
+  const ouch = ours.filter((f) => f.by === me && f.pct > 0).sort((a, b) => b.pct - a.pct)[0];
+  if (ouch) return pick(day, ['Every shell you fire at me pays my dividends. Please, keep shooting.', 'A loss on one unit is a rounding error. Do keep going.']);
+  const built = (bh.steps ?? []).filter((st) => st.type === 'build').map((st) => st.unit?.kind ?? 'unit');
+  if (built.length > 1) return `${built.length} more units on credit. The line of credit is long.`;
+  if (built.length) return pick(day, ['I could buy this whole front. I\u2019d rather watch you go bankrupt defending it.', `Another ${built[0]}, paid in full.`]);
+  return phase >= 2 ? pick(day, ['Interest compounds. So does my army.', 'Your funds are a rounding error to mine.']) : null;
+}
+
 // ---- The end of the campaign: days are the score ----
 /** Par: the scripted playtests' win day (practice.rs the_campaign_can_be_won: days 12-13). */
-export const PAR = 13;
+export const PAR = 13;   // Operation Hard Rain's; MISSIONS has each mission's
 /** The end card's title and line. Days are what count (never time on the clock); `best`: the
- *  fewest days of an earlier win in this browser, or null. */
-export function overText({ won, day, best = null }) {
-  if (!won) return { title: 'Sturm held out', body: `You reached day ${day}. Sturm: "Back to the academy with you."` };
+ *  fewest days of an earlier win in this browser, or null; `mission`: which mission it was. */
+export function overText({ won, day, best = null, mission = 'hard-rain' }) {
+  const m = missionOf(mission), bonus = mission === BONUS;
+  if (!won) return bonus ? { title: 'Sasha held out', body: `You reached day ${day}. Sasha: "Your account is overdrawn, Commander."` }
+    : { title: 'Sturm held out', body: `You reached day ${day}. Sturm: "Back to the academy with you."` };
   const record = best == null || day < best;
   const note = best == null ? '' : record ? ` A new best (it was day ${best}).` : ` Your best: day ${best}.`;
-  return { title: `Victory on day ${day} · par ${PAR}`, body: `The megabase is ours.${note}` };
+  return { title: `Victory on day ${day} · par ${m.par}`, body: `${bonus ? 'The vault is ours.' : 'The megabase is ours.'}${note}` };
 }

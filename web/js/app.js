@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, overText, taunt, unlockNews } from './campaign.js';
+import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf } from './campaign.js';
 import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -232,7 +232,7 @@ function playerName(id) {
   const name = p.name || 'Player ' + (p.seat + 1);
   // The campaign: Sturm commands Black Hole throughout (his CO bonuses, if any, are in the
   // players panel in plain words), and the player's army has no CO to name.
-  if (campaignOn()) return id === ui.me ? name : `Sturm · ${name}`;
+  if (campaignOn()) return id === ui.me ? name : `${missionOf(missionId()).boss.name} · ${name}`;
   return `${name} (${p.co})`;
 }
 function nextPlayer(id) {
@@ -1085,6 +1085,12 @@ const camp = { info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, b
 // (A click on its summary: a redraw with it open fires 'toggle' too, so that isn't the player.)
 document.getElementById('p-practice')?.addEventListener('click', (e) => { const d = e.target.closest?.('summary')?.parentElement; if (d?.classList.contains('brief')) camp.brief = !d.open; });
 const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaign;
+// Which mission is on: Operation Hard Rain, or the bonus mission (Sasha) once Hard Rain is won. A win
+// unlocks the bonus (kept in this browser; an earlier best day counts too); ?mission=takeover asks for it.
+const UNLOCK_KEY = 'libaw-campaign-unlocked', BEST_KEY = 'libaw-campaign-best-day';
+const bonusUnlocked = () => safeGet(UNLOCK_KEY) === BONUS || safeGet(BEST_KEY) != null;
+let wanted = params.get('mission') === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
+const missionId = () => ui.conn?.game?.state?.campaign?.mission ?? wanted;
 async function campaignRefresh() {
   if (!campaignOn()) return;
   const before = camp.info?.locked?.map((l) => l.kind);
@@ -1112,7 +1118,7 @@ async function campaignRefresh() {
 const play = { game: 0, started: false, hostedOk: false, acted: false };
 function hostPlay(msg) {
   if (window.parent === window || !PRACTICE || PLAN) return;
-  window.parent.postMessage({ type: 'libaw-play', game: play.game, ...msg }, location.origin);
+  window.parent.postMessage({ type: 'libaw-play', game: play.game, mission: missionId(), ...msg }, location.origin);
 }
 function playEvent(m) {
   const me = practiceMe();
@@ -1134,14 +1140,15 @@ function campaignReset() {
 // A megabase door held: once a game, when the player first ends a move on a sealed door, a line
 // confirms what they found (nothing says so beforehand: it's theirs to discover).
 const DOOR_FOUND = 'The door is jammed: Sturm can\u2019t deploy here while you hold it.';
+const doorFoundText = () => (missionId() === BONUS ? 'The door is jammed: her reserves can\u2019t deploy here while you hold it.' : DOOR_FOUND);
 function doorFound(m) {
   if (camp.doorFound || m.by !== practiceMe() || m.action?.type !== 'move' || camp.info?.doors_open) return;
   const end = m.action.path?.at(-1);
   if (!end || ['load', 'join'].includes(m.action.then?.type) || !(camp.info?.doors ?? []).some((d) => same(d, end))) return;
   camp.doorFound = true;
-  camp.news.push({ text: DOOR_FOUND, day: m.day, key: 'door' });
+  camp.news.push({ text: doorFoundText(), day: m.day, key: 'door' });
   camp.fresh.add('door');
-  banner(DOOR_FOUND, 3200);
+  banner(doorFoundText(), 3200);
   campaignRefresh();
 }
 function campaignEvent(m) {
@@ -1193,7 +1200,7 @@ function campaignTurn(m) {
   const phaseThen = camp.phase;
   camp.phase = camp.news.at(-1)?.phase ?? camp.phase;
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
-    bh: m, mine: camp.mine, me: practiceMe(), him: m.player });
+    bh: m, mine: camp.mine, me: practiceMe(), him: m.player, mission: missionId() });
   camp.line = null;
   if (line && !ui.over) showTaunt(line, { low: !!camp.arrivedTop });
   camp.arrivedTop = false;
@@ -1238,8 +1245,12 @@ function showTaunt(text, { low = false } = {}) {
   const t = $('p-taunt');
   if (!t) return;
   // Our own badge (his initial), never a game's portrait.
+  const boss = missionOf(missionId()).boss;
   t.querySelector('img').hidden = true;
   t.querySelector('.initial').hidden = false;
+  t.querySelector('.initial').textContent = boss.badge;
+  t.querySelector('b').textContent = boss.name;
+  t.dataset.boss = boss.style;
   t.classList.toggle('low', low);
   t.querySelector('.line').textContent = text;
   t.hidden = false;
@@ -1281,12 +1292,20 @@ function showOver(m) {
   const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === practiceMe())?.team ?? practiceMe());
   if (campaignOn()) {
     // The campaign's score is its day count; the fewest days of a win stay in this browser only.
-    const KEY = 'libaw-campaign-best-day';
+    const mission = missionId(), KEY = mission === BONUS ? `${BEST_KEY}-${BONUS}` : BEST_KEY;
     let best = null;
     try { const v = Number(localStorage.getItem(KEY)); best = v > 0 ? v : null; if (won && (best == null || m.day < best)) localStorage.setItem(KEY, String(m.day)); } catch { /* no storage */ }
-    const t = overText({ won, day: m.day, best });
+    if (won && mission !== BONUS) safeSet(UNLOCK_KEY, BONUS);   // Hard Rain won: the bonus mission opens
+    const t = overText({ won, day: m.day, best, mission });
     box.querySelector('h2').textContent = t.title;
     box.querySelector('p').textContent = t.body;
+    // The other mission, once the bonus is unlocked: the bonus after a Hard Rain win, Hard Rain after the bonus.
+    const other = $('p-other');
+    if (other) {
+      other.hidden = !(bonusUnlocked() && (won || mission === BONUS));
+      other.textContent = mission === BONUS ? 'Operation Hard Rain' : 'Bonus mission';
+      other.dataset.mission = mission === BONUS ? 'hard-rain' : BONUS;
+    }
   } else {
     box.querySelector('h2').textContent = won ? 'Victory!' : 'Black Hole wins';
     box.querySelector('p').textContent = won ? `The megabase is ours. Day ${m.day}. Andy: "That's how it's done, Commander!"`
@@ -1361,7 +1380,7 @@ function hostSound(after) {
     if (out.length) post({ type: 'libaw-sfx', steps: out });
   }
   const side = after.current === practiceMe() ? 'player' : 'enemy';
-  if (side !== lastSide) { lastSide = side; post({ type: 'libaw-turn', side, co: side === 'player' ? 'Andy' : 'Sturm' }); }
+  if (side !== lastSide) { lastSide = side; post({ type: 'libaw-turn', side, co: side === 'player' ? 'Andy' : missionOf(missionId()).boss.co }); }
 }
 const TILE_S = 0.14;   // seconds a tile (story.js DUR.tile)
 async function walk(before, action) {
@@ -1550,6 +1569,7 @@ async function setupPractice() {
       if (Math.abs($('board').getBoundingClientRect().top - top) > 4) { hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400); }
     });
     $('p-over')?.querySelector('button')?.addEventListener('click', () => practiceStart());
+    $('p-other')?.addEventListener('click', (e) => { wanted = e.currentTarget.dataset.mission === BONUS ? BONUS : 'hard-rain'; practiceStart(); });
   }
   document.body.classList.toggle('plan', PLAN);
   if (PLAN) { $('p-more').open = true; $('p-more').querySelector('summary').textContent = 'Options, units and log'; }
@@ -1706,7 +1726,7 @@ async function practiceStart() {
   try {
     // Orange Star (no CO) against Sturm's Black Hole, played by libaw's greedy bot in this page.
     campaignReset();
-    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot' } });
+    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot', mission: wanted } });
     board.b.structures = ui.conn.game?.structures ?? [];
     // The camera on the area in play (the rest of the island is veiled until the reveal).
     const reg = ui.conn.game?.state?.campaign?.region;
@@ -1717,7 +1737,7 @@ async function practiceStart() {
     practiceChart($('p-unit').value);
     await campaignRefresh();
     setOrders(true, { animate: false });
-    log('Campaign: Orange Star against Black Hole. Follow the Field Orders.');
+    log(wanted === BONUS ? 'Bonus mission: Orange Star against Sasha\u2019s Black Hole. Follow the Field Orders.' : 'Campaign: Orange Star against Black Hole. Follow the Field Orders.');
   } catch (e) { log(`practice: ${e.message}`, 'err'); }
 }
 
