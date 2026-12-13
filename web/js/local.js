@@ -25,6 +25,33 @@ import init, * as E from '../pkg/libaw_wasm.js';
 let ready = null;
 const engine = (wasm) => (ready ??= init(wasm ? { module_or_path: wasm } : undefined));   // wasm: bytes, for Node
 
+/** What a hosted bot (an AWBW engine) is shown: only a campaign's area in play (cropped, `shift`
+ *  its corner), and libaw's own megabase as AWBW terrain (walls as pipe, doors as bases). */
+function hostedView(s, g) {
+  const reg = s.campaign?.region;
+  const [rx, ry, rw, rh] = reg ?? [0, 0, s.width, s.height];
+  const pid = { bh: g.practice?.targets, me: g.practice?.player };
+  const base = (owner) => (owner == null ? 35 : owner === pid.me ? 39 : 92);
+  const inside = (x, y) => x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+  const terrain = [];
+  for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { const t = s.terrain[y * s.width + x]; terrain.push(t === 1201 ? 102 : t); }
+  const buildings = s.buildings.filter(([x, y]) => inside(x, y)).map(([x, y, b]) => [x - rx, y - ry, b.terrain === 1200 ? { ...b, terrain: base(b.owner) } : b]);
+  const units = Object.fromEntries(Object.entries(s.units).filter(([, u]) => u.carried_by != null || inside(u.x, u.y))
+    .map(([id, u]) => [id, { ...u, x: u.x - rx, y: u.y - ry }]));
+  return { state: { ...s, width: rw, height: rh, terrain, buildings, units, campaign: null, quotas: [] }, shift: [rx, ry] };
+}
+/** A hosted bot's action on the cropped map back on the whole map. */
+function shiftAction(a, [dx, dy]) {
+  if (!a || (!dx && !dy)) return a;
+  const p = ([x, y]) => [x + dx, y + dy];
+  const out = { ...a };
+  if (a.path) out.path = a.path.map(p);
+  if (a.at) out.at = p(a.at);
+  if (a.then) { out.then = { ...a.then }; for (const k of ['target', 'to']) if (a.then[k]) out.then[k] = p(a.then[k]); }
+  delete out.plan;
+  return out;
+}
+
 export class LocalConn {
   constructor() {
     this.onMessage = () => {};
@@ -240,7 +267,7 @@ export class LocalConn {
       case 'reach': {
         // Where any unit could move and fire from where it stands (an enemy's threat too).
         need(g);
-        return { type: 'reach', ...parse(E.reach(JSON.stringify(g.state), msg.unit_id)) };
+        return { type: 'reach', ...parse(E.reach(JSON.stringify(msg.state ?? g.state), msg.unit_id)) };   // msg.state: an earlier state (the ghost's)
       }
       case 'matchups':
         // Every unit against every unit, by the engine (libaw::practice::matchup), with this game's COs.
@@ -410,7 +437,8 @@ export class LocalConn {
     if (g.hostedDown === key) return this.engineMove(g);
     const t0 = performance.now();
     try {
-      const body = { state: parse(E.turn_file(JSON.stringify(s), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
+      const { state: seen, shift } = hostedView(s, g);
+      const body = { state: parse(E.turn_file(JSON.stringify(seen), JSON.stringify(g.template ?? {}))), game: `practice-${g.seed}`,
         powers: !!s.powers, dives: !!s.dives, banned: s.banned ?? [], think_ms: 8000 };
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 17000);
       // text/plain: a simple request (no preflight); the relay reads the JSON either way.
@@ -418,6 +446,7 @@ export class LocalConn {
         .finally(() => clearTimeout(timer));
       const j = await r.json().catch(() => null);
       if (!r.ok || !j?.ok || !j.action) throw new Error(j?.error || `${r.status}`);
+      j.action = shiftAction(j.action, shift);
       g.hostedStats ??= { n: 0, ms: 0 };
       g.hostedStats.n += 1; g.hostedStats.ms += performance.now() - t0;
       this.onMessage({ type: 'hosted', game: g.id, name: this.hosted.name, ok: true, ms: Math.round(performance.now() - t0) });

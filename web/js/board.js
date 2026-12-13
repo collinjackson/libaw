@@ -472,7 +472,7 @@ export class Board {
     (L.structures ?? L.terrain).after(L.veil);
     const W = state.width * TILE, H = state.height * TILE, pad = 40 * TILE;
     const [x0, y0, x1, y1] = [V.x * TILE, V.y * TILE, (V.x + V.w) * TILE, (V.y + V.h) * TILE];
-    for (const [x, y, w, h] of [[-pad, -pad, W + 2 * pad, y0 + pad], [-pad, y1, W + 2 * pad, H - y1 + pad], [-pad, y0, x0 + pad, y1 - y0], [x1, y0, W - x1 + pad, y1 - y0]])
+    for (const [x, y, w, h] of [[-pad, -pad, W + 2 * pad, y0 + pad + 1], [-pad, y1 - 1, W + 2 * pad, H - y1 + pad + 1], [-pad, y0, x0 + pad, y1 - y0], [x1, y0, W - x1 + pad, y1 - y0]])
       if (w > 0 && h > 0) el('rect', { x, y, width: w, height: h }, L.veil);
   }
 

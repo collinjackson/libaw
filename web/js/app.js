@@ -8,6 +8,7 @@ import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
 import { ordersHTML, taunt } from './campaign.js';
+import { GT, hopTime, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -914,8 +915,83 @@ const waterReady = params.get('water') ? fetch(params.get('water')).then((r) => 
 async function plannerRequest(type) {
   if (!ui.conn) return;
   ui.selected = null; ui.mode = null; ui.over = null; closeMenu();
-  try { await ui.conn.request({ type, game: ui.game }); log(type === 'undo' ? 'undone' : 'back to the loaded position'); }
-  catch (e) { log(e.message, 'err'); }
+  // Undo plays the undone actions backwards, redo forwards (practice, animation on); a new one
+  // finishes the one playing first.
+  if (rewind.playing) rewind.playing.cut = true;
+  if (PRACTICE && (type === 'undo' || type === 'redo')) {
+    const from = type === 'undo' ? rewind.done : rewind.undone;
+    rewind.next = { dir: type === 'undo' ? -1 : 1, acts: from.at(-1) ?? [], from: ui.state };
+  }
+  try {
+    await ui.conn.request({ type, game: ui.game });
+    if (type === 'undo') rewind.undone.push(rewind.done.pop() ?? []);
+    else if (type === 'redo') rewind.done.push(rewind.undone.pop() ?? []);
+    else { rewind.done = []; rewind.undone = []; }
+    log(type === 'undo' ? 'undone' : type === 'redo' ? 'redone' : 'back to the loaded position');
+  }
+  catch (e) { rewind.next = null; log(e.message, 'err'); }
+}
+
+// Undo and redo, animated (practice): rewind.done holds, for each undo point (each of the player's
+// actions), the actions it brought (the bot's whole turn after an End turn); undo plays them back.
+const rewind = { done: [], undone: [], next: null, playing: null };
+/** From `a` to `b` (states) as the actions `acts` played forwards (dir 1) or backwards (-1): units
+ *  slide along their paths, HP counts, units that come or go fade, capture points count. A bot's
+ *  whole turn rewinds fast. Snaps with animation off. */
+async function tweenStates(a, b, acts, dir) {
+  if (!animOn() || !a || !b) return;
+  const paths = {};
+  for (const x of acts) if (x?.type === 'move' && x.path?.length > 1) (paths[x.unit_id] ??= []).push(...(paths[x.unit_id]?.length ? x.path.slice(1) : x.path));
+  const ua = a.units, ub = b.units, ids = new Set([...Object.keys(ua), ...Object.keys(ub)]);
+  let longest = 1;
+  const route = {};
+  for (const id of ids) {
+    const p = ua[id], q = ub[id];
+    if (!p || !q || (p.x === q.x && p.y === q.y)) continue;
+    let r = paths[id] ? (dir < 0 ? [...paths[id]].reverse() : paths[id]) : null;
+    if (!r || r[0][0] !== p.x || r[0][1] !== p.y || r.at(-1)[0] !== q.x || r.at(-1)[1] !== q.y) r = [[p.x, p.y], [q.x, p.y], [q.x, q.y]];
+    route[id] = r; longest = Math.max(longest, r.length - 1);
+  }
+  const many = acts.length > 2;
+  const ms = Math.min(many ? 700 : 1100, Math.max(350, longest * TILE_S * 1000 * (many ? 0.5 : 0.8)));
+  const cap = new Map(b.buildings.map(([x, y, bb]) => [`${x},${y}`, bb]));
+  const me = { cut: false };
+  rewind.playing = me;
+  const t0 = performance.now(), ord = order();
+  try {
+    for (;;) {
+      const k = Math.min(1, (performance.now() - t0) / ms), f = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      if (me.cut) return;
+      const units = {};
+      for (const id of ids) {
+        const p = ua[id], q = ub[id], u = { ...(q ?? p) };
+        if (p && q) {
+          if (route[id]) {
+            const r = route[id], g = f * (r.length - 1), i = Math.min(r.length - 2, Math.floor(g)), t = g - i;
+            u.x = r[i][0] + (r[i + 1][0] - r[i][0]) * t; u.y = r[i][1] + (r[i + 1][1] - r[i][1]) * t;
+          }
+          const hi = Math.round(p.hp.hi + (q.hp.hi - p.hp.hi) * f);
+          u.hp = { hi, lo: hi };
+        }
+        units[id] = u;
+      }
+      const buildings = a.buildings.map(([x, y, bb]) => {
+        const nb = cap.get(`${x},${y}`);
+        return nb && nb.owner === bb.owner && nb.capture !== bb.capture ? [x, y, { ...bb, capture: Math.round(bb.capture + (nb.capture - bb.capture) * f) }] : [x, y, k >= 1 && nb ? nb : bb];
+      });
+      board.b.draw({ ...b, units, buildings }, { order: ord, marks: {}, selected: null });
+      for (const id of ids) {
+        const op = !ua[id] ? f : !ub[id] ? 1 - f : null;
+        if (op == null) continue;
+        for (const g of [board.b._units?.get(+id)?.g, board.b._bars?.get(+id)?.g]) if (g) g.style.opacity = String(op);
+      }
+      if (k >= 1) break;
+      await frame();
+    }
+  } finally {
+    if (rewind.playing === me) rewind.playing = null;
+    for (const id of ids) for (const g of [board.b._units?.get(+id)?.g, board.b._bars?.get(+id)?.g]) g?.style.removeProperty('opacity');
+  }
 }
 
 async function plannerBot() {
@@ -1088,10 +1164,19 @@ function animated(m) {
   chain = chain.then(async () => {
     if (m.type === 'event' && m.game === ui.game && ui.state) sfxFrom = { before: ui.state, action: m.action };
     if (m.type === 'event' && m.game === ui.game && ui.state) {
-      if (animOn() && m.action?.type === 'move' && m.action.path?.length > 1) await walk(ui.state, m.action);
+      const bot = PRACTICE && !!ui.conn.botKind?.(m.by) && m.by !== practiceMe();
+      if (!bot) ghost.skip = false;
+      if (!bot) { rewind.done.push([m.action]); rewind.undone = []; } else rewind.done.at(-1)?.push(m.action);
+      if (bot && animOn() && !ghost.skip) await ghostAct(ui.state, m.action);
+      if (animOn() && !(bot && ghost.skip) && m.action?.type === 'move' && m.action.path?.length > 1) await walk(ui.state, m.action);
       popFrom = m.action?.then?.type === 'attack' ? { before: ui.state, action: m.action } : null;
     }
+    if (m.type === 'state' && m.game === ui.game && rewind.next) {
+      const r = rewind.next; rewind.next = null;
+      await tweenStates(r.from, m.state, r.acts, r.dir);
+    }
     onMessage(m);
+    if (m.type === 'event' && m.ended_turn) ghost.skip = false;   // the skip lasts one turn
     if (m.type === 'state' && m.game === ui.game) hostSound(m.state);
     if (m.type === 'state' && popFrom && m.game === ui.game) { const p = popFrom; popFrom = null; if (animOn()) damagePops(p.before, m.state, p.action); }
   }).catch((e) => console.warn(e));
@@ -1143,6 +1228,110 @@ async function walk(before, action) {
     await frame();
   }
 }
+// The ghost on a bot's turn (practice): its cursor, ranges, path and menu acted out before each
+// action, as libaw's replay viewer shows a player's input (ghost.js's timings, at GHOST_PACE).
+// Any click or tap skips the rest of that turn's animation; never on the player's own turn.
+const GHOST_PACE = 0.55;
+const ghost = { skip: false, at: null, active: false };
+const gwait = (sec) => new Promise((r) => setTimeout(r, sec * 1000));
+function ghostLayer() {
+  const svg = $('board');
+  svg.querySelector(':scope > g.ghostfx')?.remove();
+  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g');
+  g.setAttribute('class', 'ghostfx'); g.setAttribute('pointer-events', 'none');
+  svg.append(g);
+  return g;
+}
+function gel(name, attrs, parent) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.append(e); return e;
+}
+function ghostCursorAt(g, [x, y], press = false) {
+  const s = press ? 1 : 4, Lg = 11;
+  const c = gel('g', { fill: 'none', stroke: '#fff', 'stroke-width': 4, 'stroke-linecap': 'square', style: 'filter: drop-shadow(0 0 2px #000)' }, g);
+  const x0 = x * TILE - s + 3, y0 = y * TILE - s + 3, x1 = (x + 1) * TILE + s - 3, y1 = (y + 1) * TILE + s - 3;
+  for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]])
+    gel('path', { d: `M ${cx} ${cy + dy * Lg} L ${cx} ${cy} L ${cx + dx * Lg} ${cy}` }, c);
+}
+function ghostMenu(g, [tx, ty], items, chosen, pressed) {
+  const RH = 24, PAD = 4, w = Math.round(PAD * 2 + 16 + Math.max(...items.map((t) => t.length)) * 7.4), h = PAD * 2 + items.length * RH;
+  const st = ui.state, W = st.width * TILE, H = st.height * TILE;
+  let x = (tx + 1) * TILE + 4; if (x + w > W - 2) x = tx * TILE - 4 - w;
+  const y = Math.max(2, Math.min(ty * TILE - 2, H - h - 2));
+  const m = gel('g', { style: 'filter: drop-shadow(0 2px 4px rgba(0,0,0,.55))' }, g);
+  gel('rect', { x, y, width: w, height: h, rx: 7, fill: '#151b27', 'fill-opacity': 0.95, stroke: '#3a4458' }, m);
+  items.forEach((it, j) => {
+    const ry = y + PAD + j * RH, on = it === chosen;
+    if (on) gel('rect', { x: x + 3, y: ry + 1, width: w - 6, height: RH - 2, rx: 5, fill: pressed ? '#b5821c' : '#f2b53a' }, m);
+    gel('text', { x: x + PAD + 8, y: ry + RH / 2 + 4.5, fill: on ? '#1d1606' : '#eef1f7', style: 'font: 700 13px system-ui, sans-serif' }, m).textContent = it;
+  });
+}
+/** One phase of the ghost: `sec` seconds (paced) of frames drawn by draw(k, g) with k from 0 to 1;
+ *  false when skipped. */
+async function ghostPhase(sec, draw) {
+  const ms = sec * GHOST_PACE * 1000, t0 = performance.now();
+  for (;;) {
+    if (ghost.skip) return false;
+    const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+    draw(k, ghostLayer());
+    if (k >= 1) return true;
+    await frame();
+  }
+}
+async function ghostAct(before, a) {
+  if (!a || a.type === 'end_turn' || a.type === 'power') return;
+  const from = a.type === 'build' ? a.at : a.path?.[0];
+  if (!from) return;
+  ghost.active = true;
+  const ord = order(), draw = (marks = {}, selected = null) => board.b.draw(before, { order: ord, marks, selected });
+  const hop = async (to, marks, selected) => {
+    const start = ghost.at ?? to, d = Math.hypot(to[0] - start[0], to[1] - start[1]);
+    return d < 0.01 || ghostPhase(hopTime(d), (k, g) => { draw(marks, selected); const f = 1 - (1 - k) ** 2; ghostCursorAt(g, [start[0] + (to[0] - start[0]) * f, start[1] + (to[1] - start[1]) * f]); });
+  };
+  try {
+    if (!(await hop(from))) return;
+    ghost.at = from;
+    if (a.type === 'build') {
+      if (!(await ghostPhase(GT.select, (k, g) => { draw(); ghostCursorAt(g, from, k > 0.6); }))) return;
+      const kind = a.unit ?? a.kind;
+      await ghostPhase(GT.menu, (k, g) => { draw(); ghostCursorAt(g, from); ghostMenu(g, from, [kind], kind, k > 1 - GT.press / GT.menu); });
+      return;
+    }
+    const u = before.units[a.unit_id];
+    if (!u) return;
+    let moves = new Set();
+    try { moves = new Set(((await ui.conn.request({ type: 'reach', game: ui.game, unit_id: u.id, state: before })).moves ?? []).map(([x, y]) => L.key(x, y))); } catch { /* no ranges */ }
+    if (!(await ghostPhase(GT.select, (k, g) => { draw(k > 0.5 ? { move: moves } : {}, u.id); ghostCursorAt(g, from, k > 0.5); }))) return;
+    const path = a.path, end = path[path.length - 1];
+    if (!(await ghostPhase(GT.aim, (k, g) => {
+      const n = Math.max(1, Math.round(k * (path.length - 1) + 1));
+      draw({ move: moves, path: new Set(path.slice(1, n).map(([x, y]) => L.key(x, y))) }, u.id);
+      const f = Math.min(path.length - 1, k * (path.length - 1)), i = Math.min(path.length - 2, Math.floor(f)), r = f - i;
+      const at = path.length > 1 ? [path[i][0] + (path[i + 1][0] - path[i][0]) * r, path[i][1] + (path[i + 1][1] - path[i][1]) * r] : from;
+      ghostCursorAt(g, at, k > 0.92);
+    }))) return;
+    ghost.at = end;
+    const t = a.then?.type ?? 'wait';
+    const LABELS = { wait: 'Wait', attack: 'Fire', capture: 'Capture', launch: 'Launch', unload: 'Unload', load: 'Load', join: 'Join', supply: 'Supply', repair: 'Repair', hide: 'Hide', unhide: 'Unhide', delete: 'Delete', explode: 'Explode' };
+    const chosen = LABELS[t] ?? 'Wait', items = unitMenu(null, chosen, { moved: path.length > 1, unit: u });
+    const pathMarks = { path: new Set(path.slice(1, -1).map(([x, y]) => L.key(x, y))), dest: new Set([L.key(...end)]) };
+    if (items.length > 1 || chosen !== 'Wait')
+      if (!(await ghostPhase(GT.menu, (k, g) => { draw(pathMarks, u.id); ghostCursorAt(g, end); ghostMenu(g, end, items, chosen, k > 1 - GT.press / GT.menu); }))) return;
+    const target = a.then?.target ?? a.then?.to;
+    if (target && ['attack', 'launch', 'unload', 'repair'].includes(t)) {
+      const tm = t === 'attack' ? { attack: new Set([L.key(...target)]) } : { pick: new Set([L.key(...target)]) };
+      if (t === 'launch') { const b = new Set(); for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) <= 2) b.add(L.key(target[0] + dx, target[1] + dy)); tm.blast = b; }
+      if (!(await hop(target, { ...pathMarks, ...tm }, u.id))) return;
+      ghost.at = target;
+      await ghostPhase(t === 'attack' ? GT.attack : GT.target, (k, g) => { draw({ ...pathMarks, ...tm }, u.id); ghostCursorAt(g, target, k > 0.75); });
+    }
+  } finally {
+    ghost.active = false;
+    $('board').querySelector(':scope > g.ghostfx')?.remove();
+  }
+}
+
 /** An attack's result over each side's tile: the HP it lost, for a moment. */
 function damagePops(before, after, action) {
   const end = action.path[action.path.length - 1], tgt = action.then.target;
@@ -1175,6 +1364,12 @@ function practiceOpts() {
 
 async function setupPractice() {
   ui.conn = await new LocalConn().open();
+  // A click or tap anywhere during a bot's turn skips the ghost to the end of that turn.
+  document.addEventListener('pointerdown', () => {
+    if (ui.state && ui.state.current !== practiceMe() && ui.conn.botKind?.(ui.state.current)) {
+      ghost.skip = true; $('board').querySelector(':scope > g.ghostfx')?.remove();
+    }
+  }, true);
   // ?bot=URL&botname=NAME: a hosted bot through the host's relay plays the other side (it holds the
   // bot's token; the page never does). https, or this page's own origin.
   const hb = params.get('bot');
