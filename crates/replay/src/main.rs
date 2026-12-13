@@ -1110,6 +1110,35 @@ fn apply_power(s: &mut State, a: &Value, r: &mut Report, c: &Ctx) {
         if let Some(v) = opt_num(&u["units_ammo"]) { su.ammo = v as i32; }
         if let Some(v) = opt_num(&u["units_moved"]) { su.moved = v != 0; su.stunned = v == -1; }
     }
+    // Sensei's powers put units on the board (`unitAdd`: ids and sites, the type once): add
+    // them with the record's ids, and compare with the sites and units the engine spawned.
+    // The game's unit limit isn't in the records and can stop the spawn early (cities go row
+    // by row), so the recorded sites must be the first of the engine's.
+    let added = items(&a["unitAdd"]["units"]);
+    if !added.is_empty() {
+        let row = |p: &(u16, u16)| (p.1, p.0);
+        let mut ours: Vec<&Unit> = pred.units.values().filter(|u| !s.units.contains_key(&u.id)).collect();
+        ours.sort_by_key(|u| row(&(u.x, u.y)));
+        let kind = a["unitAdd"]["unitName"].as_str().and_then(libaw::data::UnitType::from_name);
+        let mut want: Vec<(u16, u16)> = added.iter().map(|u| (num(&u["units_x"]) as u16, num(&u["units_y"]) as u16)).collect();
+        want.sort_by_key(row);
+        let got: Vec<(u16, u16)> = ours.iter().map(|u| (u.x, u.y)).collect();
+        let kinds_ok = ours.iter().all(|u| Some(u.kind) == kind);
+        r.check("power.spawn", modelled && kinds_ok && got.starts_with(&want), || tag(c, format!("{} {}: engine spawns {:?} {got:?}, recorded {kind:?} {want:?}",
+            co_of(s, pid), a["coPower"], ours.first().map(|u| u.kind))));
+        let owner = opt_num(&a["unitAdd"]["playerId"]).map(|p| p as u32).unwrap_or(pid);
+        for x in added {
+            let id = num(&x["units_id"]) as UnitId;
+            let at = (num(&x["units_x"]) as u16, num(&x["units_y"]) as u16);
+            let Some(kind) = kind else { continue };
+            let info = tables().unit(kind);
+            // AWBW: 9 HP, unwaited (they can act this turn), full fuel and ammo.
+            s.units.insert(id, Unit {
+                id, owner, kind, x: at.0, y: at.1, hp: Hp::exact(90), fuel: info.fuel as i32, ammo: info.ammo as i32,
+                moved: false, stunned: false, carried_by: None, cargo: vec![], dived: false,
+            });
+        }
+    }
     for (key, sign) in [("hpGain", 1i32), ("hpLoss", -1)] {
         let h = &a["hpChange"][key];
         if !h.is_object() {

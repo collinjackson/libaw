@@ -9,6 +9,10 @@ Where libaw's rules and data come from, under what terms, and what each is used 
 - **[AWBW damage chart](https://awbw.amarriner.com/damage.php).**
   - Terms: AWBW's page, fetched once.
   - Used for: `data/damage.json`.
+- **[AWBW CO page](https://awbw.amarriner.com/co.php).**
+  - Terms: AWBW's page, read 2026-12-12.
+  - Used for: CO power descriptions, checked against the recordings (Sensei's spawns:
+    9 HP unwaited Infantry or Mechs on every owned, empty city).
 - **[AWBW-Replay-Player](https://github.com/DeamonHunter/AWBW-Replay-Player).** Its
   `AWBWApp.Resources/Json/` files for tiles, buildings, units and COs; the commit used is in
   `data/replay-player/COMMIT`.
