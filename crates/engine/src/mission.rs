@@ -411,7 +411,7 @@ mod tests {
         let bad = |from: &str, to: &str| Mission::parse(&ok.replacen(from, to, 1)).unwrap_err();
         assert!(bad("\"fired\": \"landing\"", "\"fired\": \"nope\"").contains("no trigger nope"));
         assert!(bad("{ \"phase\": 5 },", "{ \"phase\": 9 },").contains("no phase 9"));
-        assert!(bad("\"~~~~~~~~~~~~~\",", "\"~~~~\",").contains("rectangular"));
+        assert!(bad("\"~~~~~~~|~~~~~\",", "\"~~~~\",").contains("rectangular"));
         assert!(bad("\"title\"", "\"titel\"").contains("unknown field"));
     }
 

@@ -4,9 +4,9 @@
   "id": "hard-rain",
   "title": "Operation Hard Rain",
   "map": [
-    "~~~~~~~~~~~~~",
-    "~~..MMM...~~~",
-    "~~ffMMMff.~~~",
+    "~~~~~~~|~~~~~",
+    "~~..MMM=..~~~",
+    "~~ffMMMJf.~~~",
     "~~ffMMMff.~s~",
     "~~ffKKKffb~qa",
     "~~fffffffm~fn",
@@ -79,6 +79,7 @@
       { "news": "Sturm has taken command himself: full production, Fighters and Bombers too, and his troops take our fire well and cross any ground like road." },
       { "line": "Enough games. I'll handle you personally." },
       { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
+    {"id": "pipeline", "when": {"all": [{"phase": 5}, {"day": 11}]}, "effects": [{"news": "A Black Hole Piperunner came down the old supply pipe from the north and into the megabase's pipeline. It rides only on the pipe, and its cannon reaches far."}, {"line": "My doors are open, and my pipeline is full."}, {"spawn": {"owner": 2, "units": [{"kind": "Piperunner", "at": [7, 0]}]}}]},
     { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": { "phase": 4 }, "effects": [
       { "damage": { "owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The megabase's turrets hit {n} of our units at its doors." } } ] },
     { "id": "landing", "when": { "all": [{ "phase": 3 }, { "captured": [7, 14] }] }, "effects": [

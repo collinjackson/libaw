@@ -15,7 +15,7 @@ starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(st
 |---|---|
 | `format`, `version` | `"libaw-mission"`, `1` |
 | `id`, `title` | Short id, and the name the page shows |
-| `map` | Rows of characters in the practice legend (`.` plain, `f` wood, `m` mountain, `r` road, `~` sea, `s` shoal, `n` city, `a` airport, `q` port, `H` HQ, `B` base, `S` silo, `M` megabase wall, `K` megabase door, `b` opponent's base...). Roads join up by themselves |
+| `map` | Rows of characters in the practice legend (`.` plain, `f` wood, `m` mountain, `r` road, `~` sea, `s` shoal, `n` city, `a` airport, `q` port, `H` HQ, `B` base, `S` silo, `M` megabase wall, `K` megabase door, `b` opponent's base, `|` pipe, `J` pipe bend (west and north), `=` pipe seam...). Roads join up by themselves |
 | `region` | `[x, y, w, h]` in play at the start, or `null` for the whole map. Outside it nothing moves, fires or earns |
 | `megabase` | `{"at": [x, y, w, h], "doors": [[x, y], ...]}`. Doors produce units; taking one takes the megabase |
 | `players` | `[{"co": "No CO", "funds": 8000}, ...]` for players 1, 2... in turn order. Player 1 is the human |

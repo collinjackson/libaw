@@ -86,6 +86,9 @@ fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
         'K' => (1200, Some(TARGETS)),
         'b' => (92, Some(TARGETS)),
         'S' => (111, None),
+        '|' => (101, None),
+        'J' => (106, None),
+        '=' => (114, None),
         _ => return None,
     })
 }
@@ -151,7 +154,9 @@ fn on_rows(rows: &[Vec<char>], units: &[(PlayerId, UnitType, u16, u16)], players
             } else {
                 let (tid, owner) = terrain_of(ch).unwrap_or_else(|| panic!("practice map: unknown {ch:?}"));
                 if crate::data::tables().tile(tid).building.is_some() {
-                    buildings.insert((x as u16, y as u16), Building { terrain: tid, owner, capture: 20 });
+                    // A pipe seam's capture field is its HP (99, as on AWBW).
+                    let seam = crate::data::tables().tile(tid).building == Some(crate::data::BuildingKind::PipeSeam);
+                    buildings.insert((x as u16, y as u16), Building { terrain: tid, owner, capture: if seam { 99 } else { 20 } });
                 }
                 tid
             };
@@ -177,7 +182,8 @@ fn on_rows(rows: &[Vec<char>], units: &[(PlayerId, UnitType, u16, u16)], players
         move_override: BTreeMap::new(),
         // No CO powers: a first lesson in units and damage (Plan this turn keeps a game's powers).
         powers: false,
-        seams: false,
+        // A map with pipe seams lets units attack them.
+        seams: rows.iter().flatten().any(|&c| c == '='),
         dives: false,
         deletes: false,
         fog: false,
@@ -978,6 +984,43 @@ mod tests {
         assert_eq!(r.hit.len(), 3, "{r:?}");
         assert!(ids.iter().zip(&hp).all(|(id, &h)| s.units[id].hp.hi == h.saturating_sub(20).max(10)));
         assert!(r.news.iter().any(|n| n.contains("turrets hit 3")), "{:?}", r.news);
+    }
+
+    /// Day 11, Sturm in command: a Piperunner comes down the pipe from the north edge. It rides the
+    /// pipe (through the seam) to the bend by the megabase; Orange Star can hit the seam from beside
+    /// it, and a broken seam cuts the pipe.
+    #[test]
+    fn a_piperunner_comes_down_the_pipe() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        let mut arrived = vec![];
+        let mut news = vec![];
+        while s.day < 11 || s.current != PLAYER {
+            if s.day < 11 { s.units.retain(|_, u| u.owner == PLAYER); }   // keep Orange Star alive
+            let r = end_turn(&mut s);
+            if s.day >= 11 { arrived.extend(r.arrived.clone()); news.extend(r.events.clone()); }
+        }
+        assert_eq!(s.campaign.as_ref().unwrap().phase, 5);
+        assert!(arrived.contains(&(U::Piperunner, 7, 0)), "{arrived:?}");
+        assert!(news.iter().any(|e| e == "pipeline"), "{news:?}");   // its news and Sturm's line
+        let pr = s.units.values().find(|u| u.kind == U::Piperunner).unwrap().clone();
+        assert_eq!((pr.x, pr.y, pr.owner), (7, 0, TARGETS));
+        // Its reach on its turn: the seam and the bend, nothing off the pipe.
+        s.current = TARGETS;
+        s.units.get_mut(&pr.id).unwrap().moved = false;
+        let ends: std::collections::BTreeSet<crate::actions::Pos> = legal_actions(&s).iter().filter_map(|a| match a {
+            Action::Move { unit, path, .. } if *unit == pr.id => path.last().copied(), _ => None }).collect();
+        assert_eq!(ends, [(7, 0), (7, 1), (7, 2)].into_iter().collect(), "{ends:?}");
+        // Orange Star beside the seam can attack it; broken, the pipe is cut.
+        s.current = PLAYER;
+        let spare = s.units.keys().max().unwrap() + 1;
+        s.units.insert(spare, unit(spare, PLAYER, U::Tank, 8, 1));
+        assert!(legal_actions(&s).iter().any(|a| matches!(a, Action::Move { unit, then: Then::AttackSeam { target: (7, 1) }, .. } if *unit == spare)));
+        s.buildings.get_mut(&(7, 1)).unwrap().terrain = 116;
+        let i = 7 + s.width as usize;
+        s.terrain[i] = 116;
+        s.current = TARGETS;
+        assert!(!legal_actions(&s).iter().any(|a| matches!(a, Action::Move { unit, path, .. } if *unit == pr.id && path.len() > 1)));
     }
 
     /// After the reveal the megabase retools: its doors build nothing for a phase, the islet's port
