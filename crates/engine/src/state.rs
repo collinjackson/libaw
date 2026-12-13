@@ -180,10 +180,12 @@ pub struct State {
     pub capture_limit: Option<u32>,
     /// libaw's practice campaign (`practice::campaign`): players' production and income set by the
     /// campaign's schedule rather than by their properties. Not an AWBW setting; empty elsewhere.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// No `skip_serializing_if` on State's fields: a State also goes through postcard (libaw-arena's
+    /// VIEW answer to bots), which has no field names, so a skipped field ends the input early.
+    #[serde(default)]
     pub quotas: Vec<Quota>,
     /// The practice campaign's progress (phase, counters, objectives done). None elsewhere.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub campaign: Option<crate::practice::Campaign>,
 }
 
@@ -197,7 +199,7 @@ pub struct Quota {
     #[serde(default)]
     pub income: Option<i64>,
     /// The buildings this quota is for (empty: all the player's other buildings).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub at: Vec<(u16, u16)>,
 }
 
