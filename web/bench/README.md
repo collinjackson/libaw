@@ -28,6 +28,18 @@ same pixels as the SVG one. CI runs both on every push to main that touches `web
 - `burst.mjs`: the same renderers when many sprites change at once (a jump across the game, a
   day's catch-up) and when hundreds to thousands slide at once (per-frame JS, CSS transitions,
   `element.animate`); `--cpu 4` slows the CPU as a phone's.
+- `renderers.mjs`: should a big board's units move to WebGL? The same minimal board (same logic
+  for what changes) as spans moved by left/top, by `transform` (and with `will-change`), with
+  writes batched into one `requestAnimationFrame`, with a layout read after each write (layout
+  thrashing), as SVG `<image>`s, on a canvas (full redraw, or dirty rectangles; sprites from one
+  sheet), in WebGL2 (instanced quads, one draw call; no libraries) and with PixiJS 8 (MIT; `npm i
+  --no-save --prefix web/bench pixi.js@8.23.0`, not committed), and canvas/WebGL/Pixi plus an
+  invisible DOM layer (one element per unit with data attributes and ARIA labels, for userscripts
+  and screen readers). Build, steps, bursts (a
+  turn, 20 turns, a far jump, 1,000 and 4,000 sprites moved at once), rebuild, pan and zoom, and
+  the most sprites each can slide from JS at 60 fps; main-thread time, long tasks, frames, and
+  the compositor, raster and GPU threads' time from a trace. `--cpu 4`, `--phone` (phone.mjs's
+  emulation), `--chrome-gpu`. Results are in issue #1.
 - `anim.mjs`: animated GIF stand-ins (AWBW's frame counts and timings, `lib.mjs`
   `animatedStandIn`) against still ones, for the viewer (SVG, canvas) and the minimal renderers:
   per-step cost and what an idle board costs (main thread, frames, raster and decode work).

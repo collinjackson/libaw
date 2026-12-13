@@ -12,6 +12,18 @@
     ?r=spans-contain  spans, with CSS contain: strict on the board and every span
     ?r=svg       one <svg>, one <image href> per tile and unit; units moved by transform
     ?r=svg-use   one <svg>, one <use href="#symbol"> per tile and unit (each sprite an <image> in a <symbol>)
+    ?r=spans-wc  spans moved by transform, with will-change: transform on every unit
+    ?r=spans-batch   spans moved by left/top, every write queued and applied in one requestAnimationFrame
+    ?r=spans-thrash  spans moved by left/top, a layout read (offsetTop) after every write: layout thrashing
+    ?r=canvas    one <canvas>, every sprite redrawn from a sprite sheet (atlas) whenever anything changes
+    ?r=canvas-dirty  the same canvas, only the rectangles that changed cleared and redrawn
+    ?r=webgl     one WebGL2 <canvas>: instanced quads from the atlas, one draw call per redraw
+    ?r=pixi      PixiJS 8 (WebGL): one Sprite per tile and unit, textures cut from the atlas
+                 (web/bench/node_modules: npm i --no-save --prefix web/bench pixi.js@8.23.0)
+    ?r=webgl-dom, canvas-dirty-dom, pixi-dom  the same, plus an invisible DOM layer for userscripts
+                 and screen readers: one element per unit (data-type, -owner, -hp, -x, -y, an ARIA
+                 label), no images, moved by transform, written only when its unit changes
+  renderers.mjs drives all of them through the same scenarios.
   States come from libaw's own game code (js/game.js), names from js/art.js (AWBW's art, which the
   bench answers with stand-in sprites: nothing is fetched from AWBW). No HP, badges, fog or effects:
   this measures what one element per sprite costs, not libaw's viewer.
@@ -24,7 +36,9 @@
   #board span { position: absolute; display: block; background-size: 100% 100%; background-repeat: no-repeat; image-rendering: pixelated; }
   #board span.u { left: 0; top: 0; }
   #board.contain, #board.contain span { contain: strict; }
+  #board.wc span.u { will-change: transform; }
   svg#board { display: block; image-rendering: pixelated; }
+  canvas#board { display: block; }
 </style>
 </head>
 <body>
@@ -72,7 +86,7 @@ function look(state, prev) {
     }
   }
   const units = {};
-  for (const u of Object.values(state.units)) if (u.carried_by == null) units[u.id] = { name: `${countries[u.owner]}${awbwUnitName(u.kind)}`, x: u.x, y: u.y };
+  for (const u of Object.values(state.units)) if (u.carried_by == null) units[u.id] = { name: `${countries[u.owner]}${awbwUnitName(u.kind)}`, x: u.x, y: u.y, kind: u.kind, owner: countries[u.owner], hp: Math.ceil((u.hp?.hi ?? 100) / 10) };
   return { ids, own, names, units };
 }
 /** A tile's box in board px at tile size s: AWBW's tall sprites stand on the tile's bottom edge,
@@ -83,19 +97,31 @@ function tileBox(x, y, name, s) {
 }
 const unitXY = (x, y, s) => [x * s, (y + 1) * s];
 
-// ---- the renderers: the same five operations, on different elements ----
-function spans({ lt = false, contain = false } = {}) {
-  let board, zoom = 1;
+// ---- the renderers: the same operations, on different elements ----
+// Every renderer: root, tile, setTile, unit, move, resizeUnit, resizeRoot, zoomBy, view(z, cx, cy)
+// (zoom z about board point cx, cy, which lands on the board's centre), and flush() after a batch
+// of changes (a no-op where the browser draws by itself).
+// batch: writes queued and applied together in one requestAnimationFrame; thrash: a layout read
+// after every write (what code that measures an element after moving it does).
+function spans({ lt = false, contain = false, wc = false, batch = false, thrash = false } = {}) {
+  let board, zoom = 1, queue = [], raf = 0;
   const boxCss = (el, [x, y, w, h]) => { el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.width = `${w}px`; el.style.height = `${h}px`; };
+  const write = batch ? (f) => queue.push(f) : thrash ? (f, el) => { f(); void el.offsetTop; } : (f) => f();
   return {
-    root() { board = document.createElement('div'); board.id = 'board'; board.style.width = `${W * S}px`; board.style.height = `${(H + 1) * S}px`; if (contain) board.className = 'contain'; return board; },
+    root() { board = document.createElement('div'); board.id = 'board'; board.style.width = `${W * S}px`; board.style.height = `${(H + 1) * S}px`; board.className = [contain && 'contain', wc && 'wc'].filter(Boolean).join(' '); return board; },
     tile(x, y, name, s) { const el = document.createElement('span'); boxCss(el, tileBox(x, y, name, s)); el.style.backgroundImage = `url("${href(name)}")`; board.appendChild(el); return el; },
-    setTile(el, x, y, name, s) { boxCss(el, tileBox(x, y, name, s)); el.style.backgroundImage = `url("${href(name)}")`; },
+    setTile(el, x, y, name, s) { write(() => { boxCss(el, tileBox(x, y, name, s)); el.style.backgroundImage = `url("${href(name)}")`; }, el); },
     unit(name, s) { const el = document.createElement('span'); el.className = 'u'; el.style.width = `${s}px`; el.style.height = `${s}px`; el.style.backgroundImage = `url("${href(name)}")`; board.appendChild(el); return el; },
-    move(el, x, y, s) { const [px, py] = unitXY(x, y, s); if (lt) { el.style.left = `${px}px`; el.style.top = `${py}px`; } else el.style.transform = `translate(${px}px,${py}px)`; },
+    move(el, x, y, s) { const [px, py] = unitXY(x, y, s); write(() => { if (lt) { el.style.left = `${px}px`; el.style.top = `${py}px`; } else el.style.transform = `translate(${px}px,${py}px)`; }, el); },
     resizeUnit(el, s) { el.style.width = `${s}px`; el.style.height = `${s}px`; },
     resizeRoot(s) { board.style.width = `${W * s}px`; board.style.height = `${(H + 1) * s}px`; },
     zoomBy(f) { zoom *= f; if (Math.abs(zoom - 1) < 1e-6) zoom = 1; board.style.transform = zoom === 1 ? '' : `scale(${zoom})`; },
+    // The board (transform-origin at its centre) translated and scaled: one style write.
+    view(z, cx, cy) { const C = [W * S / 2, (H + 1) * S / 2]; board.style.transform = `translate(${z * (C[0] - cx)}px,${z * (C[1] - cy)}px) scale(${z})`; },
+    flush() {
+      if (!batch || raf || !queue.length) return;
+      raf = requestAnimationFrame(() => { raf = 0; const q = queue; queue = []; for (const f of q) f(); });
+    },
   };
 }
 function svg({ use = false } = {}) {
@@ -137,9 +163,224 @@ function svg({ use = false } = {}) {
       vb = Math.abs(nw - W * S) < 1e-6 ? [0, 0, W * S, (H + 1) * S] : [cx - nw / 2, cy - nh / 2, nw, nh];
       board.setAttribute('viewBox', vb.join(' '));
     },
+    view(z, cx, cy) { const w = W * S / z, h = (H + 1) * S / z; vb = [cx - w / 2, cy - h / 2, w, h]; board.setAttribute('viewBox', vb.join(' ')); },
   };
 }
-const RENDERERS = { spans: () => spans(), 'spans-lt': () => spans({ lt: true }), 'spans-contain': () => spans({ contain: true }), svg: () => svg(), 'svg-use': () => svg({ use: true }) };
+
+// ---- bitmap renderers: one <canvas>, sprites as records drawn from a sprite sheet ----
+// The sheet (atlas) is made once in init from the same preloaded stand-ins: cells of 16x32 px
+// with a pixel of gap. Records keep each sprite's box in board px; flush() draws.
+let atlas = null;   // { canvas, cells: Map name -> [sx, sy, sw, sh] }
+function makeAtlas(imgs) {
+  const COLS = 32, CW = 18, CH = 34, rows = Math.ceil(imgs.size / COLS);
+  const c = document.createElement('canvas'); c.width = COLS * CW; c.height = Math.max(1, rows) * CH;
+  const g = c.getContext('2d'), cells = new Map();
+  let k = 0;
+  for (const [name, img] of imgs) {
+    if (!img.naturalWidth) continue;
+    const sx = (k % COLS) * CW + 1, sy = ((k / COLS) | 0) * CH + 1; k++;
+    g.drawImage(img, sx, sy);
+    cells.set(name, [sx, sy, img.naturalWidth, img.naturalHeight]);
+  }
+  return { canvas: c, cells };
+}
+function bitmap(backend) {
+  let canvas, dpr = 1, z = 1, cx = 0, cy = 0, all = true, tilesDirty = true;
+  const tiles = new Array(W * H), units = new Set(), rects = [];
+  const cellOf = (name) => atlas.cells.get(name) ?? [0, 0, 1, 1];
+  const mark = (r) => { if (all) return; rects.push([r.x, r.y, r.w, r.h]); if (rects.length > 400) all = true; };
+  const set = (r, name, [x, y, w, h]) => { mark(r); r.name = name; r.cell = cellOf(name); r.x = x; r.y = y; r.w = w; r.h = h; mark(r); };
+  const st = { tiles, units, get z() { return z; }, get cx() { return cx; }, get cy() { return cy; }, get dpr() { return dpr; } };
+  return {
+    root() {
+      canvas = document.createElement('canvas'); canvas.id = 'board';
+      dpr = devicePixelRatio; cx = W * S / 2; cy = (H + 1) * S / 2;
+      canvas.style.width = `${W * S}px`; canvas.style.height = `${(H + 1) * S}px`;
+      canvas.width = Math.round(W * S * dpr); canvas.height = Math.round((H + 1) * S * dpr);
+      st.cssW = W * S; st.cssH = (H + 1) * S;
+      backend.init(canvas, st);
+      return canvas;
+    },
+    tile(x, y, name, s) { const r = { unit: false }; set(r, name, tileBox(x, y, name, s)); tiles[y * W + x] = r; tilesDirty = true; return r; },
+    setTile(r, x, y, name, s) { set(r, name, tileBox(x, y, name, s)); tilesDirty = true; },
+    unit(name, s) {
+      const r = { unit: true, name, cell: cellOf(name), x: 0, y: 0, w: s, h: s, remove() { if (units.delete(r)) mark(r); } };
+      units.add(r); return r;
+    },
+    move(r, x, y, s) { mark(r); [r.x, r.y] = unitXY(x, y, s); mark(r); },
+    resizeUnit(r, s) { mark(r); r.w = r.h = s; mark(r); },
+    resizeRoot() { all = true; tilesDirty = true; },
+    zoomBy(f) { z *= f; if (Math.abs(z - 1) < 1e-6) z = 1; all = true; },
+    view(nz, ncx, ncy) { z = nz; cx = ncx; cy = ncy; all = true; },
+    flush() {
+      if (!all && !rects.length) return;
+      backend.draw(st, all ? null : rects, tilesDirty);
+      all = false; tilesDirty = false; rects.length = 0;
+    },
+  };
+}
+/** canvas2d: a full redraw (every tile, then every unit), or with dirty: only the changed
+ *  rectangles cleared and redrawn (each clipped; tiles found by grid, units by a scan). */
+function canvas2d({ dirty = false } = {}) {
+  let g;
+  const draw1 = (r) => { const c = r.cell; g.drawImage(atlas.canvas, c[0], c[1], c[2], c[3], r.x, r.y, r.w, r.h); };
+  return bitmap({
+    init(canvas) { g = canvas.getContext('2d', { alpha: true }); },
+    draw(st, rects) {
+      const { z, cx, cy, dpr, cssW, cssH } = st;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.imageSmoothingEnabled = false;
+      const T = [dpr * z, 0, 0, dpr * z, dpr * (cssW / 2 - z * cx), dpr * (cssH / 2 - z * cy)];
+      if (!rects || !dirty) {
+        g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+        g.setTransform(...T);
+        for (const r of st.tiles) draw1(r);
+        for (const r of st.units) draw1(r);
+        return;
+      }
+      g.setTransform(...T);
+      for (const [x, y, w, h] of rects) {
+        // Whole board pixels around the rectangle, so a clip edge never cuts a pixel in half.
+        const x0 = Math.floor(x) - 1, y0 = Math.floor(y) - 1, x1 = Math.ceil(x + w) + 1, y1 = Math.ceil(y + h) + 1;
+        g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+        g.clearRect(x0, y0, x1 - x0, y1 - y0);
+        const tx0 = Math.max(0, Math.floor(x0 / S)), tx1 = Math.min(W - 1, Math.floor(x1 / S));
+        const ty0 = Math.max(0, Math.floor(y0 / S) - 2), ty1 = Math.min(H - 1, Math.floor(y1 / S));   // tall tiles reach a row up
+        for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { const r = st.tiles[ty * W + tx]; if (r.y < y1 && r.y + r.h > y0) draw1(r); }
+        for (const r of st.units) if (r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0) draw1(r);
+        g.restore();
+      }
+    },
+  });
+}
+/** WebGL2: one quad per sprite, instanced (per instance: box in board px, cell in the atlas),
+ *  one texture, one draw call per redraw. The instance buffer is rewritten each redraw (tiles
+ *  only when a tile changed). No libraries. */
+function webgl() {
+  let gl, prog, buf, data = new Float32Array(0), uScale, uOff, ntiles = 0;
+  const VS = `#version 300 es
+in vec2 corner; in vec4 dst; in vec4 src;
+uniform vec2 scale, off; out vec2 uv;
+void main() { vec2 p = dst.xy + corner * dst.zw; gl_Position = vec4(p * scale + off, 0.0, 1.0); uv = src.xy + corner * src.zw; }`;
+  const FS = `#version 300 es
+precision mediump float; uniform sampler2D tex; in vec2 uv; out vec4 o;
+void main() { o = texture(tex, uv); if (o.a < 0.5) discard; }`;
+  const put = (i, r, aw, ah) => { const k = i * 8, c = r.cell; data[k] = r.x; data[k + 1] = r.y; data[k + 2] = r.w; data[k + 3] = r.h; data[k + 4] = c[0] / aw; data[k + 5] = c[1] / ah; data[k + 6] = c[2] / aw; data[k + 7] = c[3] / ah; };
+  return bitmap({
+    init(canvas) {
+      gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+      if (!gl) throw new Error('no WebGL2');
+      const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+      gl.useProgram(prog);
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+      const aCorner = gl.getAttribLocation(prog, 'corner'); gl.enableVertexAttribArray(aCorner); gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 0, 0);
+      buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      for (const [name, off] of [['dst', 0], ['src', 16]]) { const a = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, 32, off); gl.vertexAttribDivisor(a, 1); }
+      const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      uScale = gl.getUniformLocation(prog, 'scale'); uOff = gl.getUniformLocation(prog, 'off');
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+    },
+    draw(st, _rects, tilesDirty) {
+      const n = st.tiles.length + st.units.size, aw = atlas.canvas.width, ah = atlas.canvas.height;
+      if (data.length < n * 8) { const d = new Float32Array(Math.ceil(n * 1.5) * 8); d.set(data); data = d; tilesDirty = true; }
+      if (tilesDirty || ntiles !== st.tiles.length) { st.tiles.forEach((r, i) => put(i, r, aw, ah)); ntiles = st.tiles.length; }
+      let i = ntiles; for (const r of st.units) put(i++, r, aw, ah);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 8), gl.DYNAMIC_DRAW);
+      const { z, cx, cy, cssW, cssH } = st;
+      gl.uniform2f(uScale, 2 * z / cssW, -2 * z / cssH);
+      gl.uniform2f(uOff, 2 * (cssW / 2 - z * cx) / cssW - 1, 1 - 2 * (cssH / 2 - z * cy) / cssH);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    },
+  });
+}
+/** PixiJS: a Sprite per tile and unit on one stage, rendered on flush. The renderer is made once
+ *  in init (async), so build doesn't count its start-up. */
+let PIXI = null, pixiApp = null;
+function pixi() {
+  let stage, tilesC, unitsC, cssW, cssH;
+  const tex = new Map();
+  const texOf = (name) => {
+    if (!tex.has(name)) { const c = atlas.cells.get(name) ?? [0, 0, 1, 1]; tex.set(name, new PIXI.Texture({ source: pixiApp.atlasSource, frame: new PIXI.Rectangle(c[0], c[1], c[2], c[3]) })); }
+    return tex.get(name);
+  };
+  const box = (sp, [x, y, w, h]) => { sp.x = x; sp.y = y; sp.width = w; sp.height = h; };
+  return {
+    root() {
+      cssW = W * S; cssH = (H + 1) * S;
+      pixiApp.renderer.resize(cssW, cssH);
+      const c = pixiApp.renderer.canvas; c.id = 'board'; c.style.width = `${cssW}px`; c.style.height = `${cssH}px`;
+      stage = new PIXI.Container(); tilesC = new PIXI.Container(); unitsC = new PIXI.Container();
+      stage.addChild(tilesC, unitsC);
+      return c;
+    },
+    tile(x, y, name, s) { const sp = new PIXI.Sprite(texOf(name)); box(sp, tileBox(x, y, name, s)); tilesC.addChild(sp); return { sp }; },
+    setTile(t, x, y, name, s) { t.sp.texture = texOf(name); box(t.sp, tileBox(x, y, name, s)); },
+    unit(name, s) { const sp = new PIXI.Sprite(texOf(name)); sp.width = s; sp.height = s; unitsC.addChild(sp); return { sp, remove() { sp.destroy(); } }; },
+    move(u, x, y, s) { [u.sp.x, u.sp.y] = unitXY(x, y, s); },
+    resizeUnit(u, s) { u.sp.width = s; u.sp.height = s; },
+    resizeRoot() {},
+    zoomBy(f) { const z = stage.scale.x * f; stage.scale.set(z); stage.position.set(cssW / 2 * (1 - z), cssH / 2 * (1 - z)); },
+    view(z, cx, cy) { stage.scale.set(z); stage.position.set(cssW / 2 - z * cx, cssH / 2 - z * cy); },
+    flush() { pixiApp.renderer.render(stage); },
+  };
+}
+/** Any canvas renderer plus an invisible DOM layer with one element per unit, for userscripts
+ *  (data attributes) and screen readers (ARIA labels): no background images, moved by transform,
+ *  written only when its unit is added, moved or removed. The layer follows the view. */
+function withDom(inner) {
+  let box, layer;
+  const C = () => [W * S / 2, (H + 1) * S / 2];
+  const label = (m, x, y) => `${m.owner} ${m.kind}, ${m.hp} HP, at ${x}, ${y}`;
+  return {
+    root() {
+      const c = inner.root(); c.id = ''; c.style.display = 'block';
+      box = document.createElement('div'); box.id = 'board'; box.style.position = 'relative';
+      layer = document.createElement('div'); layer.className = 'units'; layer.setAttribute('role', 'list'); layer.setAttribute('aria-label', 'Units');
+      Object.assign(layer.style, { position: 'absolute', left: '0', top: '0', width: `${W * S}px`, height: `${(H + 1) * S}px`, transformOrigin: '50% 50%', pointerEvents: 'none' });
+      box.append(c, layer);
+      return box;
+    },
+    tile: (...a) => inner.tile(...a),
+    setTile: (...a) => inner.setTile(...a),
+    unit(name, s, meta) {
+      const h = inner.unit(name, s);
+      const m = meta ?? { kind: name, owner: '', hp: 10 };   // the animation's added sprites: no game unit
+      const el = document.createElement('div');
+      el.setAttribute('role', 'listitem');
+      el.dataset.type = m.kind; el.dataset.owner = m.owner; el.dataset.hp = m.hp;
+      Object.assign(el.style, { position: 'absolute', left: '0', top: '0', width: `${s}px`, height: `${s}px` });
+      layer.appendChild(el);
+      return { h, el, m, remove() { h.remove(); el.remove(); } };
+    },
+    move(u, x, y, s) {
+      inner.move(u.h, x, y, s);
+      const [px, py] = unitXY(x, y, s), tx = Math.round(x), ty = Math.round(y);
+      u.el.style.transform = `translate(${px}px,${py}px)`;
+      // Tile coordinates and label change only when the unit reaches another tile.
+      if (u.tx !== tx || u.ty !== ty) { u.tx = tx; u.ty = ty; u.el.dataset.x = tx; u.el.dataset.y = ty; u.el.setAttribute('aria-label', label(u.m, tx, ty)); }
+    },
+    resizeUnit(u, s) { inner.resizeUnit(u.h, s); u.el.style.width = `${s}px`; u.el.style.height = `${s}px`; },
+    resizeRoot: (s) => inner.resizeRoot(s),
+    zoomBy(f) { inner.zoomBy(f); },
+    view(z, cx, cy) { inner.view(z, cx, cy); const c = C(); layer.style.transform = `translate(${z * (c[0] - cx)}px,${z * (c[1] - cy)}px) scale(${z})`; },
+    flush: () => inner.flush(),
+  };
+}
+const RENDERERS = {
+  pixi: () => pixi(), 'pixi-dom': () => withDom(pixi()), 'webgl-dom': () => withDom(webgl()), 'canvas-dirty-dom': () => withDom(canvas2d({ dirty: true })),
+  spans: () => spans(), 'spans-lt': () => spans({ lt: true }), 'spans-contain': () => spans({ contain: true }),
+  'spans-wc': () => spans({ wc: true }), 'spans-batch': () => spans({ lt: true, batch: true }), 'spans-thrash': () => spans({ lt: true, thrash: true }),
+  svg: () => svg(), 'svg-use': () => svg({ use: true }),
+  canvas: () => canvas2d(), 'canvas-dirty': () => canvas2d({ dirty: true }), webgl: () => webgl(),
+};
 
 // ---- the board: build, incremental update, zoom (shared) ----
 let R, cur, tileEls, unitEls, size;
@@ -152,9 +393,10 @@ function build(state) {
   tileEls = new Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) tileEls[y * W + x] = R.tile(x, y, cur.names[y * W + x], S);
   unitEls = new Map();
-  for (const [id, u] of Object.entries(cur.units)) { const e = R.unit(u.name, S); R.move(e, u.x, u.y, S); unitEls.set(id, e); }
+  for (const [id, u] of Object.entries(cur.units)) { const e = R.unit(u.name, S, u); R.move(e, u.x, u.y, S); unitEls.set(id, e); }
   wrap.style.width = `${W * S}px`; wrap.style.height = `${(H + 1) * S}px`;
   wrap.appendChild(root);
+  R.flush?.();
 }
 function update(state) {
   const next = look(state, cur);
@@ -163,10 +405,11 @@ function update(state) {
   for (const [id, e] of unitEls) if (!next.units[id] || next.units[id].name !== cur.units[id].name) { e.remove(); unitEls.delete(id); touched++; }
   for (const [id, u] of Object.entries(next.units)) {
     let e = unitEls.get(id);
-    if (!e) { e = R.unit(u.name, size); R.move(e, u.x, u.y, size); unitEls.set(id, e); touched++; }
+    if (!e) { e = R.unit(u.name, size, u); R.move(e, u.x, u.y, size); unitEls.set(id, e); touched++; }
     else if (u.x !== cur.units[id].x || u.y !== cur.units[id].y) { R.move(e, u.x, u.y, size); touched++; }
   }
   cur = next;
+  R.flush?.();
   return touched;
 }
 /** Zoom by resizing every element (spans' alternative to a CSS transform). */
@@ -176,10 +419,29 @@ function resizeAll(f) {
   R.resizeRoot(size);
   for (let i = 0; i < W * H; i++) R.setTile(tileEls[i], i % W, (i / W) | 0, cur.names[i], size);
   for (const [id, e] of unitEls) { R.resizeUnit(e, size); R.move(e, cur.units[id].x, cur.units[id].y, size); }
+  R.flush?.();
 }
 
-// ---- driven by elements.mjs ----
-let G, keep = [];
+/** The board built at place j, plus n unit sprites at random tiles, each with a destination
+ *  several tiles away: [el, [x0, y0], [x1, y1]] (fixed seed: the same for every renderer). */
+function addMovers(j, n) {
+  build(G.stateAt(G.at(j)));
+  const movers = [];
+  let seed = 12345; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+  const names = Object.values(cur.units).map((u) => u.name);
+  for (let k = 0; k < n; k++) {
+    const x0 = Math.floor(rnd() * W), y0 = Math.floor(rnd() * H);
+    const x1 = Math.min(W - 1, Math.max(0, x0 + Math.round((rnd() - 0.5) * 12))), y1 = Math.min(H - 1, Math.max(0, y0 + Math.round((rnd() - 0.5) * 12)));
+    const e = R.unit(names[k % names.length], size); R.move(e, x0, y0, size); movers.push([e, [x0, y0], [x1, y1]]);
+  }
+  return movers;
+}
+
+// ---- driven by elements.mjs, burst.mjs, renderers.mjs ----
+let G, keep = [], pending = [];
+// Long tasks (over 50 ms) on the main thread, for the driver to diff.
+window.__long = { n: 0, ms: 0 };
+try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { window.__long.n++; window.__long.ms += e.duration; } }).observe({ type: 'longtask' }); } catch {}
 window.__el = {
   async init({ game, steps = 120 }) {
     const [doc, tm] = await Promise.all([fetch(game).then((r) => r.json()), fetch('../assets/terrain-map.json').then((r) => r.json())]);
@@ -200,6 +462,20 @@ window.__el = {
       for (const u of Object.values(l.units)) names.add(u.name);
     }
     await Promise.all([...names].map((n) => { const img = new Image(); img.src = href(n); keep.push(img); return img.decode().catch(() => null); }));
+    if (/^(canvas|webgl|pixi)/.test(q.get('r') ?? '')) {
+      // The sheet's own copies, fetched with CORS (lib.mjs's stand-ins allow it), so WebGL may
+      // upload them; the elements' copies stay as AWBW's pages fetch them.
+      const imgs = new Map();
+      await Promise.all([...names].map((n) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = href(n); imgs.set(n, img); return img.decode().catch(() => null); }));
+      atlas = makeAtlas(imgs);
+    }
+    if (/^pixi/.test(q.get('r') ?? '')) {
+      PIXI = await import('./node_modules/pixi.js/dist/pixi.min.mjs');
+      const renderer = await PIXI.autoDetectRenderer({ preference: 'webgl', width: W * S, height: (H + 1) * S, resolution: devicePixelRatio, antialias: false, backgroundAlpha: 0, autoDensity: false });
+      const atlasSource = PIXI.Texture.from(atlas.canvas).source;
+      atlasSource.scaleMode = 'nearest';
+      pixiApp = { renderer, atlasSource };
+    }
     const gl = document.createElement('canvas').getContext('webgl'), dbg = gl?.getExtension('WEBGL_debug_renderer_info');
     return { N, start, end, scrub, W, H, S, sprites: names.size, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null };
   },
@@ -220,7 +496,7 @@ window.__el = {
     const out = [];
     for (const f of [1.25, 1.25, 1.25, 0.8, 0.8, 0.8]) {
       const t0 = performance.now();
-      if (mode === 'resize') resizeAll(f); else R.zoomBy(f);
+      if (mode === 'resize') resizeAll(f); else { R.zoomBy(f); R.flush?.(); }
       await frame();
       out.push(performance.now() - t0);
     }
@@ -236,6 +512,22 @@ window.__el = {
     await frame();
     return { ms: performance.now() - t0, sync: t1 - t0, touched };
   },
+  /** A burst of n moves: n added sprites (addMovers) all moved to their destinations at once. */
+  async prepMove(j, n) {
+    pending = addMovers(j, n);
+    R.flush?.();
+    await frame(); await new Promise((ok) => setTimeout(ok, 200)); await frame();
+  },
+  async burstMove() {
+    const movers = pending, n = movers.length;
+    const t0 = performance.now();
+    for (const [e, , b] of movers) R.move(e, b[0], b[1], size);
+    R.flush?.();
+    void document.body.offsetHeight;
+    const t1 = performance.now();
+    await frame();
+    return { ms: performance.now() - t0, sync: t1 - t0, touched: n };
+  },
   /** Index of the first place of the turn after place i's turn ends (a whole turn caught up). */
   turnAfter(i) { const p = G.at(i); return G.index(G.nextTurn(p)); },
   /** A catch-up animation: n units slide from where they were to where they are over dur ms.
@@ -246,38 +538,33 @@ window.__el = {
    *  SVG), 'css' (a CSS transition on transform; SVG <image> takes CSS transform too) or 'waapi'
    *  (element.animate on transform). Returns the frames seen while it ran. */
   async animate({ i, j, n, mode, dur = 500 }) {
-    const lt = q.get('r') === 'spans-lt', isSvg = (q.get('r') ?? 'svg').startsWith('svg');
+    const lt = /^spans-(lt|batch|thrash)$/.test(q.get('r')), isSvg = (q.get('r') ?? 'svg').startsWith('svg');
     let movers = [];   // [el, [x0, y0], [x1, y1]] in tiles
     if (n === 'real') {
       build(G.stateAt(G.at(i)));
       const next = look(G.stateAt(G.at(j)));
       for (const [id, u] of Object.entries(next.units)) { const was = cur.units[id], e = unitEls.get(id); if (was && e && (was.x !== u.x || was.y !== u.y)) movers.push([e, [was.x, was.y], [u.x, u.y]]); }
-    } else {
-      build(G.stateAt(G.at(j)));
-      let seed = 12345; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
-      const names = Object.values(cur.units).map((u) => u.name);
-      for (let k = 0; k < n; k++) {
-        const x0 = Math.floor(rnd() * W), y0 = Math.floor(rnd() * H);
-        const x1 = Math.min(W - 1, Math.max(0, x0 + Math.round((rnd() - 0.5) * 12))), y1 = Math.min(H - 1, Math.max(0, y0 + Math.round((rnd() - 0.5) * 12)));
-        const e = R.unit(names[k % names.length], size); R.move(e, x0, y0, size); movers.push([e, [x0, y0], [x1, y1]]);
-      }
-    }
+    } else movers = addMovers(j, n);
     await frame();
     const px = ([x, y]) => unitXY(x, y, size);
     const cssT = ([x, y]) => `translate(${x}px, ${y}px)`;
     if (mode !== 'raf') for (const [e, a] of movers) { e.style.transform = cssT(px(a)); if (lt) { e.style.left = '0px'; e.style.top = '0px'; } }
     void document.body.offsetHeight;
     await frame();
+    R.flush?.();
     const frames = [];
     const t0 = performance.now();
-    let done = false;
+    let done = false, js = 0;
     const tick = (t) => { frames.push(t); if (!done) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
     if (mode === 'raf') {
       await new Promise((ok) => {
         const step = (t) => {
           const f = Math.min(1, (t - t0) / dur);
+          const s0 = performance.now();
           for (const [e, a, b] of movers) R.move(e, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, size);
+          R.flush?.();
+          js += performance.now() - s0;
           if (f < 1) requestAnimationFrame(step); else ok();
         };
         requestAnimationFrame(step);
@@ -292,7 +579,34 @@ window.__el = {
     done = true;
     await frame();
     const fr = frames.filter((t) => t >= t0 && t <= t0 + dur + 34), gaps = fr.slice(1).map((t, k) => t - fr[k]);
-    return { movers: movers.length, isSvg, frames: fr.length, dropped: gaps.reduce((m, g) => m + Math.max(0, Math.round(g / (1000 / 60)) - 1), 0), max_gap: Math.max(0, ...gaps), ms: performance.now() - t0 };
+    return { movers: movers.length, isSvg, frames: fr.length, dropped: gaps.reduce((m, g) => m + Math.max(0, Math.round(g / (1000 / 60)) - 1), 0), max_gap: Math.max(0, ...gaps), ms: performance.now() - t0,
+      fps: fr.length > 1 ? (fr.length - 1) * 1000 / (fr[fr.length - 1] - fr[0]) : 0, gap_median: gaps.length ? gaps.slice().sort((a, b) => a - b)[gaps.length >> 1] : null, js_per_frame: js / Math.max(1, fr.length) };
+  },
+  /** Pan and zoom over the whole board, one view change per frame for dur ms: zoom 1x -> 3x and
+   *  back while the centre sweeps from one corner to the other (spans: a CSS transform on the
+   *  board; SVG: the viewBox; canvas, WebGL: a redraw). Frames as in animate. */
+  async panzoom({ dur = 1500 } = {}) {
+    await frame();
+    const frames = [], BW = W * S, BH = (H + 1) * S;
+    let js = 0;
+    const t0 = performance.now();
+    await new Promise((ok) => {
+      const step = (t) => {
+        frames.push(t);
+        const f = Math.min(1, (t - t0) / dur), z = 1 + 2 * Math.sin(Math.PI * f);
+        const s0 = performance.now();
+        R.view(z, BW * (0.25 + 0.5 * f), BH * (0.25 + 0.5 * f));
+        R.flush?.();
+        js += performance.now() - s0;
+        if (f < 1) requestAnimationFrame(step); else ok();
+      };
+      requestAnimationFrame(step);
+    });
+    R.view(1, BW / 2, BH / 2); R.flush?.();
+    await frame();
+    const fr = frames.filter((t) => t >= t0), gaps = fr.slice(1).map((t, k) => t - fr[k]);
+    return { frames: fr.length, dropped: gaps.reduce((m, g) => m + Math.max(0, Math.round(g / (1000 / 60)) - 1), 0), max_gap: Math.max(0, ...gaps),
+      fps: fr.length > 1 ? (fr.length - 1) * 1000 / (fr[fr.length - 1] - fr[0]) : 0, js_per_frame: js / Math.max(1, fr.length) };
   },
   nodes() { const b = document.getElementById('board'); return { nodes: document.getElementsByTagName('*').length, board_nodes: b.getElementsByTagName('*').length, units: unitEls.size }; },
 };

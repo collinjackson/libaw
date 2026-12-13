@@ -165,3 +165,10 @@ license).
   brqs (public pages read 2026-12-13).
   - Terms: closed source; no license is published, so all rights reserved.
   - Used for: survey only, nothing copied.
+- **[PixiJS](https://github.com/pixijs/pixijs) 8.23.0** (npm `pixi.js`; checked 2026-12-12), a
+  2D WebGL/WebGPU renderer, and the dependencies its npm package installs (MIT, except earcut:
+  ISC; tiny-lru, @webgpu/types: BSD-3-Clause).
+  - Terms: MIT (its `LICENSE`).
+  - Used for: one renderer in `web/bench/renderers.mjs`, the "WebGL through a library" case.
+    Installed into `web/bench/node_modules` for the bench only (not committed, not loaded by
+    libaw's pages, no CDN).

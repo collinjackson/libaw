@@ -4,3 +4,4 @@ web/states/local/
 .vercel/
 .env*
 /book
+web/bench/node_modules/

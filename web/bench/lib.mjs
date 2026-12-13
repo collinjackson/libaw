@@ -168,7 +168,7 @@ export async function context(browser, { artLatency = 0, animated = false, ...op
   await ctx.route(/^https:\/\/awbw\.amarriner\.com\//, async (route) => {
     if (artLatency) await new Promise((ok) => setTimeout(ok, artLatency));
     const a = animated ? animatedStandIn(route.request().url()) : null;
-    route.fulfill({ status: 200, contentType: a ? 'image/gif' : 'image/png', body: a ?? standIn(route.request().url()) });
+    route.fulfill({ status: 200, contentType: a ? 'image/gif' : 'image/png', headers: { 'access-control-allow-origin': '*' }, body: a ?? standIn(route.request().url()) });
   });
   return ctx;
 }
