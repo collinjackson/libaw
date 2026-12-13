@@ -1238,10 +1238,34 @@ fn apply_power(s: &mut State, a: &Value, r: &mut Report, c: &Ctx) {
         let unlisted: Vec<UnitId> = s.units.values().filter(|u| r.fog || u.dived).map(|u| u.id).filter(|id| !listed.contains(id)).collect();
         for id in unlisted {
             if let (Some(p), Some(u)) = (pred.units.get(&id), s.units.get_mut(&id)) {
-                if p.hp != u.hp || p.stunned != u.stunned {
+                if p.hp != u.hp || p.stunned != u.stunned || p.fuel != u.fuel || p.ammo != u.ammo {
                     r.skip("power: unit unlisted (fog or hidden), engine's result taken");
                     u.hp = p.hp;
                     u.stunned = p.stunned;
+                    // Jess's resupply reaches a dived Sub or Stealth too (game-1589593 day 29:
+                    // fuel back to 60, unlisted).
+                    u.fuel = p.fuel;
+                    u.ammo = p.ammo;
+                }
+            }
+            // And Max's movement bonus (game-1748879 day 15: a dived Sub moved 6).
+            if let Some(&m) = pred.move_override.get(&id) {
+                s.move_override.entry(id).or_insert(m);
+            }
+        }
+    }
+    // Von Bolt's Ex Machina on Sonja's units: the record shows them untouched and unstunned,
+    // but her next turn shows the 3 HP lost (game-1736095 days 11, 14, 17; her funds also pay
+    // the repairs). Her HP is hidden from her opponent: take the engine's result.
+    if co != "Sonja" {
+        let sonja: Vec<UnitId> = s.units.values().filter(|u| u.owner != pid && co_of(s, u.owner) == "Sonja").map(|u| u.id).collect();
+        for id in sonja {
+            if let (Some(p), Some(u)) = (pred.units.get(&id), s.units.get_mut(&id)) {
+                if p.hp != u.hp || p.stunned != u.stunned {
+                    r.skip("power: Sonja's unit, hidden effect, engine's result taken");
+                    u.hp = p.hp;
+                    u.stunned = p.stunned;
+                    r.hidden_hp.insert(id);
                 }
             }
         }
