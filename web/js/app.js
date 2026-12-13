@@ -240,6 +240,13 @@ function render() {
     marks.dest = new Set([L.key(ui.pending.x, ui.pending.y)]);
   }
   if (ui.mode?.kind === 'pick') marks.pick = new Set(ui.mode.tiles.keys());
+  // A silo's missile: the blast (everything within two squares) around the tile under the cursor.
+  if (ui.mode?.kind === 'pick' && ui.mode.blastAt) {
+    const [bx, by] = ui.mode.blastAt, blast = new Set();
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+      if (Math.abs(dx) + Math.abs(dy) <= 2 && bx + dx >= 0 && by + dy >= 0 && bx + dx < s.width && by + dy < s.height) blast.add(L.key(bx + dx, by + dy));
+    marks.blast = blast;
+  }
   const visible = s.fog && ui.me != null
     ? L.visibleTiles(s, ui.me, ui.data.units, (t) => ui.data.terrain[t]?.name) : null;
   board.b.draw(s, { order: order(), visible, marks, selected: ui.selected ?? ui.threat?.id ?? null });
@@ -297,6 +304,11 @@ function renderPlayers() {
 
 function showInfo(t) {
   const s = ui.state;
+  if (t && ui.mode?.kind === 'pick') {
+    const acts = ui.mode.tiles.get(L.key(t[0], t[1]));
+    const at = acts?.some((a) => a.then?.type === 'launch') ? t : null;
+    if (String(at) !== String(ui.mode.blastAt ?? null)) { ui.mode.blastAt = at; render(); }
+  }
   if (!s || !t) { $('info').innerHTML = 'Hover a tile.'; return; }
   const [x, y] = t;
   const tid = L.terrainAt(s, x, y);
@@ -401,6 +413,14 @@ function chooseAmong(acts, x, y) {
  *  beside it. Tapping the same target again fires too; Escape, a right-click or a tap elsewhere
  *  steps back. */
 async function confirmFire(a, x, y) {
+  if (a.then?.type === 'launch') {
+    // A missile: the blast shown, then Launch (or the same tile again).
+    ui.aim = { a, x, y };
+    ui.mode = { kind: 'pick', tiles: new Map([[L.key(x, y), [a]]]), blastAt: [x, y] };
+    render();
+    openMenu(x, y, [{ label: 'Launch', run: () => act(a) }]);
+    return;
+  }
   if (a.then?.type !== 'attack') { act(a); return; }
   ui.aim = { a, x, y };
   try {
