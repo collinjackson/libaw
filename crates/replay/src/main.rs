@@ -769,10 +769,10 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                     r.check("repair.adjacent", dist((b.x, b.y), (t.x, t.y)) == 1, || tag(c, t.kind.to_string()));
                     if let Some(before) = t.hp.display() {
                         let have0 = s.player(t.owner).map(|p| p.funds).unwrap_or(0);
-                        let afford = have0 >= tables().unit(t.kind).cost as i64 / 10;
+                        let afford = have0 >= libaw::sim::owner_price(s, t.owner, t.kind) / 10;
                         let want = if afford { (before + 1).min(10) } else { before };
                         r.check("repair.hp", hp_after == want, || tag(c, format!("{} {before} -> {hp_after}", t.kind)));
-                        let cost = if want > before { tables().unit(t.kind).cost as i64 / 10 } else { 0 };
+                        let cost = if want > before { libaw::sim::owner_price(s, t.owner, t.kind) / 10 } else { 0 }; // at the owner's price (Kanbei 120%)
                         let have = s.player(t.owner).map(|p| p.funds).unwrap_or(0);
                         r.check("repair.funds", funds == have - cost, || {
                             tag(c, format!("{} repair: {have} - {cost} vs {funds}", t.kind))
@@ -983,6 +983,13 @@ fn check_repairs(s: &State, before: &BTreeMap<UnitId, Unit>, a: &Value, r: &mut 
         // 10.0 changes nothing on display, and AWBW lists every full-HP unit it services.)
         let ours = (u.hp.display_lo(), u.hp.display_hi()) != (b.hp.display_lo(), b.hp.display_hi());
         let theirs = rec.get(id);
+        if u.dived && ours && theirs.is_none() {
+            // A dived Sub's repair is made and paid for (the next turn shows the HP and the
+            // funds) but left out of the list, as hidden units are (11 games, e.g.
+            // game-1675204 day 12).
+            r.skip("repair: dived unit unlisted");
+            continue;
+        }
         if r.fog && ours && theirs.is_none() {
             // Fog games' repair lists are incomplete (and repeat entries); the next turn's
             // HP compare still checks the repair.
