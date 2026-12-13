@@ -70,3 +70,25 @@ fn turns_without_an_engine_action_are_refused() {
     let r = replay_turn(&t, &t.clone(), None, false, &mut TurnLog::default(), &mut |_, _| {});
     assert_eq!(r.err().as_deref(), Some("no NextTurn"));
 }
+
+/// Funds per property come from a player's income over its income properties. Early in a game
+/// the player to move may have none yet (AWBW lists income 0): take another player's instead
+/// (high-funds games read as 1000 a property on day 2, before; 37 next-funds misses).
+#[test]
+fn funds_per_property_from_another_player_when_the_current_has_no_income() {
+    let t = fixture();
+    let want = state_from(&t).funds_per_property;
+    assert!(want > 0);
+    let mut t2 = t.clone();
+    let cur = num(&t2["gameState"]["currentTurnPId"]).to_string();
+    let others: Vec<String> = t2["gameState"]["players"].as_object().unwrap().keys().filter(|k| **k != cur).cloned().collect();
+    t2["gameState"]["players"][&cur]["players_income"] = json!(0);
+    // Twice the funds: the others' income says 2000 a property.
+    for k in &others {
+        let inc = num(&t2["gameState"]["players"][k]["players_income"]);
+        t2["gameState"]["players"][k]["players_income"] = json!(inc * 2);
+    }
+    let co = |k: &String| t2["gameState"]["players"][k]["co_name"].as_str().unwrap_or("").to_string();
+    let bonus = libaw::co::property_fund_increase(&co(&others[0]));
+    assert_eq!(state_from(&t2).funds_per_property, 2 * (want + bonus) - bonus);
+}

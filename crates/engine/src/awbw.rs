@@ -208,15 +208,21 @@ pub fn state_from(turn: &Value) -> State {
         weather_seed: 0,
         weather: gs["gameWeather"]["code"].as_str().and_then(|c| c.chars().next()).unwrap_or('C'),
     };
-    // Funds per property: the current player's income over its income properties.
-    if let Some(p) = items(&gs["players"]).into_iter().find(|p| num(&p["players_id"]) as u32 == current) {
+    // Funds per property: a player's income over its income properties, the current player's
+    // first. Early on the current player may have no income yet (only an HQ that AWBW lists
+    // with income 0, game-1659025 day 2): then take the first other player that has some.
+    let mut ps = items(&gs["players"]);
+    ps.sort_by_key(|p| num(&p["players_id"]) as u32 != current);
+    for p in ps {
+        let pid = num(&p["players_id"]) as u32;
         let n = s.buildings.values()
-            .filter(|b| b.owner == Some(current) && crate::rules::is_income_property(b.terrain))
+            .filter(|b| b.owner == Some(pid) && crate::rules::is_income_property(b.terrain))
             .count() as i64;
         let inc = num(&p["players_income"]);
         if n > 0 && inc > 0 && inc % n == 0 {
             let co = p["co_name"].as_str().unwrap_or("");
             s.funds_per_property = inc / n - crate::co::property_fund_increase(co);
+            break;
         }
     }
     let _ = tables();
