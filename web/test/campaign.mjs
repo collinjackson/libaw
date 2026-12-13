@@ -30,14 +30,14 @@ assert.equal(info.acts, false);
 assert.equal(c.game.state.players.find((p) => p.id === P.player).funds, 8000);
 const builds = new Set(last('turn').legal.filter((a) => a.type === 'build').map((a) => a.unit));
 assert.deepEqual([...builds].sort(), ['Infantry', 'Mech']);
-const menu = await c.request({ type: 'build_menu', game: 'plan', at: [2, 10] });
+const menu = await c.request({ type: 'build_menu', game: 'plan', at: [4, 11] });
 assert.ok(menu.locked.some((l) => l.kind === 'Tank' && /Destroy 3/.test(l.hint)), JSON.stringify(menu.locked));
 // The orders list the first objectives with their rewards; the door is the final one, sealed.
 const html = ordersHTML(info);
 assert.match(html, /Launch a silo &mdash; <b>\+2,000 G<\/b>/);
 assert.match(html, /sealed until Sturm arrives/);
 // A launch pays.
-const launch = last('turn').legal.find((a) => a.then?.type === 'launch' && a.then.target.join(',') === '3,5');
+const launch = last('turn').legal.find((a) => a.then?.type === 'launch' && a.then.target.join(',') === '5,6');
 await c.request({ type: 'act', game: 'plan', action: launch });
 await tick();
 assert.deepEqual(last('event').campaign.completed, [[1, 2000]]);

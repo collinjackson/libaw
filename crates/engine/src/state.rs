@@ -245,6 +245,10 @@ impl State {
         self.terrain[y as usize * self.width as usize + x as usize]
     }
     pub fn in_bounds(&self, x: i32, y: i32) -> bool {
+        // A campaign's part of the map not yet in play is off the map.
+        if let Some((rx, ry, rw, rh)) = self.campaign.as_ref().and_then(|c| c.region) {
+            return x >= rx as i32 && y >= ry as i32 && x < (rx + rw) as i32 && y < (ry + rh) as i32;
+        }
         x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32
     }
     /// The visible (not carried) unit standing on a tile.

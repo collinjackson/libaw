@@ -80,6 +80,8 @@ fn terrain_of(ch: char) -> Option<(u16, Option<PlayerId>)> {
         'P' => (41, Some(PLAYER)),
         'H' => (42, Some(PLAYER)),
         'c' => (43, Some(TARGETS)),
+        'a' => (36, None),
+        'q' => (37, None),
         'M' => (1201, None),
         'K' => (1200, Some(TARGETS)),
         'b' => (92, Some(TARGETS)),
@@ -127,13 +129,19 @@ fn player(id: PlayerId, order: u32, co: &str, funds: i64) -> Player {
 /// unknown name, plays without one). CO powers are off.
 pub fn sandbox(co: &str, target_co: &str) -> State {
     let rows: Vec<Vec<char>> = MAP.iter().map(|r| r.chars().collect()).collect();
+    on_map(&rows, (0, 0), co, target_co)
+}
+
+/// A state on `rows` (the legend above) with the practice map's units, moved by `origin` (where
+/// the practice map's top-left corner lies in `rows`).
+fn on_map(rows: &[Vec<char>], origin: (u16, u16), co: &str, target_co: &str) -> State {
     let (w, h) = (rows[0].len(), rows.len());
     let mut terrain = vec![1u16; w * h];
     let mut buildings = BTreeMap::new();
     for (y, row) in rows.iter().enumerate() {
         for (x, &ch) in row.iter().enumerate() {
             let tid = if ch == 'r' {
-                road_id(&rows, x, y)
+                road_id(rows, x, y)
             } else {
                 let (tid, owner) = terrain_of(ch).unwrap_or_else(|| panic!("practice map: unknown {ch:?}"));
                 if crate::data::tables().tile(tid).building.is_some() {
@@ -145,7 +153,7 @@ pub fn sandbox(co: &str, target_co: &str) -> State {
         }
     }
     let units = UNITS.iter().enumerate()
-        .map(|(i, &(owner, kind, x, y))| (i as UnitId + 1, unit(i as UnitId + 1, owner, kind, x, y)))
+        .map(|(i, &(owner, kind, x, y))| (i as UnitId + 1, unit(i as UnitId + 1, owner, kind, x + origin.0, y + origin.1)))
         .collect();
     State {
         width: w as u16,
@@ -240,7 +248,9 @@ fn turn_start_free(s: &mut State, free: &[(UnitType, u16, u16)]) -> Vec<UnitType
 fn place(s: &mut State, free: &[(UnitType, u16, u16)]) -> Vec<UnitType> {
     let mut built = vec![];
     let mut next = s.units.keys().max().copied().unwrap_or(0) + 1;
+    let o = origin(s);
     for &(kind, x, y) in free {
+        let (x, y) = (x + o.0, y + o.1);
         let mt = kind.info().move_type;
         let free = |s: &State, x: u16, y: u16| s.unit_at(x, y).is_none()
             && crate::data::tables().tile(s.terrain[y as usize * s.width as usize + x as usize]).move_cost(mt).is_some();
@@ -283,6 +293,15 @@ pub struct Campaign {
     pub launches: u32,
     /// Objectives completed (OBJECTIVES' ids).
     pub done: Vec<u8>,
+    /// Where the practice map's top-left corner lies on the campaign's map (the battlefield; its
+    /// megabase, doors and free units are placed from here).
+    #[serde(default)]
+    pub origin: (u16, u16),
+    /// The part of the map in play (x, y, w, h); None: all of it. Outside it the map is off
+    /// limits: `State::in_bounds` says no, so nothing moves, shoots, unloads or lands there; its
+    /// buildings are neutral until revealed (no income, no builds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<(u16, u16, u16, u16)>,
 }
 
 /// One of Black Hole's phases: it starts at the start of Orange Star's turn on `day`, or once
@@ -302,28 +321,35 @@ pub struct Phase {
     /// The Field Orders' news, and Sturm's line.
     pub news: &'static str,
     pub line: &'static str,
+    /// Whether the rest of the map comes into play as the phase starts (`Campaign::region` goes,
+    /// REVEAL_GRANTS become Black Hole's).
+    pub reveal: bool,
 }
 
-pub const PHASES: [Phase; 5] = [
-    Phase { day: 1, kills: None, acts: false, builds: Some(&[]), income: Some(0), co: "No CO", free: &[], news: "", line: "" },
+pub const PHASES: [Phase; 6] = [
+    Phase { day: 1, kills: None, acts: false, builds: Some(&[]), income: Some(0), co: "No CO", free: &[], news: "", line: "", reveal: false },
     Phase { day: 3, kills: None, acts: true, builds: Some(&[]), income: Some(0), co: "No CO", free: &[],
         news: "Black Hole is on the move: its units now attack, and a unit you attack shoots back if it survives. Woods and mountains cut the damage a unit takes.",
-        line: "Enough waiting. Black Hole advances!" },
+        line: "Enough waiting. Black Hole advances!", reveal: false },
     Phase { day: 5, kills: Some(3), acts: true, builds: Some(&[UnitType::Infantry]), income: Some(2000), co: "No CO",
         free: &[(UnitType::Infantry, 2, 3), (UnitType::Infantry, 3, 3), (UnitType::Infantry, 4, 3)],
         news: "The megabase has started building Infantry (2,000 G a day), and three have come out at its doors. A unit standing on a door stops that door building.",
-        line: "The megabase wakes. Infantry, roll out!" },
+        line: "The megabase wakes. Infantry, roll out!", reveal: false },
+    Phase { day: 6, kills: Some(6), acts: true, builds: Some(&[UnitType::Infantry]), income: Some(2000), co: "No CO",
+        free: &[(UnitType::Cruiser, 8, 3)],
+        news: "The fog lifts: our scouts report a harbor and an airfield to the south. We're on an island! Take the port and the airport for ships and planes. Black Hole holds a port across the water to the east.",
+        line: "So you found the sea. My navy has been waiting.", reveal: true },
     Phase { day: 7, kills: Some(10), acts: true, builds: Some(&[UnitType::Infantry, UnitType::Tank, UnitType::BCopter]), income: Some(3000), co: "No CO",
         free: &[(UnitType::Tank, 2, 3)],
         news: "Black Hole's megabase now builds Tanks and B-Copters (3,000 G a day), and a Tank has rolled out.",
-        line: "Armor! Copters! Now it gets interesting." },
+        line: "Armor! Copters! Now it gets interesting.", reveal: false },
     Phase { day: 10, kills: None, acts: true, builds: None, income: None, co: "Sturm", free: &[(UnitType::BCopter, 3, 3)],
         news: "Sturm has taken command himself: full production at 4,000 G a day, and his troops take our fire well and cross any ground like road.",
-        line: "Enough games. I'll handle you personally." },
+        line: "Enough games. I'll handle you personally.", reveal: false },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Goal { Launch(u32), Kills(u32), Day(u32), Door }
+pub enum Goal { Launch(u32), Kills(u32), Day(u32), Door, Capture(u16, u16) }
 
 /// An objective in the Field Orders: shown from phase `shown`, completing it wires `reward` and
 /// unlocks `unlocks` for Orange Star to build.
@@ -339,18 +365,18 @@ pub struct Objective {
 }
 
 /// The phase from which the megabase's doors can be captured (they're sealed before).
-pub const DOORS_OPEN: u8 = 4;
+pub const DOORS_OPEN: u8 = 5;
 
 /// Whether `at` is a megabase door the campaign still has sealed.
 pub fn sealed(s: &State, at: (u16, u16)) -> bool {
-    s.campaign.as_ref().is_some_and(|c| c.phase < DOORS_OPEN) && MEGABASE_DOORS.contains(&at)
+    s.campaign.as_ref().is_some_and(|c| c.phase < DOORS_OPEN) && doors(s).contains(&at)
 }
 
 /// What Orange Star builds from the start.
 pub const STARTER: [UnitType; 2] = [UnitType::Infantry, UnitType::Mech];
 pub const CAMPAIGN_FUNDS: i64 = 8_000;
 
-pub const OBJECTIVES: [Objective; 6] = {
+pub const OBJECTIVES: [Objective; 8] = {
     use UnitType as U;
     [
         Objective { id: 1, text: "Launch a silo", reward: 2000, shown: 0, goal: Goal::Launch(1), unlocks: &[] },
@@ -358,17 +384,66 @@ pub const OBJECTIVES: [Objective; 6] = {
         Objective { id: 3, text: "Survive to day 4", reward: 3000, shown: 1, goal: Goal::Day(4), unlocks: &[U::Tank, U::Artillery, U::Recon] },
         Objective { id: 4, text: "Destroy 8 Black Hole units", reward: 5000, shown: 2, goal: Goal::Kills(8), unlocks: &[U::AntiAir, U::BCopter, U::APC] },
         Objective { id: 5, text: "Survive to day 9", reward: 6000, shown: 2, goal: Goal::Day(9), unlocks: &[U::MdTank, U::Rocket] },
+        Objective { id: 7, text: "Capture the harbor's port", reward: 4000, shown: 3, goal: Goal::Capture(PORT.0, PORT.1), unlocks: &[U::Lander, U::Cruiser, U::Sub] },
+        Objective { id: 8, text: "Capture the airfield", reward: 4000, shown: 3, goal: Goal::Capture(AIRPORT.0, AIRPORT.1), unlocks: &[U::TCopter, U::BCopter, U::Fighter] },
         Objective { id: 6, text: "Capture a megabase door", reward: 0, shown: DOORS_OPEN, goal: Goal::Door, unlocks: &[] },
     ]
 };
 
+/// The campaign's map: the practice map (`#`, ISLAND_AT) is the north of an island, with a coast
+/// to the south (a neutral port, airport and two cities) and Black Hole's islet across the water
+/// to the east (neutral until REVEAL_GRANTS makes it Black Hole's). Only the battlefield is in
+/// play until the reveal phase. Legend as MAP's, plus `~` sea, `s` shoal, `n` city, `a` airport,
+/// `q` port (neutral).
+const ISLAND: [&str; 16] = [
+    "~~~~~~~~~~~~~",
+    "~~########~~~",
+    "~~########~~~",
+    "~~########~s~",
+    "~~########~qa",
+    "~~########~fn",
+    "~~########~~~",
+    "~~########~~~",
+    "~~########~~~",
+    "~~########~~~",
+    "~~########~~~",
+    "~~########~~~",
+    "~s.r.n..r.s~~",
+    "~sarrrrrr.s~~",
+    "~~s..n.q.s~~~",
+    "~~~~~~~~~~~~~",
+];
+pub const ISLAND_AT: (u16, u16) = (2, 1);
+/// The coast's port and airport (the reveal's objectives).
+pub const PORT: (u16, u16) = (7, 14);
+pub const AIRPORT: (u16, u16) = (2, 13);
+/// Black Hole's islet: its buildings become Black Hole's at the reveal (terrain ids: BH port,
+/// airport, city).
+pub const REVEAL_GRANTS: [(u16, u16, u16); 3] = [(11, 4, 94), (12, 4, 93), (12, 5, 91)];
+
 /// The campaign at day 1, Orange Star to move.
 pub fn campaign_start() -> State {
-    let mut s = sandbox("No CO", "No CO");
+    let rows: Vec<Vec<char>> = ISLAND.iter().enumerate().map(|(y, r)| r.chars().enumerate().map(|(x, ch)| {
+        if ch != '#' { return ch; }
+        MAP[y - ISLAND_AT.1 as usize].as_bytes()[x - ISLAND_AT.0 as usize] as char
+    }).collect()).collect();
+    let mut s = on_map(&rows, ISLAND_AT, "No CO", "No CO");
     s.player_mut(PLAYER).unwrap().funds = CAMPAIGN_FUNDS;
-    s.campaign = Some(Campaign::default());
+    let (w, h) = (MAP[0].len() as u16, MAP.len() as u16);
+    s.campaign = Some(Campaign { origin: ISLAND_AT, region: Some((ISLAND_AT.0, ISLAND_AT.1, w, h)), ..Campaign::default() });
     set_quotas(&mut s);
     s
+}
+
+/// Where the practice map's top-left corner lies on `s`'s map ((0, 0) but in the campaign).
+pub fn origin(s: &State) -> (u16, u16) {
+    s.campaign.as_ref().map_or((0, 0), |c| c.origin)
+}
+
+/// The megabase's doors on `s`'s map.
+pub fn doors(s: &State) -> [(u16, u16); 3] {
+    let o = origin(s);
+    MEGABASE_DOORS.map(|(x, y)| (x + o.0, y + o.1))
 }
 
 /// The quotas from the campaign's phase and objectives done.
@@ -395,6 +470,8 @@ pub struct Report {
     pub completed: Vec<(u8, i64)>,
     pub shown: Vec<u8>,
     pub built: Vec<UnitType>,
+    /// The rest of the map came into play.
+    pub revealed: bool,
 }
 
 fn complete(s: &mut State, id: u8, r: &mut Report) {
@@ -415,6 +492,7 @@ fn check(s: &mut State, r: &mut Report) {
             Goal::Kills(n) => c.kills >= n,
             Goal::Day(n) => s.current == PLAYER && s.day >= n,
             Goal::Door => false,
+            Goal::Capture(x, y) => s.buildings.get(&(x, y)).and_then(|b| b.owner) == Some(PLAYER),
         };
         if met { complete(s, o.id, r); }
     }
@@ -442,6 +520,13 @@ pub fn campaign_turn_start(s: &mut State) -> Report {
         let bh = s.player_mut(TARGETS).unwrap();
         let co = player(TARGETS, bh.order, next.co, bh.funds);
         (bh.co, bh.cop_cost, bh.scop_cost) = (co.co, co.cop_cost, co.scop_cost);
+        if next.reveal {
+            s.campaign.as_mut().unwrap().region = None;
+            for (x, y, t) in REVEAL_GRANTS {
+                if let Some(b) = s.buildings.get_mut(&(x, y)) { b.terrain = t; b.owner = Some(TARGETS); }
+            }
+            r.revealed = true;
+        }
         r.built.extend(place(s, next.free));
     }
     r.shown = OBJECTIVES.iter().filter(|o| r.phase.is_some() && o.shown > phase0 && o.shown <= s.campaign.as_ref().unwrap().phase).map(|o| o.id).collect();
@@ -462,8 +547,8 @@ pub fn campaign_after(before: &State, a: &crate::actions::Action, s: &mut State)
     if !joined { c.kills += lost; }
     if before.current == PLAYER && matches!(a, Action::Move { then: Then::Launch { .. }, .. }) { c.launches += 1; }
     let builds = PHASES[c.phase as usize].builds.is_none_or(|b| !b.is_empty());
-    let doors = MEGABASE_DOORS.iter().all(|d| s.buildings.get(d).and_then(|b| b.owner) == Some(TARGETS));
-    if !builds && doors {
+    let held = doors(s).iter().all(|d| s.buildings.get(d).and_then(|b| b.owner) == Some(TARGETS));
+    if !builds && held {
         if let Some(p) = s.player_mut(TARGETS) { p.eliminated = false; }
     }
     check(s, &mut r);
@@ -517,7 +602,7 @@ mod tests {
         assert!(builds.contains(&UnitType::Tank) && builds.contains(&UnitType::Artillery));
         assert!(!builds.contains(&UnitType::Neotank), "15,000 doesn't buy a Neotank");
         // An Infantry reaches a loaded silo on day 1 and can launch it at Black Hole's outposts.
-        assert!(acts.iter().any(|a| matches!(a, Action::Move { then: Then::Launch { target: (3, 5) }, .. })));
+        assert!(acts.iter().any(|a| matches!(a, Action::Move { then: Then::Launch { target: (5, 6) }, .. })));
         // Nothing enters the megabase's walls.
         assert!(s.units.values().all(|u| crate::data::tables().tile(s.terrain[u.y as usize * 8 + u.x as usize]).r#move.iter().any(|m| m.is_some())));
     }
@@ -558,16 +643,50 @@ mod tests {
         assert_eq!(s.player(PLAYER).unwrap().funds, CAMPAIGN_FUNDS);
         let builds: Vec<U> = legal_actions(&s).iter().filter_map(|a| match a { Action::Build { kind, .. } => Some(*kind), _ => None }).collect();
         assert!(builds.contains(&U::Infantry) && builds.contains(&U::Mech) && !builds.contains(&U::Tank), "{builds:?}");
-        let menu: Vec<U> = crate::actions::build_menu(&s, (2, 10)).into_iter().map(|(k, _)| k).collect();
+        let menu: Vec<U> = crate::actions::build_menu(&s, (4, 11)).into_iter().map(|(k, _)| k).collect();
         assert_eq!(menu, vec![U::Infantry, U::Mech]);
         assert!(campaign_locked(&s).contains(&(U::Tank, "Destroy 3 Black Hole units")));
         // The engine refuses a locked build.
         let mut t = s.clone();
-        assert!(!legal_actions(&t).contains(&Action::Build { at: (2, 10), kind: U::Tank }));
+        assert!(!legal_actions(&t).contains(&Action::Build { at: (4, 11), kind: U::Tank }));
         // Black Hole builds nothing and earns nothing yet.
         crate::sim::step(&mut t, &Action::EndTurn, &mut |lo: i32, _| lo).unwrap();
         assert_eq!(t.player(TARGETS).unwrap().funds, 0);
         assert!(!legal_actions(&t).iter().any(|a| matches!(a, Action::Build { .. })));
+    }
+
+    #[test]
+    fn the_island_is_off_limits_until_the_reveal() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        // The coast below the HQ row is off the map: no move, unload or launch reaches it, and its
+        // buildings are neutral (no income, no builds).
+        assert!(!s.in_bounds(3, 12) && s.in_bounds(3, 11) && !s.in_bounds(1, 5));
+        let o = origin(&s);
+        s.units.insert(80, unit(80, PLAYER, U::Recon, 3, 11));
+        assert!(!legal_actions(&s).iter().any(|a| match a {
+            Action::Move { path, then, .. } => path.iter().any(|p| p.1 > 11 || p.0 < o.0 || p.0 > 9)
+                || matches!(then, Then::Launch { target } if target.1 > 11),
+            _ => false }));
+        assert!(REVEAL_GRANTS.iter().all(|g| s.buildings[&(g.0, g.1)].owner.is_none()));
+        // The reveal (day 6): the whole map, Black Hole's islet, the coast's objectives.
+        s.units.remove(&80);
+        let mut shown = vec![];
+        let mut revealed = false;
+        while s.day < 6 || s.current != PLAYER {
+            let r = end_turn(&mut s);
+            revealed |= r.revealed;
+            shown.extend(r.shown);
+        }
+        assert!(revealed && s.campaign.as_ref().unwrap().region.is_none() && s.in_bounds(3, 12));
+        assert!(shown.contains(&7) && shown.contains(&8));
+        assert!(REVEAL_GRANTS.iter().all(|g| s.buildings[&(g.0, g.1)].owner == Some(TARGETS)));
+        assert!(s.units.values().any(|u| u.owner == TARGETS && u.kind == U::Cruiser));
+        // Capturing the port: +4,000, ships unlocked.
+        let before = s.clone();
+        s.buildings.get_mut(&PORT).unwrap().owner = Some(PLAYER);
+        let r = campaign_after(&before, &Action::EndTurn, &mut s);
+        assert!(r.completed.contains(&(7, 4000)) && s.quota_allows(PLAYER, U::Lander));
     }
 
     fn end_turn(s: &mut State) -> Report {
@@ -580,7 +699,7 @@ mod tests {
         use UnitType as U;
         let mut s = campaign_start();
         // A launch: +2,000.
-        let launch = legal_actions(&s).into_iter().find(|a| matches!(a, Action::Move { then: Then::Launch { target: (3, 5) }, .. })).unwrap();
+        let launch = legal_actions(&s).into_iter().find(|a| matches!(a, Action::Move { then: Then::Launch { target: (5, 6) }, .. })).unwrap();
         let b = s.clone();
         crate::sim::step(&mut s, &launch, &mut |lo: i32, _| lo).unwrap();
         let r = campaign_after(&b, &launch, &mut s);
@@ -610,16 +729,20 @@ mod tests {
         // The doors are sealed until the armor phase.
         let mut d = s.clone();
         d.units.retain(|_, u| u.owner == PLAYER);
-        d.units.insert(90, unit(90, PLAYER, U::Infantry, 3, 4));
+        let o = origin(&d);
+        d.units.insert(90, unit(90, PLAYER, U::Infantry, 3 + o.0, 4 + o.1));
         let caps = |d: &State| legal_actions(d).iter().any(|a| matches!(a, Action::Move { unit: 90, then: Then::Capture, .. }));
         assert!(!caps(&d));
         d.campaign.as_mut().unwrap().phase = DOORS_OPEN;
         assert!(caps(&d));
         // Day 7 armor (a Tank rolls out), day 10 Sturm, full production (and the doors open).
-        for _ in 4..8 { end_turn(&mut s); end_turn(&mut s); }
+        for _ in 4..6 { end_turn(&mut s); end_turn(&mut s); }
         assert_eq!(s.campaign.as_ref().unwrap().phase, 3);
-        for _ in 8..11 { end_turn(&mut s); end_turn(&mut s); }
+        assert!(s.campaign.as_ref().unwrap().region.is_none(), "day 6: the island is revealed");
+        for _ in 6..8 { end_turn(&mut s); end_turn(&mut s); }
         assert_eq!(s.campaign.as_ref().unwrap().phase, 4);
+        for _ in 8..11 { end_turn(&mut s); end_turn(&mut s); }
+        assert_eq!(s.campaign.as_ref().unwrap().phase, 5);
         assert_eq!(s.player(TARGETS).unwrap().co, Co::from_name("Sturm").unwrap());
         assert!(s.quotas.iter().all(|q| q.player != TARGETS));
     }
@@ -644,6 +767,7 @@ mod tests {
         let enemy_value = |s: &State, at: (u16, u16)| s.units.values().filter(|u| u.owner == TARGETS && crate::rules::dist((u.x, u.y), at) <= 2)
             .map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
         let mut low = usize::MAX;
+        let (oy, doors) = (origin(&s).1, doors(&s));
         for _ in 0..4000 {
             if let Some(w) = crate::sim::winner(&s) { return ((w == PLAYER.to_string()).then_some(s.day), low); }
             if s.day > max { return (None, low); }
@@ -652,7 +776,7 @@ mod tests {
                 let acts = legal_actions(&s);
                 let launch = acts.iter().filter_map(|a| match a { Action::Move { then: Then::Launch { target }, .. } => Some((enemy_value(&s, *target), a)), _ => None })
                     .filter(|(v, _)| *v >= 3000).max_by_key(|(v, _)| *v).map(|(_, a)| a.clone());
-                let door = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Capture, path, .. } if MEGABASE_DOORS.contains(path.last().unwrap()))).cloned();
+                let door = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Capture, path, .. } if doors.contains(path.last().unwrap()))).cloned();
                 let worth = |o| s.units.values().filter(|u| u.owner == o).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
                 let hold = worth(TARGETS) * 10 > worth(PLAYER) * 4;
                 let count = |k| s.units.values().filter(|u| u.owner == PLAYER && u.kind == k).count();
@@ -660,7 +784,7 @@ mod tests {
                     else if count(UnitType::Artillery) < count(UnitType::Tank) { UnitType::Artillery } else { UnitType::Tank };
                 let gain: Vec<(f64, Action)> = crate::baseline::ranked(&s);
                 let fights = |u: UnitId| gain.iter().any(|(_, a)| matches!(a, Action::Move { unit, then: Then::Attack { .. }, .. } if *unit == u));
-                let to_door = |p: (u16, u16)| MEGABASE_DOORS.iter().map(|&d| crate::rules::dist(p, d)).min().unwrap_or(0);
+                let to_door = |p: (u16, u16)| doors.iter().map(|&d| crate::rules::dist(p, d)).min().unwrap_or(0);
                 let march = acts.iter().filter_map(|a| match a {
                     Action::Move { unit, path, then: Then::Wait } if s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) && !fights(u.id))
                         && to_door(*path.last().unwrap()) + 1 < to_door(path[0]) => Some((to_door(*path.last().unwrap()), a.clone())),
@@ -668,9 +792,9 @@ mod tests {
                 }).min_by_key(|(d, _)| *d).map(|(_, a)| a);
                 launch.or(door).or(march).unwrap_or_else(|| gain.into_iter().map(|(_, a)| a).find(|a| match a {
                     Action::Build { kind, .. } => *kind == want || (*kind == UnitType::Infantry && s.player(PLAYER).unwrap().funds < 6000),
-                    Action::Move { then: Then::Attack { .. }, unit, path } => !hold || path.last().unwrap().1 >= 6
+                    Action::Move { then: Then::Attack { .. }, unit, path } => !hold || path.last().unwrap().1 >= 6 + oy
                         || s.units.get(unit).is_some_and(|u| u.kind == UnitType::Artillery),
-                    Action::Move { path, unit, .. } => !hold || path.last().unwrap().1 >= 7 || s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) || (u.y < 7 && path.len() == 1)),
+                    Action::Move { path, unit, .. } => !hold || path.last().unwrap().1 >= 7 + oy || s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) || (u.y < 7 + oy && path.len() == 1)),
                     _ => true,
                 }).unwrap_or(Action::EndTurn))
             } else if campaign_acts(&s) { crate::baseline::choose(&s) } else { Action::EndTurn };

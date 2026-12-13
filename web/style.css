@@ -207,3 +207,6 @@ html.no-power .fx-power-bar, html.no-power .fx-power { display: none !important;
 .utip { position: fixed; z-index: 45; pointer-events: none; background: rgba(20, 18, 28, .92); color: #fff; font: 12.5px/1.35 system-ui, sans-serif;
   padding: 5px 8px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.3); white-space: nowrap; }
 .utip span { opacity: .75; }
+
+/* Board.view: the part of the map not in play (a campaign's), covered by the page's background. */
+.veil rect { fill: var(--bg); }

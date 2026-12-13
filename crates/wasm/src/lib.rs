@@ -303,8 +303,9 @@ pub fn practice_start(opts: &str) -> String {
     let s = if o["campaign"].as_bool() == Some(true) { libaw::practice::campaign_start() }
         else { libaw::practice::sandbox(o["co"].as_str().unwrap_or("No CO"), o["target_co"].as_str().unwrap_or("No CO")) };
     let (x, y, w, h) = libaw::practice::MEGABASE;
+    let o = libaw::practice::origin(&s);
     done(&s, json!({"player": libaw::practice::PLAYER, "targets": libaw::practice::TARGETS, "funds": libaw::practice::FUNDS,
-        "structures": [{"kind": "megabase", "x": x, "y": y, "w": w, "h": h, "doors": libaw::practice::MEGABASE_DOORS}]}))
+        "structures": [{"kind": "megabase", "x": x + o.0, "y": y + o.1, "w": w, "h": h, "doors": libaw::practice::doors(&s)}]}))
 }
 
 /// At the start of each turn of a practice game (`practice::turn_start`): the megabase's free
@@ -345,7 +346,10 @@ pub fn practice_campaign(state: &str) -> String {
     let Some(c) = &s.campaign else { return "null".into() };
     let ph = p::PHASES[c.phase as usize];
     json!({"phase": c.phase, "acts": ph.acts, "news": ph.news, "line": ph.line, "kills": c.kills, "launches": c.launches,
-        "doors_open": c.phase >= p::DOORS_OPEN,
+        "doors_open": c.phase >= p::DOORS_OPEN, "doors": p::doors(&s),
+        // The part of the map in play ({x, y, w, h}; null: all), for the page's camera.
+        "region": c.region.map(|(x, y, w, h)| json!({"x": x, "y": y, "w": w, "h": h})),
+        "reveal_phase": p::PHASES.iter().position(|x| x.reveal),
         "phases": p::PHASES.iter().map(|x| json!({"news": x.news, "line": x.line})).collect::<Vec<_>>(),
         "objectives": p::OBJECTIVES.iter().map(|o| json!({"id": o.id, "text": o.text, "reward": o.reward,
             "shown": o.shown <= c.phase, "done": c.done.contains(&o.id), "phase": o.shown})).collect::<Vec<_>>(),

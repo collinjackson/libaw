@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>libaw practice</title>
+  <title>libaw campaign</title>
   <link rel="stylesheet" href="style.css">
   <script src="js/theme.js"></script>
   <style>
@@ -104,6 +104,7 @@
     details.orders:not([open]) .fold::before { content: "un"; }
     .orders .memo { padding: 0 16px 14px; font: 13.5px/1.45 "Courier New", ui-monospace, monospace; }
     .orders .memo p { margin: 0 0 8px; }
+    .orders .memo .op { margin: 0 0 4px; font-size: 15px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
     .orders .memo .hd { font-size: 11.5px; letter-spacing: .06em; border-bottom: 1px dashed #8a7550; padding-bottom: 6px; }
     .orders .memo ol { margin: 0 0 8px; padding-left: 20px; }
     .orders .memo li { margin-bottom: 4px; }
@@ -146,7 +147,7 @@
 </head>
 <body data-planner="1" data-practice="1">
   <header class="top">
-    <div class="brand"><span class="logo">◆</span> libaw <small>practice</small></div>
+    <div class="brand"><span class="logo">◆</span> libaw <small id="brand-mode">campaign</small></div>
     <div class="turninfo" id="turninfo">loading…</div>
     <div class="army-top practice-only" id="p-top">Your army: <b>Orange Star</b> <span class="sw os"></span> · <b id="p-gold">–</b> G</div>
     <div class="actions">
@@ -162,7 +163,7 @@
 
   <main class="layout">
     <section class="boardwrap" id="boardwrap">
-      <div class="empty" id="empty"><h2>Practice</h2><p>Loading the engine…</p></div>
+      <div class="empty" id="empty"><h2>Campaign</h2><p>Loading the engine…</p></div>
       <svg id="board" class="board" hidden></svg>
       <div class="menu" id="menu" hidden></div>
       <div class="banner" id="banner" hidden></div>

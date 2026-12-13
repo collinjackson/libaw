@@ -386,7 +386,7 @@ export class LocalConn {
       } catch (e) {
         // A hosted bot's illegal answer: the greedy bot plays this action instead.
         if (this.botKind(player) === 'hosted' && action.type !== 'end_turn') {
-          this.hostedFailed(g, 'its move was refused');
+          this.hostedFailed(g, 'its move was refused', true);   // e.g. a square the campaign has off limits
           try { this.apply(this.engineMove(g), out); } catch { this.apply({ type: 'end_turn' }, out); }
         } else {
           this.onMessage({ type: 'error', message: `bot move refused (${e.message}); it ends its turn` });
@@ -427,9 +427,9 @@ export class LocalConn {
       return this.engineMove(g);
     }
   }
-  hostedFailed(g, why) {
+  hostedFailed(g, why, quiet = false) {
     g.hostedDown = `${g.state.day}:${g.state.current}`;
-    this.onMessage({ type: 'hosted', game: g.id, name: this.hosted?.name ?? 'The bot', ok: false, note: `${this.hosted?.name ?? 'The bot'} isn't answering (${why}); libaw's greedy bot plays this turn.` });
+    this.onMessage({ type: 'hosted', game: g.id, name: this.hosted?.name ?? 'The bot', ok: false, quiet, note: `${this.hosted?.name ?? 'The bot'} isn't answering (${why}); libaw's greedy bot plays this turn.` });
   }
 
   /** The engine's greedy baseline, one action at a time. */

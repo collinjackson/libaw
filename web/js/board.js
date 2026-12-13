@@ -185,8 +185,14 @@ export class Board {
     HEADROOM.set(s, { map: mapKey, h: this.headroom });
     const head = this.headroom;
     const foot = this.even ? head : 0;
-    setBox(s, 0, -head * TILE, state.width * TILE, (state.height + head + foot) * TILE);
-    s.style.aspectRatio = `${state.width} / ${state.height + head + foot}`;
+    // Board.view ({x, y, w, h} in tiles): the camera on part of the map (a campaign's area in play);
+    // the rest is veiled. Board.zoomView animates it.
+    const V = this.view ?? { x: 0, y: 0, w: state.width, h: state.height };
+    this._foot = foot;
+    if (!this._zooming) {
+      setBox(s, V.x * TILE, (V.y - head) * TILE, V.w * TILE, (V.h + head + foot) * TILE);
+      s.style.aspectRatio = `${V.w} / ${V.h + head + foot}`;
+    }
     const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
     // Anything that changes every tile's drawing starts the board afresh.
     const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(','), this.canvas];
@@ -229,6 +235,7 @@ export class Board {
     if (L.under.firstChild) L.under.replaceChildren();
     this.arriving(state);
     this.drawStructures();
+    this.drawVeil(state);
     this.drawUnits(state, { order, selected, mirrorOdd, cls });
     if (this._arrive) { this._arrive.open = false; if (!this._arrive.groups.size) this.arrived(); }
     this.art?.retime?.();
@@ -450,6 +457,52 @@ export class Board {
 
   /** Each structure's picture over its tiles, in libaw's art under either art set (AWBW has none):
    *  our own pixel art, standing a little over its top row. */
+  /** Covers the tiles outside Board.view (the page's background over them), over the terrain and
+   *  under everything else. */
+  drawVeil(state) {
+    const L = this.layers;
+    if (!L) return;
+    const V = this.view, sig = V ? `${state.width}x${state.height}:${V.x},${V.y},${V.w},${V.h}` : '';
+    if (L.veil && L.veil.parentNode === this.svg && this._vsig === sig) return;
+    this._vsig = sig;
+    L.veil?.remove();
+    L.veil = null;
+    if (!V) return;
+    L.veil = el('g', { class: 'veil', 'pointer-events': 'none' });
+    (L.structures ?? L.terrain).after(L.veil);
+    const W = state.width * TILE, H = state.height * TILE, pad = 40 * TILE;
+    const [x0, y0, x1, y1] = [V.x * TILE, V.y * TILE, (V.x + V.w) * TILE, (V.y + V.h) * TILE];
+    for (const [x, y, w, h] of [[-pad, -pad, W + 2 * pad, y0 + pad], [-pad, y1, W + 2 * pad, H - y1 + pad], [-pad, y0, x0 + pad, y1 - y0], [x1, y0, W - x1 + pad, y1 - y0]])
+      if (w > 0 && h > 0) el('rect', { x, y, width: w, height: h }, L.veil);
+  }
+
+  /** Moves the camera to `to` ({x, y, w, h} in tiles; null: the whole map) over `ms`, the veil
+   *  fading as it goes (at once with ms 0). */
+  zoomView(to, ms = 1200) {
+    const st = this.state;
+    if (!st) { this.view = to; return Promise.resolve(); }
+    const all = { x: 0, y: 0, w: st.width, h: st.height };
+    const from = this.view ?? all, end = to ?? all;
+    const head = this.headroom ?? 0, foot = this._foot ?? 0;
+    const apply = (b) => {
+      setBox(this.svg, b.x * TILE, (b.y - head) * TILE, b.w * TILE, (b.h + head + foot) * TILE);
+      this.svg.style.aspectRatio = `${b.w} / ${b.h + head + foot}`;
+    };
+    const finish = () => { this._zooming = false; this.view = to; apply(end); if (this.layers?.veil) this.layers.veil.style.opacity = ''; this.drawVeil(st); };
+    if (!ms || typeof requestAnimationFrame === 'undefined') { finish(); return Promise.resolve(); }
+    this._zooming = true;
+    const t0 = performance.now(), ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+    return new Promise((done) => {
+      const frame = (now) => {
+        const k = Math.min(1, (now - t0) / ms), f = ease(k);
+        apply({ x: from.x + (end.x - from.x) * f, y: from.y + (end.y - from.y) * f, w: from.w + (end.w - from.w) * f, h: from.h + (end.h - from.h) * f });
+        if (this.layers?.veil && !to) this.layers.veil.style.opacity = String(1 - f);
+        if (k < 1) requestAnimationFrame(frame); else { finish(); done(); }
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
   drawStructures() {
     const L = this.layers;
     if (!L) return;

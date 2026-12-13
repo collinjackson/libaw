@@ -193,7 +193,7 @@ function onMessage(m) {
     case 'hosted':
       // A hosted bot's answer (latency in the log) or its fallback note (once a turn).
       if (m.ok) log(`${m.name}: ${m.ms} ms`, 'muted');
-      else { log(m.note, 'err'); banner(m.note, 3200); }
+      else { log(m.note, 'err'); if (!m.quiet) banner(m.note, 3200); }
       break;
     case 'turn_steps':
       if (campaignOn() && m.game === ui.game) campaignTurn(m);
@@ -967,6 +967,9 @@ const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaig
 async function campaignRefresh() {
   if (!campaignOn()) return;
   try { camp.info = (await ui.conn.request({ type: 'campaign', game: ui.game })).info; } catch { return; }
+  // The reveal: the camera pulls back over the whole map (at once with reduced motion or no animation).
+  if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
+  else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
   const memo = $('p-practice')?.querySelector('.memo');
   if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired });
 }
@@ -1000,7 +1003,8 @@ function campaignTurn(m) {
   if (m.player === practiceMe()) { camp.mine = m; return; }
   const phaseThen = camp.phase;
   camp.phase = camp.news.at(-1)?.phase ?? camp.phase;
-  const line = camp.line ?? taunt({ phase: phaseThen, bh: m, mine: camp.mine, me: practiceMe(), him: m.player });
+  const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
+    bh: m, mine: camp.mine, me: practiceMe(), him: m.player });
   camp.line = null;
   if (line && !ui.over) showTaunt(line);
   if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
@@ -1177,6 +1181,7 @@ async function setupPractice() {
   if (hb && (/^https:\/\//.test(hb) || hb.startsWith(location.origin + '/'))) ui.conn.hosted = { url: hb, name: (params.get('botname') || 'The bot').slice(0, 40) };
   await waterReady;
   for (const id of ['p-practice', 'p-units-how']) if ($(id)) $(id).hidden = PLAN;
+  if ($('brand-mode') && (PLAN || HOSTMAP)) $('brand-mode').textContent = PLAN ? 'plan' : 'play';
   for (const el of document.querySelectorAll('.plan-only')) el.hidden = !PLAN;
   for (const el of document.querySelectorAll('.practice-only')) el.hidden = PLAN || HOSTMAP;
   // The Field Orders: open on the first visit; then as last left (phones: folded unless last left open).
@@ -1347,13 +1352,16 @@ async function practiceStart() {
     campaignReset();
     const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot' } });
     board.b.structures = ui.conn.game?.structures ?? [];
+    // The camera on the area in play (the rest of the island is veiled until the reveal).
+    const reg = ui.conn.game?.state?.campaign?.region;
+    board.b.view = reg ? { x: reg[0], y: reg[1], w: reg[2], h: reg[3] } : null;
     const j = await ui.conn.request({ type: 'join', game: c.game });
     Object.assign(ui, { game: c.game, me: j.player, spectator: false, info: j.info });
     plannerArt();
     practiceChart($('p-unit').value);
     await campaignRefresh();
     setOrders(true, { animate: false });
-    log('Practice: Orange Star against Black Hole. Follow the Field Orders.');
+    log('Campaign: Orange Star against Black Hole. Follow the Field Orders.');
   } catch (e) { log(`practice: ${e.message}`, 'err'); }
 }
 

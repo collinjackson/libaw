@@ -5,6 +5,8 @@
 // practice_campaign.
 
 export const DOORS = [[2, 3], [3, 3], [4, 3]];
+/** The campaign's name, at the head of the Field Orders. */
+export const OPERATION = 'Operation Hard Rain';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const G = (n) => `${Number(n).toLocaleString('en-US')} G`;
@@ -23,7 +25,8 @@ export function ordersHTML(info, { news = [], fresh = new Set(), wired = {} } = 
     const p = info.phases[phase];
     return p?.news ? `<p class="new${fresh.has(phase) ? ' fresh' : ''}"><span class="newstamp">New orders &middot; day ${day}</span> ${esc(p.news)}</p>` : '';
   }).join('');
-  return `<p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; FROM: ANDY</p>
+  return `<p class="op">${esc(OPERATION)}</p>
+<p class="hd">ORANGE STAR HQ &middot; TO: THE COMMANDER &middot; FROM: ANDY</p>
 <p><b>SITUATION.</b> Black Hole has raised a megabase to the north. Its outposts on the road are idle for now: use the quiet to learn the ropes. More orders will follow.</p>
 <ol class="how">
 <li>Tap a unit: blue squares are where it can go, red targets the enemies it can hit from there. Tap a square to move (or the unit itself to stay).</li>
@@ -59,8 +62,9 @@ const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 
 /** Sturm's line after Black Hole's turn, or null. `bh`: his turn ({start, steps, end, day});
  *  `mine`: Orange Star's turn before it (or null); `me`, `him`: their ids; `phase`: the
- *  campaign's phase during his turn (0: his outposts idle; 4: Sturm in command). */
-export function taunt({ phase = 4, bh, mine = null, me, him }) {
+ *  campaign's phase during his turn (0: his outposts idle); `sturm`: Sturm in command; `doors`:
+ *  the megabase's doors ([[x, y]], practice_campaign's). */
+export function taunt({ phase = 4, sturm = phase >= 4, doors = DOORS, bh, mine = null, me, him }) {
   const day = bh?.day ?? 1;
   // Idle: one bored line, the first time.
   if (phase === 0) return day === 1 ? 'Shooting at statues? Wake me when it’s a real fight.' : null;
@@ -70,7 +74,7 @@ export function taunt({ phase = 4, bh, mine = null, me, him }) {
   if (kills.length > 1) return pick(day, [`${kills.length} of your units, gone. Do they teach you anything at Orange Star?`, 'Two down in one turn. I’m almost bored.']);
   if (kills.length) return pick(day, [`Your ${kills[0].kind} folded like paper. Pathetic.`, `Scrap one ${kills[0].kind}. Do send more.`]);
   // Close to a door: nervous.
-  const near = Object.values(bh.end?.units ?? {}).find((u) => u.owner === me && u.carried_by == null && DOORS.some((d) => dist([u.x, u.y], d) <= 1));
+  const near = Object.values(bh.end?.units ?? {}).find((u) => u.owner === me && u.carried_by == null && doors.some((d) => dist([u.x, u.y], d) <= 1));
   if (near) return pick(day, [`W-what is that ${near.kind} doing by my door? Back off! …Please.`, 'Nobody touches my megabase. Nobody! Er… stay back.']);
   const hit = his.filter((f) => f.owner === me && f.pct > 0).sort((a, b) => b.pct - a.pct)[0];
   if (hit) return pick(day, [`${hit.pct}% off your ${hit.kind}. Is that armor or cardboard?`, `Your ${hit.kind} folded like paper. ${hit.pct}%. Pathetic.`]);
@@ -83,6 +87,6 @@ export function taunt({ phase = 4, bh, mine = null, me, him }) {
   if ((mine?.steps ?? []).some((s) => s.type === 'launch')) return 'You call that a silo? I barely felt it.';
   const ouch = ours.filter((f) => f.by === me && f.pct > 0).sort((a, b) => b.pct - a.pct)[0];
   if (ouch) return ouch.killed ? `Lucky shot. I have plenty more where that ${ouch.kind} came from.` : `${ouch.pct}%? That tickled.`;
-  return phase >= 4 ? pick(day, ['The megabase is patient. Are you?', 'Bow now and I’ll go easy. I won’t, but bow anyway.'])
+  return sturm ? pick(day, ['The megabase is patient. Are you?', 'Bow now and I’ll go easy. I won’t, but bow anyway.'])
     : pick(day, ['Is that all, Orange Star?', 'I’ve seen scarier rain clouds.']);
 }
