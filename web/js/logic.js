@@ -184,3 +184,7 @@ export function weatherNow(state) {
   const cur = by.includes(state.current) ? state.current : by[by.length - 1] ?? null;
   return { code, name: WEATHER_NAMES[code] ?? code, by: cur };
 }
+
+/** A terrain's name for a reader: the data's names carry the tile's shape ("HRoad", "ESWRiver",
+ *  "Sea-N-E", "Shoal-AN-W", "HPipe Rubble"); shown without it ("Road", "River", "Sea", "Shoal", "Pipe Rubble"). */
+export const terrainName = (name) => String(name ?? '').replace(/^[NESWHVC]+(?=(?:River|Road|Bridge|Pipe)\b)/, '').replace(/^(Sea|Shoal)-.*$/, '$1');

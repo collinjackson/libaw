@@ -1,6 +1,6 @@
 // node web/test/logic.test.mjs: terrain lookups.
 import assert from 'assert/strict';
-import { terrainAt, displayHp, hpUnknown } from '../js/logic.js';
+import { terrainAt, displayHp, hpUnknown, terrainName } from '../js/logic.js';
 
 // AWBW's turn files list buildings apart from the terrain grid, so the grid can hold a plain (1)
 // under a building: the building's own tile (38, an Orange Star city) must win, or the board
@@ -18,4 +18,9 @@ assert.equal(hpUnknown({ hp: { lo: 1, hi: 100 } }), true);
 assert.equal(hpUnknown({ hp: { lo: 91, hi: 100 } }), false);
 assert.equal(hpUnknown({ hp: { lo: 1, hi: 10 } }), false);
 assert.equal(displayHp({ hp: { lo: 1, hi: 100 } }), 10);
+// Terrain names as a reader sees them: without the tile's shape.
+for (const [name, shown] of [['HRoad', 'Road'], ['ESWRoad', 'Road'], ['CRiver', 'River'], ['VBridge', 'Bridge'], ['HPipe Rubble', 'Pipe Rubble'], ['NPipe End', 'Pipe End'], ['Sea-N-E-SW', 'Sea'], ['Shoal-AN-W', 'Shoal'],
+  ['Sea', 'Sea'], ['Reef', 'Reef'], ['Wood', 'Wood'], ['Pipe Seam', 'Pipe Seam'], ['Neutral City', 'Neutral City'], ['Cobalt Ice HQ', 'Cobalt Ice HQ'], ['Missile Silo', 'Missile Silo'], ['Megabase Wall', 'Megabase Wall']])
+  assert.equal(terrainName(name), shown);
+assert.equal(terrainName(undefined), '');
 console.log('logic ok');

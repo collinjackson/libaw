@@ -275,6 +275,8 @@ for (const touch of [false, true]) {
   await p.goto(url);
   await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
   assert.equal(await mission(), 'hard-rain', `${how}: locked until Hard Rain is won`);
+  assert.match(await p.locator('#banner').innerText(), /bonus mission opens once Operation Hard Rain is won/, `${how}: and the page says so`);
+  assert.equal(await p.locator('#p-practice .missions').count(), 0, `${how}: no way to the bonus yet`);
   assert.match(await p.locator('#p-practice .memo .op').innerText(), /Hard Rain/i);
   await p.evaluate(() => localStorage.setItem('libaw-campaign-unlocked', 'takeover'));
   await p.goto(url);
@@ -287,7 +289,119 @@ for (const touch of [false, true]) {
     const box = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { board: r('#board'), orders: r('#p-practice'), vh: innerHeight }; });
     assert.ok(box.board.top < box.orders.top && box.board.bottom <= box.vh, `phone: the bonus board is on the first screen (${Math.round(box.board.bottom)} of ${box.vh})`);
   }
+  // Once the bonus is open the orders end with the way to the other mission, and back; with no
+  // ?mission= the mission last played comes back.
+  const other = p.locator('#p-practice .missions button');
+  assert.equal(await other.innerText(), 'Operation Hard Rain');
+  if (touch) { await p.locator('#p-pouch').tap(); await p.waitForTimeout(700); }
+  await other.click(); await p.waitForTimeout(1500);
+  assert.equal(await mission(), 'hard-rain', `${how}: the orders' button changes mission`);
+  assert.equal(await p.locator('#p-practice .missions button').innerText(), 'Bonus mission');
+  await p.locator('#p-practice .missions button').click(); await p.waitForTimeout(1500);
+  assert.equal(await mission(), 'takeover');
+  await p.goto(url.replace('&mission=takeover', ''));
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  assert.equal(await mission(), 'takeover', `${how}: the mission last played comes back without ?mission=`);
   // The end card names the other mission once the bonus is open.
+  assert.deepEqual(errors, [], `${how}: page errors`);
+  await ctx.close();
+}
+// A reload keeps the run, on a phone (390 x 844 and 360 x 740, touch): a few turns in (a move, a
+// build, two ended turns, a move this turn), the page is loaded again and the same position comes
+// back from the saved run (day, units, funds, the unit just built), with the orders in their pouch;
+// Undo still steps back, the game goes on, Reset (Yes) clears the save and a reload then starts on
+// day 1. A save of another version, or one the engine refuses, is dropped quietly: day 1, no error.
+for (const [w, h] of [[390, 844], [360, 740]]) {
+  const how = `reload ${w}x${h}`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  const url = `${base}${base.includes('?') ? '&' : '?'}qa=1`;
+  const KEY = 'libaw-campaign-run-hard-rain';
+  const ready = async () => { await p.locator('#board g.unit').first().waitFor({ state: 'attached', timeout: 30000 }); await p.locator('#p-practice .memo .op').waitFor({ state: 'attached', timeout: 30000 }); await p.waitForTimeout(900); };
+  const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
+  const tap = async (x, y) => { const [a, b] = await at(x, y); await p.touchscreen.tap(a, b); await p.waitForTimeout(400); };
+  const yourTurn = async (day) => { for (let i = 0; i < 300; i++) { if (new RegExp(`Day ${day}\\b.*your turn`).test(await p.locator('#turninfo').innerText())) return true; await p.waitForTimeout(100); } return false; };
+  // The position as the page holds it: the day, whose turn, every unit (place, HP, moved or not), the funds, who owns what.
+  const seen = () => p.evaluate(() => { const s = globalThis.__qa.state(); return JSON.stringify({ day: s.day, current: s.current, units: s.units, players: s.players.map((x) => [x.id, x.funds]), buildings: s.buildings }); });
+  const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), KEY);
+  const moveWait = async (from, to) => { await tap(...from); await tap(...to); await tap(...to); const wait = p.locator('#menu:not([hidden]) button', { hasText: 'Wait' }); if (await wait.count()) await wait.first().tap(); await p.waitForTimeout(500); };
+  await p.goto(url);
+  await ready();
+  assert.equal(await saved(), null, `${how}: nothing saved before the first action`);
+  await moveWait([4, 10], [4, 7]);
+  // A build: the base's menu, its first unit.
+  const base0 = await p.evaluate(() => { const l = globalThis.__qa.legal().find((a) => a.type === 'build'); return l?.at ?? null; });
+  assert.ok(base0, `${how}: a base to build at`);
+  await tap(...base0);
+  await p.locator('#menu:not([hidden]) button:not(:disabled)').first().tap();
+  await p.waitForTimeout(500);
+  for (const day of [2, 3]) { await p.locator('#btn-end').tap(); assert.ok(await yourTurn(day), `${how}: day ${day}`); }
+  await moveWait([4, 7], [4, 6]);
+  await p.waitForTimeout(400);   // the save follows the action (within 100 ms)
+  const left = await seen(), gold = await p.locator('#p-gold').innerText();
+  const run = await saved();
+  assert.equal(run.v, 1); assert.equal(run.mission, 'hard-rain');
+  assert.ok(run.seed > 0 && run.log.length >= 7, `${how}: the run so far is saved (${run.log.length} actions)`);
+  assert.ok(Object.values(JSON.parse(left).units).length >= 3 && JSON.parse(left).day === 3);
+  // The reload.
+  await p.reload();
+  await ready();
+  assert.equal(await seen(), left, `${how}: the same position after a reload`);
+  assert.match(await p.locator('#turninfo').innerText(), /Day 3\b.*your turn/);
+  assert.equal(await p.locator('#p-gold').innerText(), gold, `${how}: the same funds`);
+  assert.match(await p.locator('#p-practice .memo .op').innerText(), /Day 3/, `${how}: the orders are today's`);
+  assert.ok(await p.locator('#p-pouch').isVisible() && !(await p.locator('#p-practice').evaluate((d) => d.open)), `${how}: the orders wait in their pouch`);
+  const box = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { board: r('#board'), vh: innerHeight, vw: innerWidth, sw: document.documentElement.scrollWidth }; });
+  assert.ok(box.board.top >= 0 && box.board.bottom <= box.vh && box.sw <= box.vw, `${how}: the board is on the first screen (${Math.round(box.board.bottom)} of ${box.vh}), nothing wider than the screen`);
+  assert.ok(await p.locator('#btn-undo').isEnabled(), `${how}: Undo is there after a reload`);
+  // The Orders pouch is in the top bar on a phone (always on screen), and what is tapped there is 40 px tall.
+  const bar = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(b.height), Math.round(b.right)]; }; return { top: r('header.top'), pouch: r('#p-pouch'), undo: r('#btn-undo'), reset: r('#btn-reset'), end: r('#btn-end'), vw: innerWidth }; });
+  assert.ok(bar.pouch[0] >= bar.top[0] && bar.pouch[1] <= bar.top[1] && bar.pouch[3] <= bar.vw, `${how}: the pouch sits in the top bar (${JSON.stringify(bar)})`);
+  for (const k of ['pouch', 'undo', 'reset', 'end']) assert.ok(bar[k][2] >= 40, `${how}: ${k} is ${bar[k][2]} px tall`);
+  // A tap on it opens the orders and brings them into view; their × is 40 px too.
+  await p.locator('#p-pouch').tap(); await p.waitForTimeout(900);
+  const ord = await p.evaluate(() => { const m = document.getElementById('p-practice'), r = m.getBoundingClientRect(), c = document.getElementById('p-close').getBoundingClientRect(); return { open: m.open, top: r.top, vh: innerHeight, close: [c.width, c.height] }; });
+  assert.ok(ord.open && ord.top < ord.vh - 100, `${how}: the orders come into view (${JSON.stringify(ord)})`);
+  assert.ok(ord.close[0] >= 40 && ord.close[1] >= 40, `${how}: the orders' × is ${ord.close} px`);
+  await p.locator('#p-close').tap(); await p.waitForTimeout(600);
+  await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(300);
+  // Undo takes this turn's move back; the game goes on (a move, End turn: Black Hole wakes on day 3 and day 4 comes).
+  await p.locator('#btn-undo').tap(); await p.waitForTimeout(1500);
+  assert.equal(await p.evaluate(() => Object.values(globalThis.__qa.state().units).some((u) => u.x === 4 && u.y === 7)), true, `${how}: Undo steps back after a reload`);
+  await moveWait([4, 7], [4, 6]);
+  assert.equal(await seen(), left, `${how}: the same move again, the same position`);
+  await p.locator('#btn-end').tap();
+  assert.ok(await yourTurn(4), `${how}: the game goes on to day 4`);
+  await p.waitForTimeout(400);
+  assert.ok((await saved()).log.length > run.log.length, `${how}: the save follows`);
+  // A second reload (Black Hole has moved by now), then Reset: asked first, Yes clears the save.
+  const day4 = await seen();
+  await p.reload(); await ready();
+  assert.equal(await seen(), day4, `${how}: day 4 after a second reload`);
+  await p.locator('#btn-reset').tap(); await p.waitForTimeout(700);
+  await p.locator('#reset-yes').tap(); await p.waitForTimeout(900);
+  assert.match(await p.locator('#turninfo').innerText(), /Day 1\b/);
+  assert.equal(await saved(), null, `${how}: Reset clears the saved run`);
+  await p.reload(); await ready();
+  assert.match(await p.locator('#turninfo').innerText(), /Day 1\b.*your turn/, `${how}: after Reset a reload starts on day 1`);
+  assert.equal(Object.keys(JSON.parse(await seen()).units).length > 0, true);
+  if (w === 390) {
+    // Saves that can't be loaded: another version; not JSON; a run the engine refuses. Each: day 1, the save gone, no error.
+    const bad = [JSON.stringify({ ...run, v: 0 }), '{not json', JSON.stringify({ ...run, log: run.log.map((e, i) => (i === 2 ? [{ type: 'build', at: [0, 0], unit: 'Tank' }, e[1]] : e)) }), JSON.stringify({ ...run, revision: 999 })];
+    for (const text of bad) {
+      await p.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, text]);
+      await p.reload(); await ready();
+      assert.match(await p.locator('#turninfo').innerText(), /Day 1\b.*your turn/, `${how}: a bad save starts on day 1 (${text.slice(0, 24)})`);
+      assert.equal(await saved(), null, `${how}: and is dropped`);
+      assert.ok(await p.locator('#p-practice').evaluate((d) => d.open) || true);
+    }
+    // The good one put back by hand loads (so the cases above failed for their own reasons).
+    await p.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(run)]);
+    await p.reload(); await ready();
+    assert.equal(await seen(), left, `${how}: the saved run itself still loads`);
+  }
   assert.deepEqual(errors, [], `${how}: page errors`);
   await ctx.close();
 }
@@ -524,4 +638,4 @@ if (!process.env.CLIENT_BASE) for (const reduced of [false, true]) {
 }
 await browser.close();
 server.close();
-console.log('client ok: a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; the boss\'s attack acted out by the ghost (a scroll skips nothing, a tap the rest; a still frame with reduced motion); a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
+console.log('client ok: a reload brings the run back on a phone (Undo too; Reset clears it; a bad save is dropped); a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; the boss\'s attack acted out by the ghost (a scroll skips nothing, a tap the rest; a still frame with reduced motion); a trace out of reach or a unit that can\'t reach is let go; mouse and touch');

@@ -38,7 +38,13 @@ Options: `?co=`, `?target_co=`, `?art=awbw|libaw`, `?theme=light|dark`, `?host=1
 footer, for a host page's frame); a host switches the tileset in place with
 `postMessage({type: 'libaw-art', art})` and the theme with `libaw-theme` (js/theme.js).
 
+The campaign keeps its run in the browser (localStorage `libaw-campaign-run-MISSION`: the seed and
+every action with its luck seed, the run record a host can also verify). A reload plays the list
+again in the engine (`js/local.js` `restore`), so the position, the orders and Undo come back;
+Reset clears it, and a save the engine no longer accepts is dropped.
+
     node web/test/practice.mjs                         # the sandbox in the page's engine
+    node web/test/restore.mjs                          # a saved campaign run comes back the same
 
 ## Move planner (`planner.html`)
 

@@ -69,6 +69,7 @@ function setupTheme() {
 }
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
+function safeDel(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } }
 
 // ---------- log ----------
 function log(text, cls = '') {
@@ -175,6 +176,7 @@ function resetGame() {
 // ---------- server messages ----------
 function onMessage(m) {
   if (m.game && m.game !== ui.game) return;
+  if (PRACTICE) saveRun();   // the campaign's run, as far as the page has shown it (after this message)
   switch (m.type) {
     case 'state':
       if (PLANNER) ui.me = m.state.current;
@@ -215,7 +217,7 @@ function onMessage(m) {
       const side = (ui.state?.players ?? []).filter((p) => String(p.team ?? p.id) === String(m.winner)).map((p) => playerName(p.id));
       const won = m.winner == null ? 'No winner' : `${side.length ? side.join(' & ') : `Team ${m.winner}`} ${side.length > 1 ? 'win' : 'wins'}`;
       log(`Game over: ${won} (${m.reason.replace('_', ' ')}), day ${m.day}`);
-      if (campaignOn()) { hideTaunt(); hideNote(); showOver(m); const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me); hostPlay({ event: 'over', won, day: m.day, ...(won ? { run: ui.conn.runRecord?.() ?? null } : {}) }); }
+      if (campaignOn()) { hideTaunt(); hideNote(); showOver(m); const won = String(m.winner) === String(ui.state?.players?.find((p) => p.id === ui.me)?.team ?? ui.me); hostPlay({ event: 'over', won, day: m.day, ...(play.restored ? { restored: true } : {}), ...(won ? { run: ui.conn.runRecord?.() ?? null } : {}) }); }
       else banner(`Game over · ${won}`, 0);
       render();
       break;
@@ -352,7 +354,7 @@ function unitTip(t) {
   if (!tip) { tip = document.createElement('div'); tip.id = 'utip'; tip.className = 'utip'; tip.setAttribute('role', 'status'); document.body.append(tip); }
   const ter = ui.data.terrain[s.terrain[t[1] * s.width + t[0]]] ?? {};
   const hp = L.hpUnknown(u) ? '?' : L.displayHp(u);
-  tip.innerHTML = `<b>${esc(u.kind)}</b> <span>${esc(playerName(u.owner))}</span><br>HP ${hp}/10 · ${esc(ter.name ?? '')} ${'★'.repeat(ter.defense ?? 0) || '–'}`;
+  tip.innerHTML = `<b>${esc(u.kind)}</b> <span>${esc(playerName(u.owner))}</span><br>HP ${hp}/10 · ${esc(L.terrainName(ter.name))} ${'★'.repeat(ter.defense ?? 0) || '–'}`;
   tip.hidden = false;
   const r = new DOMPoint((t[0] + 0.5) * TILE, t[1] * TILE).matrixTransform($('board').getScreenCTM());
   const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -384,7 +386,7 @@ function showInfo(t) {
   const ter = ui.data.terrain[tid] ?? { name: `terrain ${tid}` };
   const b = L.buildingsByTile(s).get(L.key(x, y));
   const u = L.unitsByTile(s).get(L.key(x, y));
-  let html = `<div class="title">${esc(ter.name)} <span class="muted">(${x}, ${y})</span></div><div class="kv"><span>Defense</span><span>${'★'.repeat(ter.defense ?? 0) || '–'}</span>`;
+  let html = `<div class="title">${esc(L.terrainName(ter.name))} <span class="muted">(${x}, ${y})</span></div><div class="kv"><span>Defense</span><span>${'★'.repeat(ter.defense ?? 0) || '–'}</span>`;
   if (b) html += `<span>Owner</span><span>${b.owner == null ? 'neutral' : esc(playerName(b.owner))}</span><span>Capture</span><span>${b.capture} / 20</span>`;
   const door = campaignOn() && camp.info ? doorStates(s, camp.info).find((d) => d.x === x && d.y === y) : null;
   if (door) html += `<span>Door</span><span>${door.state === 'sealed' ? `sealed${door.max ? ` · HP ${Math.max(1, Math.ceil(door.hp / 10))} / ${Math.ceil(door.max / 10)}` : ''}` : door.state === 'broken' ? 'broken open' : 'open'}</span>`;
@@ -651,6 +653,7 @@ async function confirmFire(a, x, y) {
   if (a.then.type === 'launch') {
     if (ui.mode?.kind === 'pick') ui.mode.blastAt = [x, y];
     render();
+    if (PRACTICE && !PLAN) banner('Tap again to launch, or another square to aim there.', 2600);
     return;
   }
   hoverKey = null;
@@ -1016,7 +1019,11 @@ async function plannerRequest(type) {
     await ui.conn.request({ type, game: ui.game });
     if (type === 'undo') rewind.undone.push(rewind.done.pop() ?? []);
     else if (type === 'redo') rewind.done.push(rewind.undone.pop() ?? []);
-    else { rewind.done = []; rewind.undone = []; }
+    else {
+      rewind.done = []; rewind.undone = [];
+      // The campaign's Reset: the orders' notes of the run go too (the saved run is cleared by saveRun: nothing is left to replay).
+      if (campaignOn()) { ordersUnseen(false); Object.assign(camp, { doorFound: false, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [], lost: null }); hideTaunt(); hideNote(); campaignRefresh(); }
+    }
     log(type === 'undo' ? 'undone' : type === 'redo' ? 'redone' : 'back to the loaded position');
   }
   catch (e) { rewind.next = null; log(e.message, 'err'); }
@@ -1137,8 +1144,51 @@ const campaignOn = () => PRACTICE && !PLAN && !!ui.conn?.game?.practice?.campaig
 // unlocks the bonus (kept in this browser; an earlier best day counts too); ?mission=takeover asks for it.
 const UNLOCK_KEY = 'libaw-campaign-unlocked', BEST_KEY = 'libaw-campaign-best-day';
 const bonusUnlocked = () => safeGet(UNLOCK_KEY) === BONUS || safeGet(BEST_KEY) != null;
-let wanted = params.get('mission') === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
+// With no ?mission=, the mission last played here comes back (its run is saved: saveRun).
+const LAST_KEY = 'libaw-campaign-mission';
+const askedMission = params.get('mission');
+let wanted = (askedMission ?? safeGet(LAST_KEY)) === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
 const missionId = () => ui.conn?.game?.state?.campaign?.mission ?? wanted;
+// The run survives a reload: after every position the page has shown, the run so far (local.js
+// runRecord: the seed and each action with its luck seed) goes into localStorage, one run a mission,
+// with the Field Orders' notes of what happened. On load the engine plays the list again from the
+// start (local.js `restore`), so the board, funds, phases, unlocks and Undo's steps all come back.
+// Reset (and Undo back to the start) clears it; so does starting again from an end card. `v` is this
+// format's version: a save of another version, or one the engine no longer accepts (the mission's
+// rules changed), is dropped quietly and the mission starts afresh.
+const RUN_KEY = 'libaw-campaign-run', RUN_VERSION = 1;
+const runKey = (mission) => `${RUN_KEY}-${mission}`;
+let saveTimer = 0;
+function saveRun() { if (!saveTimer) saveTimer = setTimeout(saveRunNow, 100); }
+function saveRunNow() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  const g = ui.conn?.game;
+  if (!campaignOn() || !ui.state || ui.game !== g.id) return;
+  if (ui.state !== g.start && !g.chain?.has(ui.state)) return;   // a position of an earlier game (its last messages still playing): not this run's
+  const mission = missionId();
+  let rec = null;
+  try { rec = ui.conn.runRecord?.(ui.state); } catch { /* not a run */ }
+  if (!rec?.log?.length) { safeDel(runKey(mission)); return; }
+  safeSet(runKey(mission), JSON.stringify({ v: RUN_VERSION, mission, revision: rec.revision, seed: ui.conn.game.seed, log: rec.log, started: play.started,
+    orders: { news: camp.news, wired: camp.wired, doneDay: camp.doneDay, notes: camp.notes, doorFound: camp.doorFound, phase: camp.phase, lost: camp.lost, brief: camp.brief } }));
+}
+addEventListener('pagehide', () => { if (saveTimer) saveRunNow(); });
+/** The saved run of a mission, or null (none, another version, another mission's, or not a run). */
+function savedRun(mission) {
+  let s = null;
+  try { s = JSON.parse(safeGet(runKey(mission)) || 'null'); } catch { /* not ours */ }
+  const ok = s && s.v === RUN_VERSION && s.mission === mission && Number.isInteger(s.seed) && s.seed > 0 && Array.isArray(s.log) && s.log.length > 0;
+  if (s != null && !ok) safeDel(runKey(mission));
+  return ok ? s : null;
+}
+/** The way to the other mission, at the foot of the orders once the bonus is open (each mission keeps its own run). */
+const missionsHTML = (mission) => `\n<p class="missions">Other mission: <button type="button" data-mission="${mission === BONUS ? 'hard-rain' : BONUS}">${mission === BONUS ? esc(missionOf('hard-rain').title) : 'Bonus mission'}</button></p>`;
+document.getElementById('p-practice')?.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.missions button[data-mission]');
+  if (!b || ui.conn?.game?.busy) return;
+  wanted = b.dataset.mission === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
+  practiceStart();
+});
 async function campaignRefresh() {
   if (!campaignOn()) return;
   const before = camp.info?.locked?.map((l) => l.kind);
@@ -1156,26 +1206,30 @@ async function campaignRefresh() {
       camp.news.push({ text, day, key });
       camp.fresh.add(key);
       camp.newOrders = true;
-      if (isMyTurn?.()) setOrders(true);
+      if (isMyTurn?.()) openNewOrders();
     }
   }
   // The reveal: the camera pulls back over the whole map (at once with reduced motion or no animation).
   if (camp.info && !camp.info.region && board.b?.view) board.b.zoomView(null, animOn() && !REDUCED ? 1600 : 0);
   else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
   const memo = $('p-practice')?.querySelector('.memo');
-  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief, notes: camp.notes });
+  if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? ui.conn.game?.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief, notes: camp.notes })
+    + (bonusUnlocked() ? missionsHTML(missionId()) : '');
+  saveRun();
 }
 // A host page (Battle Lab) hears how a campaign game goes, to count plays anonymously:
 // {type: 'libaw-play', game, event: 'start' (the player's first action) | 'day' (day N begins) |
 // 'turn' (Black Hole played a turn, not an idle one; bot: 'search-ai' if the hosted bot answered in it, else
-// 'greedy') | 'over' (won; on a win, `run`: the whole game as libaw::runcheck replays it)}. Same-origin parent only; nothing is sent when not framed.
-const play = { game: 0, started: false, hostedOk: false, acted: false };
+// 'greedy') | 'over' (won; on a win, `run`: the whole game as libaw::runcheck replays it; `restored`: an end already
+// reported before a reload, shown again from the saved run)}. Same-origin parent only; nothing is sent when not framed.
+const play = { game: 0, started: false, hostedOk: false, acted: false, restored: false };   // restored: the position came from a saved run, nothing played since
 function hostPlay(msg) {
   if (window.parent === window || !PRACTICE || PLAN) return;
   window.parent.postMessage({ type: 'libaw-play', game: play.game, mission: missionId(), ...msg }, location.origin);
 }
 function playEvent(m) {
   const me = practiceMe();
+  play.restored = false;
   if (m.by === me && !play.started && m.action?.type !== 'end_turn') { play.started = true; hostPlay({ event: 'start' }); }
   if (m.by !== me && m.action?.type !== 'end_turn') play.acted = true;
   if (m.by !== me && m.ended_turn) {
@@ -1185,7 +1239,8 @@ function playEvent(m) {
   }
 }
 function campaignReset() {
-  Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false });
+  Object.assign(play, { game: play.game + 1, started: false, hostedOk: false, acted: false, restored: false });
+  ordersUnseen(false);
   Object.assign(camp, { doorFound: false, info: null, news: [], fresh: new Set(), wired: {}, doneDay: {}, brief: null, mine: null, phase: 0, line: null, newOrders: false, notes: [], lost: null });
   hideTaunt(); hideNote();
   $('p-over')?.setAttribute('hidden', '');
@@ -1310,7 +1365,7 @@ function campaignTurn(m) {
   // Losing control: the turn it happens keeps that line up (no other word); the next turn's is its second line.
   if (camp.lost) {
     camp.lost.turns += 1;
-    if (camp.lost.turns === 1) { camp.line = null; camp.arrivedTop = false; if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); } return; }
+    if (camp.lost.turns === 1) { camp.line = null; camp.arrivedTop = false; if (camp.newOrders && !ui.over) { camp.newOrders = false; openNewOrders(); } return; }
     if (camp.lost.turns === 2) camp.line = missionOf(missionId()).boss.lost?.after ?? camp.line;
   }
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
@@ -1319,7 +1374,7 @@ function campaignTurn(m) {
   camp.line = null;
   if (line && !ui.over) showTaunt(line, { low: !!camp.arrivedTop });
   camp.arrivedTop = false;
-  if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
+  if (camp.newOrders && !ui.over) { camp.newOrders = false; openNewOrders(); }
 }
 /** Scripted arrivals made visible: the ghost cursor points at each spawn tile while the unit drops
  *  in with a ring; units hit by a mission's effect flash. */
@@ -1381,6 +1436,12 @@ function hideTaunt() {
   if (t) t.hidden = true;
 }
 
+// Stacked (a phone), the orders open under the board, often under the fold: the pouch (in the top
+// bar there) carries a red dot from new orders until they have been on screen.
+const ordersInView = () => { const m = $('p-practice'); if (!m?.open) return false; const r = m.getBoundingClientRect(); return r.top < innerHeight - 60 && r.bottom > 60; };
+function ordersUnseen(on) { camp.unseen = !!on; $('p-pouch')?.classList.toggle('unseen', !!on); }
+function openNewOrders() { setOrders(true); if (matchMedia(STACKED).matches && !ordersInView()) ordersUnseen(true); }
+addEventListener('scroll', () => { if (camp.unseen && ordersInView()) ordersUnseen(false); }, { passive: true, capture: true });
 // The Field Orders and their pouch: fold slides the memo into the pouch, open slides it out.
 function setOrders(open, { animate = true } = {}) {
   const memo = $('p-practice');
@@ -1714,7 +1775,13 @@ async function setupPractice() {
   if (memo?.tagName === 'DETAILS' && !PLAN) {
     memo.querySelector('summary')?.addEventListener('click', (e) => e.preventDefault());
     $('p-close')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setOrders(false); });
-    $('p-pouch')?.addEventListener('click', () => setOrders(true));
+    // Stacked, the orders open under the board: the page scrolls to them.
+    $('p-pouch')?.addEventListener('click', () => { setOrders(true); ordersUnseen(false); if (matchMedia(STACKED).matches) requestAnimationFrame(() => memo.scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' })); });
+    // Stacked, the pouch sits in the top bar (which stays on screen), not under the board where a
+    // tall map pushes it off a small phone; side by side it is where the orders fold to.
+    const pouch = $('p-pouch'), mq = matchMedia(STACKED);
+    const place = () => { if (!pouch) return; if (mq.matches) $('btn-reset').parentElement.append(pouch); else memo.before(pouch); };
+    place(); mq.addEventListener?.('change', place);
     // Side by side (wide screens) the orders stay until their ×: folding them would refit the board
     // under the pointer mid-move. Stacked (phones) they sit above the board: the first touch on the
     // board folds them at once, the page scrolls so the board stays under the finger, and if it
@@ -1727,7 +1794,7 @@ async function setupPractice() {
       if (moved) scrollBy(0, moved);
       if (Math.abs($('board').getBoundingClientRect().top - top) > 4) { hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400); }
     });
-    $('p-over')?.querySelector('button')?.addEventListener('click', () => practiceStart());
+    $('p-over')?.querySelector('button')?.addEventListener('click', () => practiceStart({ fresh: true }));
     $('p-other')?.addEventListener('click', (e) => { wanted = e.currentTarget.dataset.mission === BONUS ? BONUS : 'hard-rain'; practiceStart(); });
   }
   document.body.classList.toggle('plan', PLAN);
@@ -1888,14 +1955,33 @@ async function planCopy() {
   setTimeout(() => { $('p-copy').textContent = 'Copy'; }, 1500);
 }
 
-async function practiceStart() {
+/** Starts the mission wanted: its saved run where it was left (saveRun), or with `fresh` (and when
+ *  there is none, or it no longer plays) from day 1. */
+async function practiceStart({ fresh = false } = {}) {
+  if (saveTimer) saveRunNow();   // the run being left (another mission's) is kept as it stands
   resetGame();
   $('log').replaceChildren();
   ui.conn.onMessage = animated;
+  rewind.done = []; rewind.undone = [];
+  if (fresh) safeDel(runKey(wanted));
+  const saved = fresh ? null : savedRun(wanted);
   try {
     // Orange Star (no CO) against Sturm's Black Hole, played by libaw's greedy bot in this page.
     campaignReset();
-    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot', mission: wanted } });
+    safeSet(LAST_KEY, wanted);
+    const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot', mission: wanted }, ...(saved ? { seed: saved.seed } : {}) });
+    if (saved) {
+      // The saved run, played again by the engine. One it refuses (the rules changed since): from day 1.
+      try {
+        if (saved.revision !== ((await ui.conn.request({ type: 'campaign', game: c.game })).info?.revision ?? 1)) throw new Error('another revision');
+        const r = await ui.conn.request({ type: 'restore', game: c.game, log: saved.log });
+        const o = saved.orders ?? {};
+        Object.assign(camp, { news: Array.isArray(o.news) ? o.news : [], wired: o.wired ?? {}, doneDay: o.doneDay ?? {}, notes: Array.isArray(o.notes) ? o.notes : [],
+          doorFound: !!o.doorFound, phase: o.phase ?? 0, lost: r.lost ? o.lost ?? { turns: 2 } : null, brief: o.brief ?? null });
+        rewind.done = r.undo;
+        play.started = !!saved.started; play.restored = true;
+      } catch { safeDel(runKey(wanted)); return practiceStart({ fresh: true }); }
+    }
     board.b.structures = ui.conn.game?.structures ?? [];
     // The camera on the area in play (the rest of the island is veiled until the reveal).
     const reg = ui.conn.game?.state?.campaign?.region;
@@ -1905,7 +1991,11 @@ async function practiceStart() {
     plannerArt();
     practiceChart($('p-unit').value);
     await campaignRefresh();
-    setOrders(true, { animate: false });
+    // A run picked up again on a phone: the board first, the orders in their pouch.
+    setOrders(!(saved && matchMedia(STACKED).matches), { animate: false });
+    if (saved) banner(`Welcome back, Commander: day ${ui.conn.game.state.day}.`, 2200);
+    // ?mission= asked for the bonus before it is open: say so (once), not a silent Hard Rain.
+    if (askedMission === BONUS && wanted !== BONUS && !practiceStart.told) { practiceStart.told = true; banner(`The bonus mission opens once ${missionOf('hard-rain').title} is won.`, 5000); }
     log(wanted === BONUS ? 'Bonus mission: Orange Star against Sasha\u2019s Black Hole. Follow the Field Orders.' : 'Campaign: Orange Star against Black Hole. Follow the Field Orders.');
   } catch (e) { log(`practice: ${e.message}`, 'err'); }
 }

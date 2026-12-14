@@ -247,6 +247,27 @@ export class LocalConn {
         this.broadcast(out);
         return { type: 'ok', seq: g.seq };
       }
+      case 'restore': {
+        // A saved campaign run played again from its start (msg.log: runRecord's log, [[action, luck
+        // seed], ...]; the game just created with the run's seed): every action goes through the
+        // engine as it did the first time, so the position, the phases and Undo's steps come back.
+        // An action the engine refuses now (other rules than the run's) throws: the caller starts afresh.
+        need(g);
+        if (!g.practice?.campaign || g.seq !== 0 || g.busy) throw new Error('not a campaign at its start');
+        const undo = [];   // per Undo step, the actions it takes back (the player's one, then the bot's turn after an End turn)
+        let last = null;
+        for (const entry of msg.log ?? []) {
+          const [action, luckSeed] = Array.isArray(entry) ? entry : [];
+          if (!action || g.over) throw new Error('not a run of this game');
+          if (this.botKind(g.state.current)) undo.at(-1)?.push(action);
+          else { g.history.push(g.state); g.logLens.push(g.log.length); undo.push([action]); }
+          last = [];
+          this.apply(action, last, luckSeed >>> 0);
+        }
+        this.broadcast(out);
+        out.push(...(last ?? []).filter((m) => m.type === 'game_over'));
+        return { type: 'restored', seq: g.seq, undo, lost: this.lostControl() };
+      }
       case 'opponents': {
         // A plan's other seats: 'pass' or 'bot' (the engine's greedy baseline), from the next turn on.
         need(g);
@@ -300,9 +321,9 @@ export class LocalConn {
   }
 
   /** One action by the luck mode: state, event and broadcasts into `out`. */
-  apply(action, out) {
+  apply(action, out, seed = null) {
     const g = this.game, before = g.state;
-    const luckSeed = (g.seed + g.seq * 7919) >>> 0;
+    const luckSeed = seed ?? (g.seed + g.seq * 7919) >>> 0;   // seed: a saved run's own (restore)
     const r = parse(E.act_luck(JSON.stringify(before), JSON.stringify(action), g.luck, luckSeed));
     let respawned = false, lost = null;
     if (g.practice?.real) {
@@ -370,10 +391,11 @@ export class LocalConn {
   /** The game so far as libaw::runcheck replays it ({mission, revision, log: [[action, luck seed], ...]},
    *  both sides' actions in order, undone ones left out; `revision`: the mission's rules as this
    *  page's engine has them, so a host with other rules says so instead of replaying it wrong), or
-   *  null when it can't be replayed (a luck mode other than random, or not a mission). */
-  runRecord() {
+   *  null when it can't be replayed (a luck mode other than random, or not a mission). The page
+   *  keeps it too (app.js saveRun), to bring the run back after a reload (`restore`). */
+  runRecord(state = this.game?.state) {
     const g = this.game, mission = g?.state?.campaign?.mission;
-    const node = g?.chain?.get(g.state);
+    const node = g?.chain?.get(state);   // state: an earlier position of this game (the one the page shows)
     if (!mission || !g.practice?.campaign || (node && !node.random) || g.luck !== 'random') return null;
     const log = [];
     for (let n = node; n; n = n.prev) log.push(n.entry);

@@ -93,8 +93,10 @@ function applyBox(svg, x, y, w, h) {
     const t = Math.floor(Math.min(r.width / w, r.height / h) * d * TILE);   // device px a tile
     if (t >= 2) {
       const s = t / TILE, W = (r.width * d) / s, H = (r.height * d) / s;
-      // Where user x = 0 lands, in device px: (0 - X) * s + left; made whole.
-      const left = r.left * d, top = r.top * d;
+      // Where user x = 0 lands, in device px: (0 - X) * s + left; made whole. The browser paints
+      // the element's box from a whole device pixel (a box at 129.48 px is painted from 129), so
+      // that is where the drawing starts, not the fractional place layout reports.
+      const left = Math.round(r.left * d), top = Math.round(r.top * d);
       const X = -(Math.round((W / 2 - x - w / 2) * s + left) - left) / s;
       const Y = -(Math.round((H / 2 - y - h / 2) * s + top) - top) / s;
       box = [X, Y, W, H];
