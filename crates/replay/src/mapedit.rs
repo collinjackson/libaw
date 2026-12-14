@@ -405,7 +405,7 @@ mod tests {
             width: rows[0].len() as u16, height: rows.len() as u16, terrain: rows.iter().flat_map(|r| r.chars().map(id)).collect(),
             buildings: BTreeMap::new(), units: BTreeMap::new(), players: vec![p(1, "Andy"), p(2, "Andy")], current: 1, day: 3,
             funds_per_property: 1000, weather: 'C', weather_setting: Default::default(), weather_seed: 0, move_override: BTreeMap::new(),
-            powers: true, seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![],
+            powers: true, seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], haunted: vec![],
             unit_limit: None, capture_limit: None, quotas: vec![], campaign: None,
         }
     }

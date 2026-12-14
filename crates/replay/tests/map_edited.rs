@@ -25,7 +25,7 @@ fn board() -> State {
         width: 5, height: 2, terrain, buildings: BTreeMap::new(), units: BTreeMap::new(),
         players: vec![p(1, "Andy"), p(2, "Andy")], current: 1, day: 5, funds_per_property: 1000, weather: 'C',
         weather_setting: Default::default(), weather_seed: 0, move_override: BTreeMap::new(), powers: true, seams: false,
-        dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], unit_limit: None,
+        dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], haunted: vec![], unit_limit: None,
         capture_limit: None, quotas: vec![], campaign: None,
     };
     s.units.insert(10, unit(10, 1, "Infantry", 1, 0));

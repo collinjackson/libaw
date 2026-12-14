@@ -6,11 +6,12 @@ AWBW's own pages and the AWBW wiki, and checked against every recorded turn we h
 engine and AWBW disagree, AWBW is right and the engine has a bug. libaw is an independent project,
 not affiliated with AWBW.
 
-**How close it is:** across 5,506 recorded AWBW games (standard, high-funds, fog and team), about
-71 million rule checks (moves, legal actions, damage, counters, captures, funds, CO powers), 99.994%
-match AWBW (checked 2026-12-13). Some of what's left is information the recordings don't carry, such
-as Sonja's hidden HP, and some is maps edited after their games were played. What the rules review fixed,
-and what is still open: [docs/awbw-rule-findings.md](docs/awbw-rule-findings.md).
+**How close it is:** across 5,449 recorded AWBW games (standard, high-funds, fog and team), about
+71 million rule checks (moves, legal actions, damage, counters, captures, funds, CO powers), 99.999%
+match AWBW (checked 2026-12-13). Another 57 games were played on maps that have been edited since;
+the checker finds those and scores them apart ([docs/replay-checker.md](docs/replay-checker.md)).
+Some of what's left is information the recordings don't carry, such as Sonja's hidden HP. What the
+rules review fixed, and what is still open: [docs/awbw-rule-findings.md](docs/awbw-rule-findings.md).
 
 **Docs:** https://collinjackson.github.io/libaw/ (searchable; built from `docs/` on every push).
 
@@ -43,6 +44,7 @@ disagrees. Recordings come from AWBW's replay API and live outside this repo
     ./target/release/awbw-replay --step DATA/replays/game-*          # through the simulator, action by action
 
 Run both before and after a rules change: a change should fix games without breaking others.
+What the report means, and the games it scores apart: [docs/replay-checker.md](docs/replay-checker.md).
 Games played on AWBW's new "Z" server engine are scored apart (`Z` lines, after the classic
 totals): the classic PHP engine's records set the rules (see
 [docs/awbw-rule-findings.md](docs/awbw-rule-findings.md#awbws-z-engine)).
