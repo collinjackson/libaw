@@ -43,6 +43,17 @@ every action with its luck seed, the run record a host can also verify). A reloa
 again in the engine (`js/local.js` `restore`), so the position, the orders and Undo come back;
 Reset clears it, and a save the engine no longer accepts is dropped.
 
+`?playtest=1` (for a host's hidden mission list) opens any mission in `js/campaign.js` `MISSIONS`
+by `?mission=ID`, whatever is unlocked. Such a run is saved apart
+(`libaw-campaign-run-playtest-MISSION`), keeps no best day and unlocks nothing, the top bar says
+"playtest", and the page's messages to its host carry `playtest: true`.
+
+On a touch screen the page itself never zooms (`touch-action`): a pinch on the board zooms the map
+(up to 3x; `Board.setZoom` moves the board's viewBox), one finger pans a zoomed map, and pinching
+in or "Whole map" goes back. The top bar and the menus' bottom sheet stay where they are at their
+own size; their text is in rem, so it follows the reader's text size (on iOS the system's, through
+`-apple-system-body`).
+
     node web/test/practice.mjs                         # the sandbox in the page's engine
     node web/test/restore.mjs                          # a saved campaign run comes back the same
 

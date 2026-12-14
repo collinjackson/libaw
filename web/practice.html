@@ -12,9 +12,9 @@
     .top { flex-wrap: wrap; row-gap: 8px; }
     /* Whole-pixel rows in the top bar, so the board under it starts on a whole pixel: at a fraction
        (129.48 px) the browser paints its tiles half a pixel off and the page shows through between rows. */
-    .top .turninfo { line-height: 20px; }
-    .top .army-top { line-height: 24px; }
-    .top .actions > button:not(.pouch) { line-height: 20px; }
+    .top .turninfo { line-height: 1.25rem; }
+    .top .army-top { line-height: 1.5rem; }
+    .top .actions > button:not(.pouch) { line-height: 1.25rem; }
     .top .actions { flex-wrap: wrap; }
     /* Reset asks first: "Reset run? Yes / No" in the buttons' place. A second tap where a button was
        must not confirm: Yes waits a moment (app.js), and on a phone it sits at the row's far end, away
@@ -120,6 +120,21 @@
     #board.attacking { cursor: crosshair; }
     .clearpath { position: absolute; right: 12px; bottom: 12px; z-index: 25; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-weight: 650; box-shadow: var(--shadow); }
     .clearpath[hidden] { display: none; }
+    /* The page never zooms: a pinch is the map's (app.js setupBoardZoom), so the top bar and the
+       menus' bottom sheet stay put at their own size. Their text follows the reader's text size
+       instead (rem; on iOS the system's Dynamic Type through -apple-system-body). */
+    html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    .boardwrap.zoomed .board { touch-action: none; }
+    .zoomout { position: absolute; left: 20px; top: 20px; z-index: 25; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-weight: 650; font-size: .875rem; box-shadow: var(--shadow); }
+    .zoomout[hidden] { display: none; }
+    /* ?playtest=1: said in the top bar, so a playtest run is never taken for the player's own. */
+    body.playtest .top .turninfo::after { content: "playtest"; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: #b4541a; color: #fff; font-size: .6875rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; vertical-align: 2px; }
+    @supports (font: -apple-system-body) { @media (max-width: 860px) and (pointer: coarse) { html { font: -apple-system-body; } } }
+    .top .turninfo, .top .army-top { font-size: .875rem; }
+    .top .army-top #p-gold { font-size: 1rem; }
+    .top .actions > button, .reset-ask { font-size: .875rem; }
+    .menu { font-size: .875rem; }
+    .menu .sub { font-size: .6875rem; }
     /* The game's end. */
     .over { position: absolute; inset: 0; z-index: 35; display: grid; place-items: center; background: rgba(0,0,0,.35); }
     .over[hidden] { display: none; }
@@ -135,7 +150,7 @@
       body:not(.plan) aside.side, body:not(.plan).orders-folded aside.side { width: auto; }
       /* The pouch in the top bar (app.js moves it there), at the row's end, always shown. */
       body:not(.plan) .top .actions { flex: 1 1 100%; }
-      body:not(.plan) .top .pouch { display: flex; flex-direction: row; width: auto; padding: 4px 10px; gap: 6px; margin-left: auto; position: relative; font-size: 11px; }
+      body:not(.plan) .top .pouch { display: flex; flex-direction: row; width: auto; padding: 4px 10px; gap: 6px; margin-left: auto; position: relative; font-size: .6875rem; }
       body:not(.plan) .top .pouch svg { width: 26px; height: 28px; }
       body:not(.plan) .top .actions.asking .pouch { display: none; }
       .pouch.unseen::after { content: ""; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #d3261e; border: 2px solid var(--panel); }
@@ -189,7 +204,9 @@
       .layout { padding: 8px; gap: 10px; }
       .boardwrap { padding: 4px; min-height: 0; }
       .board { max-height: none; }
-      .top button { padding: 6px 9px; font-size: 13px; }
+      .top button { padding: 6px 9px; }
+      .top .actions > button, .reset-ask { font-size: .8125rem; }
+      .top .army-top { white-space: normal; }
       .top .actions { gap: 6px; }
       /* Fingers: nothing to tap is under 40 px. */
       .top button, .over .card button, .orders .memo .missions button, .pouch { min-height: 40px; }
@@ -201,7 +218,8 @@
     /* Phones: menus open as a sheet along the bottom, above the fold and big enough to tap. */
     @media (max-width: 600px) {
       .menu { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 55vh; max-height: 55dvh; overflow: auto; z-index: 20; }
-      .menu button { padding: 10px 12px; font-size: 15px; }
+      .menu { font-size: 1rem; }
+      .menu button { padding: .625rem .75rem; font-size: .9375rem; }
       .brand { display: none; }
     }
   </style>
@@ -231,6 +249,7 @@
       <div class="menu" id="menu" hidden></div>
       <div class="banner" id="banner" hidden></div>
       <button class="clearpath" id="p-clearpath" type="button" hidden>Clear path</button>
+      <button class="zoomout" id="p-zoomout" type="button" hidden>Whole map</button>
       <div class="taunt" id="p-taunt" hidden aria-live="polite"><span class="face" role="img" hidden></span><span class="initial" hidden>S</span><div><b>Sturm</b><span class="line"></span></div></div>
       <button class="hnote" id="p-note" type="button" title="Tap to dismiss" aria-live="polite" hidden><span class="text"></span><span class="x" aria-hidden="true">&times;</span></button>
       <div class="over" id="p-over" hidden><div class="card"><h2></h2><p></p><button class="primary" type="button"></button> <button id="p-other" type="button" hidden></button></div></div>

@@ -405,6 +405,103 @@ for (const [w, h] of [[390, 844], [360, 740]]) {
   assert.deepEqual(errors, [], `${how}: page errors`);
   await ctx.close();
 }
+// A pinch zooms the map, never the page, on a phone (390 x 844 and 360 x 740, touch): two fingers
+// spread on the board make its tiles bigger while the top bar, the board's frame and the menus'
+// bottom sheet keep their place and size; one finger pans the zoomed map; neither selects anything;
+// a tap still lands on the tile under it; pinching in (or "Whole map") shows the whole map again.
+// The top bar's and the sheet's text follows the reader's text size (the root font size).
+// And ?playtest=1 (a host's hidden mission list): the locked bonus mission opens, its run is saved
+// apart and nothing of it is kept as the player's.
+for (const [w, h] of [[390, 844], [360, 740]]) {
+  const how = `pinch ${w}x${h}`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+  const p = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(p);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  const sep = base.includes('?') ? '&' : '?';
+  const ready = async () => { await p.locator('#board g.unit').first().waitFor({ state: 'attached', timeout: 30000 }); await p.locator('#p-practice .memo .op').waitFor({ state: 'attached', timeout: 30000 }); await p.waitForTimeout(900); };
+  const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
+  const tap = async (x, y) => { const [a, b] = await at(x, y); await p.touchscreen.tap(a, b); await p.waitForTimeout(400); };
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const pinch = async (cx, cy, from, to) => {
+    const pts = (k) => { const d = (from + (to - from) * k) / 2; return [[cx - d, cy], [cx + d, cy]]; };
+    await touch('touchStart', pts(0));
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', pts(i / 10)); await p.waitForTimeout(20); }
+    await touch('touchEnd', []); await p.waitForTimeout(600);
+  };
+  const drag = async (x0, y0, x1, y1) => {
+    await touch('touchStart', [[x0, y0]]);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [[x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10]]); await p.waitForTimeout(20); }
+    await touch('touchEnd', []); await p.waitForTimeout(600);
+  };
+  const look = () => p.evaluate(() => { const r = (s) => { const e = document.querySelector(s); if (!e || e.hidden || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+    return { scale: visualViewport.scale, scroll: scrollY, tile: +(document.getElementById('board').getScreenCTM().a * 40).toFixed(1), top: r('header.top'), end: r('#btn-end'), board: r('#board'), menu: r('#menu'), out: r('#p-zoomout'), sel: globalThis.__qa.trace().selected != null }; });
+  await p.goto(`${base}${sep}qa=1`);
+  await ready();
+  const m0 = await look();
+  const [cx, cy] = await at(5, 6);
+  await pinch(cx, cy, 60, 150);
+  const m1 = await look();
+  assert.equal(m1.scale, 1, `${how}: the page does not zoom`);
+  assert.ok(m1.tile > m0.tile * 2 && m1.tile <= m0.tile * 3.05, `${how}: the map zooms (${m0.tile} -> ${m1.tile} px a tile)`);
+  assert.deepEqual([m1.top, m1.end, m1.board], [m0.top, m0.end, m0.board], `${how}: the top bar and the board's frame stay put`);
+  assert.ok(m1.out && !m1.sel, `${how}: a Whole map button; nothing selected by the pinch`);
+  const t1 = await at(5, 6);
+  await drag(w / 2, cy, w / 2 - 70, cy - 50);
+  const t2 = await at(5, 6), m2 = await look();
+  assert.ok(Math.abs(t2[0] - t1[0] + 70) < 25 && Math.abs(t2[1] - t1[1] + 50) < 25, `${how}: one finger pans the zoomed map (${t1.map(Math.round)} -> ${t2.map(Math.round)})`);
+  assert.ok(m2.scroll === m0.scroll && m2.top === m0.top && !m2.sel, `${how}: the page did not scroll and nothing was selected`);
+  // Down to the player's base: a tap on it opens the build sheet along the bottom; a pinch under it leaves it be.
+  await drag(w / 2, cy - 100, w / 2 + 60, cy - 300);
+  let bp = await at(4, 11);
+  const [, bt, , bh] = m0.board.split(',').map(Number);
+  if (bp[1] > bt + bh - 50) { await drag(w / 2, cy, w / 2, cy - (bp[1] - (bt + bh - 50)) - 20); bp = await at(4, 11); }
+  await tap(4, 11);
+  const m3 = await look();
+  assert.ok(m3.menu, `${how}: a tap on the base opens its sheet while zoomed (base drawn at ${bp.map(Math.round)})`);
+  const [ml, mt, mw, mh] = m3.menu.split(',').map(Number);
+  assert.ok(ml >= 0 && ml + mw <= w && mt + mh <= h && mt + mh > h - 40, `${how}: the sheet is along the bottom of the screen (${m3.menu})`);
+  await pinch(cx, cy, 150, 110);
+  const m4 = await look();
+  assert.ok(m4.menu === m3.menu && m4.top === m0.top && m4.scale === 1 && m4.tile < m3.tile, `${how}: the sheet stays put through a pinch (${m3.menu} -> ${m4.menu}; tile ${m3.tile} -> ${m4.tile})`);
+  await p.locator('#menu:not([hidden]) button:not(:disabled)').first().tap(); await p.waitForTimeout(600);
+  assert.equal(await p.evaluate(() => Object.values(globalThis.__qa.state().units).some((u) => u.x === 4 && u.y === 11)), true, `${how}: the sheet builds on the tile tapped`);
+  await pinch(cx, cy, 200, 40);
+  const m5 = await look();
+  assert.ok(m5.tile === m0.tile && !m5.out, `${how}: pinching in shows the whole map again (${m5.tile})`);
+  await pinch(cx, cy, 60, 120);
+  await p.locator('#p-zoomout').tap(); await p.waitForTimeout(300);
+  assert.equal((await look()).tile, m0.tile, `${how}: Whole map`);
+  // Text size: the top bar's and the sheet's text grows with the root font size; nothing leaves the screen.
+  const px = () => p.evaluate(() => ['#btn-end', '#turninfo', '.army-top'].map((s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize)));
+  const f100 = await px();
+  await p.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await p.waitForTimeout(400);
+  const f200 = await px();
+  assert.ok(f200.every((v, i) => Math.abs(v - 2 * f100[i]) < 0.6), `${how}: the top bar's text follows the text size (${f100} -> ${f200})`);
+  const fit = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, off: [...document.querySelectorAll('header.top .actions > button')].filter((b) => !b.hidden && b.getClientRects().length).some((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }), frac: (() => { const t = document.querySelector('header.top'), v = t.getBoundingClientRect().height + parseFloat(getComputedStyle(t).marginBottom); return Math.abs(v - Math.round(v)); })() }));
+  assert.ok(fit.wide <= 0 && !fit.off && fit.frac < 0.02, `${how}: at twice the text size the top bar still fits and ends on a whole pixel (${JSON.stringify(fit)})`);
+  assert.deepEqual(errors, [], `${how}: page errors`);
+  // The playtest view.
+  await p.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  const before = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('libaw-campaign')).sort().join(' '));
+  await p.goto(`${base}${sep}qa=1&playtest=1&mission=takeover`);
+  await ready();
+  assert.match(await p.locator('#p-practice .memo .op').innerText(), /Hostile Takeover/i, `${how}: playtest opens the locked bonus mission`);
+  assert.match(await p.evaluate(() => getComputedStyle(document.getElementById('turninfo'), '::after').content), /playtest/, `${how}: the top bar says playtest`);
+  await p.locator('#btn-end').tap();
+  for (let i = 0; i < 300 && !/Day 2\b.*your turn/.test(await p.locator('#turninfo').innerText()); i++) await p.waitForTimeout(100);
+  await p.waitForTimeout(300);
+  const after = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('libaw-campaign')).sort().join(' '));
+  assert.equal(after, [...before.split(' ').filter(Boolean), 'libaw-campaign-run-playtest-takeover'].sort().join(' '), `${how}: the playtest run is saved apart and nothing else is written`);
+  assert.equal(await p.evaluate(() => localStorage.getItem('libaw-campaign-mission')), 'hard-rain', `${how}: the mission to come back to is still the player's`);
+  await p.goto(`${base}${sep}qa=1&playtest=1&mission=no-such`);
+  await ready();
+  assert.match(await p.locator('#p-practice .memo .op').innerText(), /Hard Rain/i, `${how}: an unknown mission is the first one`);
+  assert.deepEqual(errors, [], `${how}: page errors (playtest)`);
+  await ctx.close();
+}
 // The hosted bot fails (its relay is down) on Black Hole's first real turn, day 3, on a phone: a
 // note at the foot of the board says so and stays well past the turn's banners; a tap puts it
 // away; the Field Orders keep it (Notes). The boss's speech card shows our own drawn face, not a
@@ -638,4 +735,4 @@ if (!process.env.CLIENT_BASE) for (const reduced of [false, true]) {
 }
 await browser.close();
 server.close();
-console.log('client ok: a reload brings the run back on a phone (Undo too; Reset clears it; a bad save is dropped); a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; the boss\'s attack acted out by the ghost (a scroll skips nothing, a tap the rest; a still frame with reduced motion); a trace out of reach or a unit that can\'t reach is let go; mouse and touch');
+console.log('client ok: a reload brings the run back on a phone (Undo too; Reset clears it; a bad save is dropped); a pinch zooms the map, not the page, and the sheet and top bar stay put; playtest runs are saved apart; a host page hears start and days; idle days pass by themselves; a turn with nothing left ends by itself (a click doesn\'t stop it; Undo does); attacks from the menu, by clicking an enemy after a trace, in place and by Artillery; the boss\'s attack acted out by the ghost (a scroll skips nothing, a tap the rest; a still frame with reduced motion); a trace out of reach or a unit that can\'t reach is let go; mouse and touch');

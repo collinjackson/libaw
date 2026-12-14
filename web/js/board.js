@@ -253,7 +253,11 @@ export class Board {
     const V = this.view ?? { x: 0, y: 0, w: state.width, h: state.height };
     this._foot = foot;
     if (!this._zooming) {
-      setBox(s, V.x * TILE, (V.y - head) * TILE, V.w * TILE, (V.h + head + foot) * TILE);
+      // Board.zoom (setZoom): a closer look at part of this box; gone when the box itself changes.
+      const full = [V.x * TILE, (V.y - head) * TILE, V.w * TILE, (V.h + head + foot) * TILE];
+      if (this.zoom && this._zoomOf !== full.join(' ')) this.zoom = null;
+      this._full = full;
+      setBox(s, ...(this.zoom ?? full));
       s.style.aspectRatio = `${V.w} / ${V.h + head + foot}`;
     }
     const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
@@ -541,7 +545,24 @@ export class Board {
 
   /** Moves the camera to `to` ({x, y, w, h} in tiles; null: the whole map) over `ms`, the veil
    *  fading as it goes (at once with ms 0). */
+  /** The box the board shows unzoomed ([x, y, w, h] in the drawing's units), once drawn. */
+  fullBox() { return this._full ? [...this._full] : null; }
+  /** A closer look: the part [x, y, w, h] of fullBox() fills the element (a caller's pinch and pan);
+   *  null: the whole board again. The element keeps its size; a part outside the box is cut back
+   *  into it. Lasts until the board's own box changes (another map, Board.view, zoomView). */
+  setZoom(box) {
+    const F = this._full;
+    if (!F || this._zooming) return;
+    if (box && box[2] < F[2] - 0.5) {
+      const w = Math.min(F[2], Math.max(1, box[2])), h = w * F[3] / F[2];
+      const x = Math.min(F[0] + F[2] - w, Math.max(F[0], box[0])), y = Math.min(F[1] + F[3] - h, Math.max(F[1], box[1]));
+      this.zoom = [x, y, w, h]; this._zoomOf = F.join(' ');
+    } else this.zoom = null;
+    setBox(this.svg, ...(this.zoom ?? F));
+  }
+
   zoomView(to, ms = 1200) {
+    this.zoom = null;
     const st = this.state;
     if (!st) { this.view = to; return Promise.resolve(); }
     const all = { x: 0, y: 0, w: st.width, h: st.height };

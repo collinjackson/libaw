@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf, bossFace, doorStates, roofGun } from './campaign.js';
+import { ordersHTML, overText, taunt, unlockNews, BONUS, MISSIONS, missionOf, bossFace, doorStates, roofGun } from './campaign.js';
 import { GT, hopTime, turnPace, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -258,6 +258,7 @@ function render() {
   $('empty').hidden = !!s;
   $('board').hidden = !s;
   if (!s) return;
+  if (PRACTICE) queueMicrotask(zoomMark);   // the board lets a zoom go when its own box changes
   const marks = {};
   if (ui.selected != null) {
     const dests = L.movesByDest(ui.legal, ui.selected);
@@ -531,10 +532,11 @@ function setupTraceDrag() {
   svg.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || ui.selected == null || ui.pending || ui.mode) return;
     const t = board.b.tileOf(e), u = ui.state?.units?.[ui.selected];
-    if (t && u && same(t, [u.x, u.y])) drag = { moved: false };
+    if (t && u && same(t, [u.x, u.y])) { drag = { moved: false }; zoomer.tracing = true; }
   });
+  svg.addEventListener('pointercancel', () => { drag = null; zoomer.tracing = false; });
   svg.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerType === 'mouse') return;
+    if (!drag || e.pointerType === 'mouse' || zoomBusy()) return;
     const t = board.b.tileOf(e);
     if (!t || same(t, traceEnd())) return;
     drag.moved = true;
@@ -542,12 +544,80 @@ function setupTraceDrag() {
     traceTo(t);
   });
   svg.addEventListener('pointerup', async (e) => {
-    const d = drag; drag = null;
-    if (!d?.moved || e.pointerType === 'mouse') return;
+    const d = drag; drag = null; zoomer.tracing = false;
+    if (!d?.moved || e.pointerType === 'mouse' || zoomBusy()) return;
     hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400);
     const end = traceEnd(), dests = L.movesByDest(ui.legal, ui.selected), k = end && L.key(...end);
     if (k && dests.has(k) && trace.path.length > 1) openMoveMenu(withTrace(dests.get(k), k), end[0], end[1]);
   });
+}
+
+// ---------- practice: pinch to zoom the map ----------
+// The page itself never zooms (practice.html: touch-action), so the top bar and the menus' bottom
+// sheet stay where they are at their own size (text size follows the device's setting instead).
+// Two fingers on the board zoom the map, up to 3x, around the point between them and pan it; one
+// finger pans a zoomed map (a unit dragged along its path still traces); pinching in or "Whole
+// map" goes back. The board's own viewBox does it (Board.setZoom), no CSS transform, so a tap
+// lands on the tile under the finger in any browser.
+const zoomer = { busy: false, until: 0, tracing: false };
+const zoomBusy = () => zoomer.busy || performance.now() < zoomer.until;
+function zoomMark() {
+  const on = !!board.b?.zoom;
+  $('boardwrap')?.classList.toggle('zoomed', on);
+  if ($('p-zoomout')) $('p-zoomout').hidden = !on;
+}
+function setupBoardZoom() {
+  const wrap = $('boardwrap'), svg = $('board');
+  if (!wrap || !svg) return;
+  const MAX = 3;
+  let g = null, raf = 0, want = null;
+  const full = () => board.b?.fullBox?.() ?? null;
+  const width = () => (board.b.zoom ?? full())[2];
+  const user = (cx, cy) => { const q = new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y]; };
+  // The box of width w that puts the map's point u under the screen point (cx, cy).
+  const place = (u, cx, cy, w) => { const F = full(), r = svg.getBoundingClientRect(), h = w * F[3] / F[2]; return [u[0] - ((cx - r.left) / r.width) * w, u[1] - ((cy - r.top) / r.height) * h, w, h]; };
+  const flush = () => { cancelAnimationFrame(raf); raf = 0; if (!want) return; const b = want; want = null; board.b.setZoom(b[2] < full()[2] * 0.985 ? b : null); zoomMark(); };
+  const put = (box) => { want = box; if (!raf) raf = requestAnimationFrame(flush); };
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+  const begin = () => { zoomer.busy = true; clearTimeout(hold.timer); };
+  const end = () => {
+    flush();
+    if (zoomer.busy) { zoomer.busy = false; zoomer.until = performance.now() + 400; hold.swallow = true; setTimeout(() => { hold.swallow = false; }, 400); }
+    g = null;
+  };
+  wrap.addEventListener('touchstart', (e) => {
+    if (!full() || !ui.state || !svg.contains(e.target)) return;
+    if (e.touches.length === 2) { const m = mid(e.touches); g = { kind: 'pinch', d0: dist(e.touches), w0: width(), u: user(m[0], m[1]) }; begin(); }
+    else if (e.touches.length === 1 && board.b.zoom) { const t = e.touches[0]; g = { kind: 'maybe', x0: t.clientX, y0: t.clientY, w: width(), u: user(t.clientX, t.clientY) }; }
+    else g = null;
+  }, { passive: true });
+  wrap.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (g.kind === 'pinch' && e.touches.length >= 2) {
+      e.preventDefault();
+      const F = full(), m = mid(e.touches);
+      put(place(g.u, m[0], m[1], Math.min(F[2], Math.max(F[2] / MAX, g.w0 * g.d0 / dist(e.touches)))));
+    } else if (e.touches.length === 1 && g.kind !== 'pinch') {
+      if (zoomer.tracing && g.kind === 'maybe') { g = null; return; }   // a unit dragged along its path
+      const t = e.touches[0];
+      e.preventDefault();
+      if (g.kind === 'maybe') { if (Math.hypot(t.clientX - g.x0, t.clientY - g.y0) < 10) return; g.kind = 'pan'; begin(); }
+      put(place(g.u, t.clientX, t.clientY, g.w));
+    }
+  }, { passive: false });
+  const lift = (e) => {
+    if (!g) return;
+    // One finger left after a pinch: it pans on.
+    if (g.kind === 'pinch' && e.touches.length === 1 && e.type === 'touchend') { flush(); const t = e.touches[0]; g = board.b.zoom ? { kind: 'pan', w: width(), u: user(t.clientX, t.clientY) } : { kind: 'done' }; return; }
+    if (e.touches.length === 0 || e.type === 'touchcancel') end();
+  };
+  wrap.addEventListener('touchend', lift);
+  wrap.addEventListener('touchcancel', lift);
+  // Safari's own pinch events: never the page.
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault());
+  $('p-zoomout')?.addEventListener('click', () => { board.b.setZoom(null); zoomMark(); });
+  addEventListener('resize', () => { if (board.b?.zoom) { board.b.setZoom(null); zoomMark(); } });
 }
 
 // ---------- play ----------
@@ -1147,7 +1217,13 @@ const bonusUnlocked = () => safeGet(UNLOCK_KEY) === BONUS || safeGet(BEST_KEY) !
 // With no ?mission=, the mission last played here comes back (its run is saved: saveRun).
 const LAST_KEY = 'libaw-campaign-mission';
 const askedMission = params.get('mission');
-let wanted = (askedMission ?? safeGet(LAST_KEY)) === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
+// ?playtest=1 (a host's hidden mission list): any mission whatever is unlocked, its run saved apart
+// from the player's own, and nothing of it kept as theirs (no best day, no unlock, not the mission
+// to come back to). The host is told (hostPlay's `playtest`), so it can keep such wins off a board.
+const PLAYTEST = PRACTICE && params.get('playtest') === '1';
+if (PLAYTEST) document.body.classList.add('playtest');
+let wanted = PLAYTEST ? (Object.hasOwn(MISSIONS, askedMission ?? '') ? askedMission : 'hard-rain')
+  : (askedMission ?? safeGet(LAST_KEY)) === BONUS && bonusUnlocked() ? BONUS : 'hard-rain';
 const missionId = () => ui.conn?.game?.state?.campaign?.mission ?? wanted;
 // The run survives a reload: after every position the page has shown, the run so far (local.js
 // runRecord: the seed and each action with its luck seed) goes into localStorage, one run a mission,
@@ -1157,7 +1233,7 @@ const missionId = () => ui.conn?.game?.state?.campaign?.mission ?? wanted;
 // format's version: a save of another version, or one the engine no longer accepts (the mission's
 // rules changed), is dropped quietly and the mission starts afresh.
 const RUN_KEY = 'libaw-campaign-run', RUN_VERSION = 1;
-const runKey = (mission) => `${RUN_KEY}-${mission}`;
+const runKey = (mission) => `${RUN_KEY}-${PLAYTEST ? 'playtest-' : ''}${mission}`;
 let saveTimer = 0;
 function saveRun() { if (!saveTimer) saveTimer = setTimeout(saveRunNow, 100); }
 function saveRunNow() {
@@ -1214,7 +1290,7 @@ async function campaignRefresh() {
   else if (camp.info?.region && board.b && !board.b.view) { board.b.view = camp.info.region; render(); }   // undone past the reveal
   const memo = $('p-practice')?.querySelector('.memo');
   if (memo && camp.info) memo.innerHTML = ordersHTML(camp.info, { news: camp.news, fresh: camp.fresh, wired: camp.wired, day: ui.state?.day ?? ui.conn.game?.state?.day ?? 1, doneDay: camp.doneDay, brief: camp.brief, notes: camp.notes })
-    + (bonusUnlocked() ? missionsHTML(missionId()) : '');
+    + (bonusUnlocked() && !PLAYTEST ? missionsHTML(missionId()) : '');
   saveRun();
 }
 // A host page (Battle Lab) hears how a campaign game goes, to count plays anonymously:
@@ -1225,7 +1301,7 @@ async function campaignRefresh() {
 const play = { game: 0, started: false, hostedOk: false, acted: false, restored: false };   // restored: the position came from a saved run, nothing played since
 function hostPlay(msg) {
   if (window.parent === window || !PRACTICE || PLAN) return;
-  window.parent.postMessage({ type: 'libaw-play', game: play.game, mission: missionId(), ...msg }, location.origin);
+  window.parent.postMessage({ type: 'libaw-play', game: play.game, mission: missionId(), ...(PLAYTEST ? { playtest: true } : {}), ...msg }, location.origin);
 }
 function playEvent(m) {
   const me = practiceMe();
@@ -1470,15 +1546,15 @@ function showOver(m) {
     // The campaign's score is its day count; the fewest days of a win stay in this browser only.
     const mission = missionId(), KEY = mission === BONUS ? `${BEST_KEY}-${BONUS}` : BEST_KEY;
     let best = null;
-    try { const v = Number(localStorage.getItem(KEY)); best = v > 0 ? v : null; if (won && (best == null || m.day < best)) localStorage.setItem(KEY, String(m.day)); } catch { /* no storage */ }
-    if (won && mission !== BONUS) safeSet(UNLOCK_KEY, BONUS);   // Hard Rain won: the bonus mission opens
+    try { const v = Number(localStorage.getItem(KEY)); best = v > 0 ? v : null; if (won && !PLAYTEST && (best == null || m.day < best)) localStorage.setItem(KEY, String(m.day)); } catch { /* no storage */ }
+    if (won && mission !== BONUS && !PLAYTEST) safeSet(UNLOCK_KEY, BONUS);   // Hard Rain won: the bonus mission opens
     const t = overText({ won, day: m.day, best, mission });
     box.querySelector('h2').textContent = t.title;
     box.querySelector('p').textContent = t.body;
     // The other mission, once the bonus is unlocked: the bonus after a Hard Rain win, Hard Rain after the bonus.
     const other = $('p-other');
     if (other) {
-      other.hidden = !(bonusUnlocked() && (won || mission === BONUS));
+      other.hidden = PLAYTEST || !(bonusUnlocked() && (won || mission === BONUS));
       other.textContent = mission === BONUS ? 'Operation Hard Rain' : 'Bonus mission';
       other.dataset.mission = mission === BONUS ? 'hard-rain' : BONUS;
     }
@@ -1968,7 +2044,7 @@ async function practiceStart({ fresh = false } = {}) {
   try {
     // Orange Star (no CO) against Sturm's Black Hole, played by libaw's greedy bot in this page.
     campaignReset();
-    safeSet(LAST_KEY, wanted);
+    if (!PLAYTEST) safeSet(LAST_KEY, wanted);
     const c = await ui.conn.request({ type: 'create', name: 'practice', luck: $('luck').value, practice: { campaign: true, opponents: 'bot', mission: wanted }, ...(saved ? { seed: saved.seed } : {}) });
     if (saved) {
       // The saved run, played again by the engine. One it refuses (the rules changed since): from day 1.
@@ -2113,6 +2189,11 @@ async function main() {
   board.b.onHover = showInfo;
   setupHold();
   setupTraceDrag();
+  if (PRACTICE) setupBoardZoom();
+  // The practice page's top bar ends on a whole pixel at any text size, so the board under it starts
+  // on one (at a fraction the browser paints its tiles off the pixel grid: seams between rows).
+  const bar = PRACTICE ? document.querySelector('header.top') : null;
+  if (bar && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { const h = bar.getBoundingClientRect().height, f = Math.ceil(h - 0.01) - h; bar.style.marginBottom = f > 0.01 ? `${f}px` : ''; }).observe(bar);
   $('p-clearpath')?.addEventListener('click', () => { traceReset(ui.selected); drawTrace(); });
   if ($('newstate')) STATES.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = s.label; $('newstate').append(o); });
   if (PRACTICE) await setupPractice();
