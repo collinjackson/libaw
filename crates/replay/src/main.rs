@@ -1745,7 +1745,8 @@ fn main() {
         std::io::stdin().read_to_string(&mut text).expect("read run");
         let out = match serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()).and_then(|v| libaw::runcheck::verify(&v)) {
             Ok(o) => json!({"ok": true, "won": o.won, "day": o.day, "actions": o.actions}),
-            Err(e) => json!({"ok": false, "error": e}),
+            // "stale": the run was played under another revision of the mission (not a bad run).
+            Err(e) => json!({"ok": false, "error": e, "stale": e.contains(libaw::runcheck::STALE)}),
         };
         println!("{out}");
         return;

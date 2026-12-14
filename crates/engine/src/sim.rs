@@ -858,6 +858,11 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
                     if tables().unit(u.kind).ammo > 0 {
                         s.units.get_mut(unit).unwrap().ammo -= 1;
                     }
+                    // A mission's sealed megabase door (not the attacker's side's): its hit points.
+                    if crate::practice::door_targets(s, u.owner).iter().any(|(d, _)| d == target) {
+                        crate::practice::hit_door(s, *target, d);
+                        return Ok(());
+                    }
                     let b = s.buildings.get_mut(target).ok_or("no seam")?;
                     if tables().tile(b.terrain).building != Some(crate::data::BuildingKind::PipeSeam) {
                         return Err("not a seam".into());

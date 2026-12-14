@@ -352,14 +352,23 @@ pub fn practice_campaign(state: &str) -> String {
     let (Some(c), Some(m)) = (&s.campaign, p::mission_of(&s)) else { return "null".into() };
     let ph = &m.phases[c.phase as usize];
     let trig = |i: usize| m.phase_trigger(i as u8);
-    json!({"mission": m.id, "title": m.title, "phase": c.phase, "acts": ph.acts,
+    // Each door now: sealed (with its hit points left, when it can be damaged), open (the phase
+    // opened them: the boss did) or broken (the player's units broke it open).
+    let door_states: Vec<Value> = p::doors(&s).iter().enumerate().map(|(i, &d)| {
+        let hp = c.door_hp.get(i).copied();
+        let state = if hp == Some(0) { "broken" } else if p::sealed(&s, d) { "sealed" } else { "open" };
+        json!({"at": d, "state": state, "hp": hp})
+    }).collect();
+    json!({"mission": m.id, "title": m.title, "revision": m.revision, "phase": c.phase, "acts": ph.acts,
+        "door_hp": m.megabase.as_ref().map_or(0, |b| b.door_hp), "door_states": door_states,
+        "megabase": m.megabase.as_ref().map(|b| json!({"x": b.at.0, "y": b.at.1, "w": b.at.2, "h": b.at.3})),
         "news": trig(c.phase as usize).map_or("", |t| t.news()), "line": trig(c.phase as usize).map_or("", |t| t.line()),
         "kills": c.kills, "launches": c.launches,
         "doors_open": ph.doors_open, "doors": p::doors(&s),
         // The part of the map in play ({x, y, w, h}; null: all), for the page's camera.
         "region": c.region.map(|(x, y, w, h)| json!({"x": x, "y": y, "w": w, "h": h})),
         "reveal_phase": (0..m.phases.len()).position(|i| trig(i).is_some_and(|t| t.reveals())),
-        "phases": (0..m.phases.len()).map(|i| json!({"news": trig(i).map_or("", |t| t.news()), "line": trig(i).map_or("", |t| t.line())})).collect::<Vec<_>>(),
+        "phases": (0..m.phases.len()).map(|i| json!({"news": trig(i).map_or("", |t| t.news()), "line": trig(i).map_or("", |t| t.line()), "doors_open": m.phases[i].doors_open})).collect::<Vec<_>>(),
         // Other triggers with words for the page: their news and the CO's line, by id.
         "events": m.triggers.iter().filter(|t| !t.changes_phase() && (!t.news().is_empty() || !t.line().is_empty()))
             .map(|t| json!({"id": t.id, "news": t.news(), "line": t.line()})).collect::<Vec<_>>(),

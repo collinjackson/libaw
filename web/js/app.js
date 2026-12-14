@@ -7,7 +7,7 @@ import { Board, TILE } from './board.js';
 import { awbwArt, AWBW_BASE, AWBW_STILL_BASE } from './art.js';
 import { awbwLook } from './look.js';
 import * as L from './logic.js';
-import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf, bossFace } from './campaign.js';
+import { ordersHTML, overText, taunt, unlockNews, BONUS, missionOf, bossFace, doorStates, roofGun } from './campaign.js';
 import { GT, hopTime, turnPace, unitMenu } from './ghost.js';
 
 const $ = (id) => document.getElementById(id);
@@ -247,6 +247,10 @@ function nextPlayer(id) {
 // ---------- rendering ----------
 function order() { return (ui.state?.players ?? []).map((p) => p.id); }
 
+/** Every indirect unit's range, {kind: [min, max]} (data/units.json's). */
+function indirectRanges() {
+  return (indirectRanges.v ??= Object.fromEntries(Object.entries(ui.data?.units ?? {}).filter(([, u]) => (u.range?.[0] ?? 1) > 1).map(([k, u]) => [k, u.range])));
+}
 function render() {
   const s = ui.state;
   $('empty').hidden = !!s;
@@ -276,6 +280,12 @@ function render() {
   }
   const visible = s.fog && ui.me != null
     ? L.visibleTiles(s, ui.me, ui.data.units, (t) => ui.data.terrain[t]?.name) : null;
+  // A campaign's megabase: each door as it is now (sealed, damaged, open, broken), and the squares
+  // its roof gun reaches, outlined while it stands.
+  const cinfo = campaignOn() ? camp.info : null;
+  board.b.doors = cinfo ? doorStates(s, cinfo) : [];
+  const gun = cinfo ? roofGun(s, cinfo, indirectRanges()) : null;
+  board.b.zone = gun ? { tiles: gun.tiles } : null;
   board.b.draw(s, { order: order(), visible, marks, selected: ui.selected ?? ui.threat?.id ?? null });
   $('board').classList.toggle('tracing', ui.selected != null && !ui.pending && !ui.mode);
   if (trace.unit !== ui.selected) traceReset(ui.selected);
@@ -376,6 +386,8 @@ function showInfo(t) {
   const u = L.unitsByTile(s).get(L.key(x, y));
   let html = `<div class="title">${esc(ter.name)} <span class="muted">(${x}, ${y})</span></div><div class="kv"><span>Defense</span><span>${'★'.repeat(ter.defense ?? 0) || '–'}</span>`;
   if (b) html += `<span>Owner</span><span>${b.owner == null ? 'neutral' : esc(playerName(b.owner))}</span><span>Capture</span><span>${b.capture} / 20</span>`;
+  const door = campaignOn() && camp.info ? doorStates(s, camp.info).find((d) => d.x === x && d.y === y) : null;
+  if (door) html += `<span>Door</span><span>${door.state === 'sealed' ? `sealed${door.max ? ` · HP ${Math.max(1, Math.ceil(door.hp / 10))} / ${Math.ceil(door.max / 10)}` : ''}` : door.state === 'broken' ? 'broken open' : 'open'}</span>`;
   html += '</div>';
   if (u) {
     const info = ui.data.units[u.kind] ?? {};
@@ -710,8 +722,11 @@ function openMoveMenu(acts, x, y) {
   // Only Wait: no menu, the unit moves and waits (as on AWBW).
   if (entries.length === 1 && entries[0].kind === 'wait') { act(entries[0].actions[0]); return; }
   if (PRACTICE) { ui.pending = { x, y, acts }; render(); }
+  // A sealed megabase door is hit like a pipe seam (the engine's attack_seam): the menu names it.
+  const doorAt = (t) => campaignOn() && !!t && (camp.info?.doors ?? []).some((d) => same(d, t));
+  const label = (entry) => (entry.kind === 'attack_seam' && entry.actions.every((x) => doorAt(x.then?.target)) ? 'Hit door' : entry.label);
   const items = entries.map((entry) => ({
-    label: entry.label,
+    label: label(entry),
     run: () => {
       const needsPick = ['attack', 'unload', 'repair', 'launch', 'attack_seam'].includes(entry.kind);
       if (!needsPick) { act(entry.actions[0]); return; }
@@ -1178,12 +1193,13 @@ function campaignReset() {
 // An event's campaign news (local.js): objectives paid, a new phase, objectives added.
 // A megabase door held: once a game, when the player first ends a move on a sealed door, a line
 // confirms what they found (nothing says so beforehand: it's theirs to discover).
-const DOOR_FOUND = 'The door is jammed: Sturm can\u2019t deploy here while you hold it.';
-const doorFoundText = () => (missionId() === BONUS ? 'The door is jammed: her reserves can\u2019t deploy here while you hold it.' : DOOR_FOUND);
+const DOOR_FOUND = 'The door is jammed: Sturm can\u2019t deploy here while you hold it. It stays sealed, but guns can break it open (Hit door).';
+const doorFoundText = () => (missionId() === BONUS ? 'The door is jammed: her reserves can\u2019t deploy here while you hold it. It stays sealed, but guns can break it open (Hit door).' : DOOR_FOUND);
 function doorFound(m) {
-  if (camp.doorFound || m.by !== practiceMe() || m.action?.type !== 'move' || camp.info?.doors_open) return;
+  if (camp.doorFound || m.by !== practiceMe() || m.action?.type !== 'move' || !camp.info) return;
   const end = m.action.path?.at(-1);
-  if (!end || ['load', 'join'].includes(m.action.then?.type) || !(camp.info?.doors ?? []).some((d) => same(d, end))) return;
+  // Only a door still sealed (one opened by the boss or broken open is to be captured, not held).
+  if (!end || ['load', 'join'].includes(m.action.then?.type) || !doorStates(m.state ?? ui.state, camp.info).some((d) => d.state === 'sealed' && same([d.x, d.y], end))) return;
   camp.doorFound = true;
   camp.news.push({ text: doorFoundText(), day: m.day, key: 'door' });
   camp.fresh.add('door');
@@ -1216,7 +1232,7 @@ function campaignEvent(m) {
     camp.line = ev.line ?? camp.line;
     camp.newOrders = true;
   }
-  // The mission's own lines (arrivals, turret fire): in the orders, the last one as a banner.
+  // The mission's own lines (arrivals): in the orders, the last one as a banner.
   const day = m.day + (m.by !== practiceMe() && m.action?.type === 'end_turn' ? 1 : 0);
   (c.news ?? []).forEach((text, i) => {
     const key = `n${camp.news.length}`;
@@ -1225,11 +1241,50 @@ function campaignEvent(m) {
     camp.newOrders = true;
     if (i === c.news.length - 1) banner(text, 3200);
   });
-  if (c.arrived?.length || c.hit?.length) arrivalFx(c.arrived ?? [], c.hit ?? []);
-  // Arrivals near the top of the board: Sturm's card goes to the bottom so it doesn't hide them.
+  // Doors that opened. The player's shot broke one: said at once, with the boss's word for it. Else
+  // the boss opened them (the phase did): blasted open in view, then the arrivals.
+  const broke = !!c.opened?.length && m.by === practiceMe() && m.action?.then?.type === 'attack_seam';
+  if (broke) {
+    const text = doorBrokenText();
+    camp.news.push({ text, day: m.day, key: `b${camp.news.length}` });
+    camp.fresh.add(camp.news.at(-1).key);
+    banner(text, 3200);
+    const word = missionOf(missionId()).boss.broke;
+    if (word && !ui.over) showTaunt(word, { low: true });
+  }
+  const blast = c.opened?.length ? doorBlastFx(c.opened, { small: broke }) : null;
+  if (c.arrived?.length || c.hit?.length) (blast ?? Promise.resolve()).then(() => arrivalFx(c.arrived ?? [], c.hit ?? []));
+  // Arrivals near the top of the board, or the doors going up: Sturm's card goes to the bottom so it doesn't hide them.
   if (c.arrived?.length) camp.arrivedTop = c.arrived.some(([, , y]) => y < (ui.state?.height ?? 16) / 3);
+  if (c.opened?.length && !broke) camp.arrivedTop = true;
   if (c.shown?.length) camp.newOrders = true;
-  if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length || c.news?.length) campaignRefresh();
+  if (c.phase != null || c.completed?.length || c.shown?.length || c.events?.length || c.news?.length || c.opened?.length) campaignRefresh();
+}
+const doorBrokenText = () => `The ${missionId() === BONUS ? 'vault' : 'megabase'} door is broken open: put an Infantry or a Mech on it and Capture to win.`;
+/** Megabase doors going up ([[x, y]]): at each a flash, a ring of fire and flying plate, and the
+ *  board shakes (`small`: one door broken by a shot, no shake). Still (reduced motion, animation
+ *  off): a ring held on each door. Resolves when it is over. */
+async function doorBlastFx(doors, { small = false } = {}) {
+  await new Promise((r) => setTimeout(r, 60));   // the new state drawn first
+  const svg = $('board'), still = REDUCED || !animOn();
+  svg.querySelector(':scope > g.doorfx')?.remove();
+  const g = gel('g', { class: 'doorfx', 'pointer-events': 'none' }, svg);
+  const ms = small ? 700 : 1100;
+  for (const [x, y] of doors) {
+    const cx = (x + 0.5) * TILE, cy = (y + 0.55) * TILE;
+    const ring = gel('circle', { class: 'blast', cx, cy, r: TILE * 0.5, fill: 'none', stroke: '#ff8a3d', 'stroke-width': 5 }, g);
+    if (still) continue;
+    const flash = gel('circle', { cx, cy, r: TILE * 0.55, fill: '#fff3c4' }, g);
+    flash.animate?.([{ opacity: 1, r: TILE * 0.2 }, { opacity: 0.9, r: TILE * 0.7, offset: 0.25 }, { opacity: 0, r: TILE * 0.9 }], { duration: ms * 0.6, fill: 'forwards' });
+    ring.animate?.([{ r: TILE * 0.2, opacity: 1, strokeWidth: 7 }, { r: TILE * 1.15, opacity: 0, strokeWidth: 1 }], { duration: ms, fill: 'forwards', easing: 'ease-out' });
+    for (const [dx, dy, c] of [[-22, -14, '#5b5468'], [20, -18, '#ffcc33'], [-12, 22, '#2f2a3a'], [16, 20, '#5b5468'], [2, -26, '#ff8a3d'], [-26, 6, '#ffcc33']]) {
+      const bit = gel('rect', { x: cx - 3, y: cy - 3, width: 6, height: 6, fill: c }, g);
+      bit.animate?.([{ transform: 'translate(0, 0)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px)`, opacity: 1, offset: 0.7 }, { transform: `translate(${dx * 1.2}px, ${dy * 1.2 + 8}px)`, opacity: 0 }], { duration: ms, fill: 'forwards', easing: 'ease-out' });
+    }
+  }
+  if (!still && !small) svg.animate?.([0, -3, 3, -2, 2, 0].map((d) => ({ transform: `translate(${d}px, ${-d / 2}px)` })), { duration: 380 });
+  await new Promise((r) => setTimeout(r, still ? 900 : ms));
+  g.remove();
 }
 // The boss loses control (local.js lost_control, as the boss's turn begins: about to lose, the boss
 // takes command in person, and the greedy bot plays the rest of the game for the hosted one): the
@@ -1259,14 +1314,15 @@ function campaignTurn(m) {
     if (camp.lost.turns === 2) camp.line = missionOf(missionId()).boss.lost?.after ?? camp.line;
   }
   const line = camp.line ?? taunt({ phase: phaseThen, sturm: phaseThen === (camp.info?.phases?.length ?? 6) - 1, doors: camp.info?.doors,
-    bh: m, mine: camp.mine, me: practiceMe(), him: m.player, mission: missionId() });
+    bh: m, mine: camp.mine, me: practiceMe(), him: m.player, mission: missionId(),
+    sealed: !(camp.info?.door_states ?? []).some((d) => d.state !== 'sealed') });
   camp.line = null;
   if (line && !ui.over) showTaunt(line, { low: !!camp.arrivedTop });
   camp.arrivedTop = false;
   if (camp.newOrders && !ui.over) { camp.newOrders = false; setOrders(true); }
 }
 /** Scripted arrivals made visible: the ghost cursor points at each spawn tile while the unit drops
- *  in with a ring; units hit by an effect (the megabase's turrets) flash. */
+ *  in with a ring; units hit by a mission's effect flash. */
 async function arrivalFx(arrived, hit) {
   await new Promise((r) => setTimeout(r, 60));   // the new state drawn first
   const svg = $('board');
@@ -1900,13 +1956,15 @@ function setupHold() {
   svg.style.userSelect = 'none';
 }
 async function holdShow(unit) {
-  const mode = hold.next.get(unit.id) ?? 'move';
+  let mode = hold.next.get(unit.id) ?? 'move';
   hold.next.set(unit.id, mode === 'move' ? 'attack' : 'move');
   hold.on = true;
   try {
     const r = await ui.conn.request({ type: 'reach', game: ui.game, unit_id: unit.id });
     if (!hold.on) return;
     const set = (a) => new Set((a ?? []).map(([x, y]) => L.key(x, y)));
+    // A unit that can't leave its square (a gun on the megabase's roof): its attack range every time.
+    if ((r.moves ?? []).length <= 1 && (r.attack ?? []).length) mode = 'attack';
     ui.threat = mode === 'move' ? { id: unit.id, moves: set(r.moves), attack: new Set(), tag: 'Move', at: [unit.x, unit.y] }
       : { id: unit.id, moves: new Set(), attack: set(r.attack), tag: 'Attack range', at: [unit.x, unit.y] };
   } catch { ui.threat = null; }

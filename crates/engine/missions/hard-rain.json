@@ -3,6 +3,7 @@
   "version": 1,
   "id": "hard-rain",
   "title": "Operation Hard Rain",
+  "revision": 2,
   "map": [
     "~~~~~~~|~~~~~",
     "~~..MMM=..~~~",
@@ -23,14 +24,15 @@
   ],
   "origin": [2, 1],
   "region": [2, 1, 8, 11],
-  "megabase": { "at": [4, 1, 3, 4], "doors": [[4, 4], [5, 4], [6, 4]] },
+  "megabase": { "at": [4, 1, 3, 4], "doors": [[4, 4], [5, 4], [6, 4]], "door_hp": 300 },
   "players": [{ "co": "No CO", "funds": 8000 }, { "co": "No CO", "funds": 0 }],
   "units": [
     { "owner": 1, "kind": "Infantry", "at": [4, 10] },
     { "owner": 1, "kind": "Infantry", "at": [6, 10] },
     { "owner": 2, "kind": "Infantry", "at": [3, 6] },
     { "owner": 2, "kind": "Mech", "at": [5, 6] },
-    { "owner": 2, "kind": "Infantry", "at": [7, 6] }
+    { "owner": 2, "kind": "Infantry", "at": [7, 6] },
+    { "owner": 2, "kind": "Artillery", "at": [5, 2] }
   ],
   "builds": ["Infantry", "Mech"],
   "phases": [
@@ -71,17 +73,15 @@
       { "spawn": { "owner": 2, "units": [{ "kind": "Cruiser", "at": [10, 4], "cargo": ["B-Copter", "B-Copter"] }], "news": "A Black Hole Cruiser arrives from the east with air support: two B-Copters aboard." } } ] },
     { "id": "armor", "when": { "all": [{ "phase_is": 3 }, { "any": [{ "day": 7 }, { "kills": 10 }] }] }, "effects": [
       { "phase": 4 },
-      { "news": "Black Hole's megabase now builds Tanks, its islet ships and copters (5,000 G a day). Its turrets are now armed: 2 HP each Black Hole turn." },
+      { "news": "Black Hole's megabase now builds Tanks, its islet ships and copters (5,000 G a day)." },
       { "line": "Armor! Copters! Now it gets interesting." },
       { "spawn": { "owner": 2, "units": [{ "kind": "Tank", "at": [4, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     { "id": "sturm", "when": { "all": [{ "phase_is": 4 }, { "day": 10 }] }, "effects": [
       { "phase": 5 },
-      { "news": "Sturm has taken command himself: full production, Fighters and Bombers too, and his troops take our fire well and cross any ground like road." },
-      { "line": "Enough games. I'll handle you personally." },
+      { "news": "Sturm has taken command himself and blasted the megabase's doors open: capture one to win. Full production, Fighters and Bombers too, and his troops take our fire well and cross any ground like road." },
+      { "line": "Enough games. I'll blast my own doors open and handle you personally." },
       { "spawn": { "owner": 2, "units": [{ "kind": "B-Copter", "at": [5, 4] }], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the megabase.", "blocked": "Our units on the megabase doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out." } } ] },
     {"id": "pipeline", "when": {"all": [{"phase": 5}, {"day": 11}]}, "effects": [{"news": "A Black Hole Piperunner came down the old supply pipe from the north and into the megabase's pipeline. It rides only on the pipe, and its cannon reaches far."}, {"line": "My doors are open, and my pipeline is full."}, {"spawn": {"owner": 2, "units": [{"kind": "Piperunner", "at": [7, 0]}]}}]},
-    { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": { "phase": 4 }, "effects": [
-      { "damage": { "owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The megabase's turrets hit {n} of our units at its doors." } } ] },
     { "id": "landing", "when": { "all": [{ "phase": 3 }, { "captured": [7, 14] }] }, "effects": [
       { "news": "Landing party! A Black Hole Lander has beached on our south shore with an Infantry and a Mech aboard, and an Infantry is already ashore. Throw them back into the sea." },
       { "line": "Did you think the sea only works one way?" },

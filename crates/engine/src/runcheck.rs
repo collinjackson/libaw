@@ -3,7 +3,8 @@
 //! record through the engine tells whether the run really ended in a win for the player, and on
 //! which day, so a leaderboard never has to trust the page's word for it.
 //!
-//! The record: `{"mission": "hard-rain", "log": [[action, seed], ...]}`, where `action` is the
+//! The record: `{"mission": "hard-rain", "revision": 2, "log": [[action, seed], ...]}`, where `revision` is
+//! the mission's rules revision the page played (`Mission::revision`; another one is refused), `action` is the
 //! page's action JSON (the contract form) and `seed` the luck seed the page rolled that action
 //! with ("random" luck, `luck_rng`). The replay does what the page's engine does after each
 //! action: the step, the mission's after-action rules, and the turn-start rules when the turn
@@ -19,6 +20,12 @@ use serde_json::Value;
 
 /// The most actions a run may hold (a whole campaign is a few hundred).
 pub const MAX_ACTIONS: usize = 6000;
+
+/// How a refusal for the mission's revision starts (a host words its own message from it).
+pub const STALE: &str = "played under another revision of the mission's rules";
+
+/// A built-in mission's revision (0: no such mission).
+pub fn revision(id: &str) -> u32 { crate::mission::get(id).map_or(0, |m| m.revision) }
 
 /// What a replayed run came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +64,10 @@ pub fn verify(run: &Value) -> Result<Outcome, String> {
     let log = run["log"].as_array().ok_or("no log")?;
     if log.len() > MAX_ACTIONS { return Err(format!("more than {MAX_ACTIONS} actions")); }
     let mut s = practice::mission_start(id).ok_or_else(|| format!("no mission {id:?}"))?;
+    // A run played under another revision of the mission's rules would replay into a different
+    // game: it is refused by name. A record without the field is from before revisions (1).
+    let (ran, now) = (run.get("revision").map_or(Some(1), |v| v.as_u64()).ok_or("bad revision")?, revision(id));
+    if ran != now as u64 { return Err(format!("{STALE}: the run is revision {ran}, the mission is now revision {now}")); }
     for (i, entry) in log.iter().enumerate() {
         let at = |m: &str| format!("action {i}: {m}");
         if crate::sim::winner(&s).is_some() { return Err(at("the game was already over")); }

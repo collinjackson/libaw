@@ -4,7 +4,7 @@
 //   node web/test/campaign-text.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MISSIONS, bossFace, ordersHTML, bossLosing, armyValue, UNIT_COST, LOST_DAY, LOST_RATIO } from '../js/campaign.js';
+import { MISSIONS, bossFace, ordersHTML, bossLosing, armyValue, UNIT_COST, LOST_DAY, LOST_RATIO, doorStates, openDoors, roofGun, taunt } from '../js/campaign.js';
 
 // Every mission's boss: a name, a letter badge to fall back on, and a face that is a self-contained SVG.
 const faces = new Set();
@@ -73,4 +73,65 @@ for (const [id, m] of Object.entries(MISSIONS)) {
   for (const t of [w.line, w.after, w.news]) assert.ok(!/isn't answering|greedy|Search AI|libaw|offline/i.test(t), `${id}: not the failure note's words: ${t}`);
 }
 assert.notEqual(MISSIONS['hard-rain'].boss.lost.line, MISSIONS.takeover.boss.lost.line);
+
+// ---- The megabase's doors as the board draws them (doorStates), and what can be captured (openDoors).
+{
+  const dinfo = { doors: [[4, 4], [5, 4], [6, 4]], door_hp: 300, megabase: { x: 4, y: 1, w: 3, h: 4 },
+    phases: [{ doors_open: false }, { doors_open: true }] };
+  const st = (phase, door_hp, extra = {}) => ({ width: 13, height: 16, units: {}, campaign: { phase, door_hp, region: [2, 1, 8, 11] },
+    buildings: [[4, 4, { capture: 20, owner: 2 }], [5, 4, { capture: 12, owner: 2 }], [6, 4, { capture: 20, owner: 2 }]], ...extra });
+  // Sealed and whole; one damaged; one broken open by the player (the others still sealed).
+  assert.deepEqual(doorStates(st(0, [300, 300, 300]), dinfo).map((d) => [d.state, d.hp, d.max]), [['sealed', 300, 300], ['sealed', 300, 300], ['sealed', 300, 300]]);
+  assert.deepEqual(doorStates(st(0, [300, 140, 0]), dinfo).map((d) => [d.x, d.y, d.state, d.hp, d.capture]), [[4, 4, 'sealed', 300, 20], [5, 4, 'sealed', 140, 12], [6, 4, 'broken', 0, 20]]);
+  assert.deepEqual(openDoors(st(0, [300, 140, 0]), dinfo), [[6, 4]]);
+  assert.deepEqual(openDoors(st(0, [300, 300, 300]), dinfo), []);
+  // The boss's phase opens them all; the one the player broke stays known as broken.
+  assert.deepEqual(doorStates(st(1, [300, 140, 0]), dinfo).map((d) => d.state), ['open', 'open', 'broken']);
+  assert.equal(openDoors(st(1, [300, 140, 0]), dinfo).length, 3);
+  // A mission whose doors can't be damaged (no hit points in the state): sealed, then open.
+  const plain = { ...dinfo, door_hp: 0 };
+  assert.deepEqual(doorStates(st(0, undefined), plain).map((d) => d.state), ['sealed', 'sealed', 'sealed']);
+  assert.deepEqual(doorStates(st(1, undefined), plain).map((d) => d.state), ['open', 'open', 'open']);
+  assert.deepEqual(doorStates({ units: {} }, dinfo), [], 'not a campaign: none');
+  // The boss loses control over a door the player broke open, the others still sealed: only that door counts.
+  const u = (id, owner, kind, x, y, hp = 100) => [id, { id, owner, kind, x, y, hp: { hi: hp, lo: hp }, carried_by: null }];
+  const broken = st(0, [300, 300, 0], { day: 7, units: Object.fromEntries([u(1, 1, 'Infantry', 6, 4), u(2, 2, 'Tank', 8, 8)]),
+    buildings: [[4, 4, { capture: 20, owner: 2 }], [5, 4, { capture: 20, owner: 2 }], [6, 4, { capture: 10, owner: 2 }]] });
+  assert.equal(bossLosing(broken, { me: 1, boss: 2, doors: openDoors(broken, dinfo) }), 'door', 'a broken door about to fall');
+  const sealedOne = st(0, [300, 300, 300], { day: 7, units: broken.units, buildings: broken.buildings });
+  assert.equal(bossLosing(sealedOne, { me: 1, boss: 2, doors: openDoors(sealedOne, dinfo) }), null, 'every door sealed: never');
+  assert.equal(bossLosing({ ...sealedOne, day: 30 }, { me: 1, boss: 2, doors: openDoors(sealedOne, dinfo) }), null, 'nor by army while they are all sealed');
+
+  // The roof gun: the boss's Artillery on the megabase's wall, and the squares it reaches (2 to 3
+  // away, in the area in play, the walls left out, the doors kept).
+  const withGun = st(0, [300, 300, 300], { units: Object.fromEntries([u(6, 2, 'Artillery', 5, 2), u(7, 2, 'Artillery', 9, 9), u(8, 1, 'Artillery', 5, 6)]) });
+  const gun = roofGun(withGun, dinfo);
+  assert.equal(gun.unit.id, 6);
+  const has = (x, y) => gun.tiles.some((t) => t[0] === x && t[1] === y);
+  assert.ok(has(5, 4) && has(4, 4) && has(6, 4) && has(5, 5) && has(3, 3) && has(7, 3) && has(3, 2) && has(2, 2), 'the doors and the ground before them');
+  assert.ok(!has(5, 3) && !has(4, 3) && !has(5, 6) && !has(5, 2) && !has(4, 2), 'not beside it, not the walls, not 4 away');
+  assert.ok(!has(5, 0) && gun.tiles.every(([x, y]) => x >= 2 && y >= 1 && x < 10 && y < 12), 'only squares in play');
+  assert.equal(roofGun(st(0, [300, 300, 300]), dinfo), null, 'none once it is gone');
+  assert.equal(roofGun(withGun, { ...dinfo, megabase: null }), null);
+
+  // The orders' win line follows the doors: sealed (how to get in), one broken open, opened by the boss.
+  const oinfo = { mission: 'hard-rain', objectives: [], phases: [], doors_open: false, door_states: [{ state: 'sealed' }, { state: 'sealed' }] };
+  assert.match(ordersHTML(oinfo, { day: 3 }), /Win: take a megabase door \(sealed: break one open, or wait until Sturm comes\) or rout Black Hole/);
+  assert.match(ordersHTML({ ...oinfo, door_states: [{ state: 'sealed' }, { state: 'broken' }] }, { day: 8 }), /<b>Win: take the broken megabase door<\/b>/);
+  assert.match(ordersHTML({ ...oinfo, doors_open: true, door_states: [{ state: 'open' }, { state: 'broken' }] }, { day: 10 }), /<b>Win: take a megabase door<\/b>/);
+  assert.match(ordersHTML({ ...oinfo, mission: 'takeover' }, { day: 3 }), /take a vault door \(sealed: break one open, or wait until the Exchange falls\)/);
+  // Nothing about turrets is left in the words; the roof Artillery is in both briefings.
+  for (const m of ['hard-rain', 'takeover']) {
+    const h = ordersHTML({ ...oinfo, mission: m }, { day: 1 });
+    assert.doesNotMatch(h, /turret/i);
+    assert.match(h, /Artillery on the (megabase|vault)'s roof shells what stands 2 or 3 squares from it \(the red outline\)/);
+  }
+  // The boss's word for a broken door, and for a turn spent hitting one (only while all are sealed).
+  for (const m of Object.values(MISSIONS)) assert.ok(m.boss.broke && m.boss.knock?.length === 2);
+  const turn = (steps) => ({ day: 6, start: { units: {} }, steps, end: { units: {} } });
+  const knock = { phase: 2, bh: turn([]), mine: turn([{ type: 'other', action: 'AttackSeam' }]), me: 1, him: 2 };
+  assert.ok(MISSIONS['hard-rain'].boss.knock.includes(taunt(knock)));
+  assert.ok(MISSIONS.takeover.boss.knock.includes(taunt({ ...knock, mission: 'takeover' })));
+  assert.ok(!MISSIONS['hard-rain'].boss.knock.includes(taunt({ ...knock, sealed: false })), 'not once a door is open');
+}
 console.log('campaign text ok');

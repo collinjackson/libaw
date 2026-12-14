@@ -104,6 +104,69 @@ function applyBox(svg, x, y, w, h) {
   if (svg.getAttribute('viewBox') !== v) svg.setAttribute('viewBox', v);
 }
 
+/** A megabase door's state over the megabase's picture (see Board.drawStructures): our own
+ *  drawing, in 4-unit pixels like the megabase. The lintel light and the corner badge stay in
+ *  view with a unit standing in the doorway. */
+const DOOR = { steel: '#5b5468', dark: '#2f2a3a', black: '#0b0910', edge: '#16111c', warn: '#ffcc33', red: '#ff3d3d', go: '#58e06a', floor: '#3b3547', ember: '#ff8a3d' };
+export function drawDoor(d, parent) {
+  const g = el('g', { class: `door ${d.state}`, 'data-door': `${d.x},${d.y}`, 'shape-rendering': 'crispEdges' }, parent);
+  const X = d.x * TILE, Y = d.y * TILE;
+  const r = (x, y, w, h, fill) => el('rect', { x: X + x, y: Y + y, width: w, height: h, fill }, g);
+  r(4, 4, 32, 36, DOOR.edge);
+  if (d.state === 'sealed') {
+    // A shut steel shutter behind two hazard bars and a lock; the light over it is red.
+    r(8, 8, 24, 32, DOOR.steel);
+    for (const y of [12, 20, 28, 36]) r(8, y, 24, 2, DOOR.dark);
+    for (const y of [14, 28]) {
+      r(4, y, 32, 6, DOOR.edge);
+      for (let x = 4; x < 36; x += 8) r(x, y + 1, 4, 4, DOOR.warn);
+    }
+    r(16, 19, 8, 10, DOOR.warn); r(18, 16, 4, 4, DOOR.warn); r(19, 17, 2, 2, DOOR.steel); r(19, 22, 2, 4, DOOR.edge);
+    r(12, 4, 16, 4, DOOR.red);
+    // Damage: cracks spreading from the lock as its hit points fall.
+    const lost = d.max ? 1 - d.hp / d.max : 0;
+    const cracks = [[10, 9, 2, 6], [12, 13, 2, 2], [26, 30, 2, 8], [24, 34, 2, 2], [22, 9, 4, 2], [26, 10, 2, 5], [9, 32, 5, 2], [12, 34, 2, 4]];
+    for (const c of cracks.slice(0, Math.ceil(lost * cracks.length))) r(...c, DOOR.black);
+  } else {
+    // Open: a dark doorway with a lit floor. Opened by its owner the shutter is rolled up under a
+    // green light; broken in, what is left of the shutter hangs torn over rubble, the light dead.
+    r(8, 8, 24, 32, DOOR.black);
+    r(8, 34, 24, 6, DOOR.floor);
+    if (d.state === 'broken') {
+      for (const [x, h] of [[8, 10], [12, 6], [16, 12], [20, 4], [24, 8], [28, 12]]) r(x, 8, 4, h, DOOR.steel);
+      for (const [x, y] of [[8, 36], [14, 34], [26, 36], [30, 32]]) r(x, y, 4, 4, DOOR.steel);
+      r(12, 16, 2, 2, DOOR.ember); r(26, 22, 2, 2, DOOR.ember);
+      r(12, 4, 16, 4, DOOR.dark);
+    } else {
+      r(8, 8, 24, 4, DOOR.steel); r(8, 12, 24, 2, DOOR.dark);
+      r(12, 4, 16, 4, DOOR.go);
+      for (const [x, y, w] of [[18, 24, 4], [16, 26, 8], [14, 28, 12]]) r(x, y, w, 2, DOOR.go);   // an arrow in
+    }
+  }
+  // The corner badge: a sealed door's hit points once it has been hit (as a unit's, out of 10).
+  if (d.state === 'sealed' && d.max && d.hp < d.max) {
+    el('rect', { x: X + 1, y: Y + 1, width: 16, height: 12, rx: 3, class: 'capbg' }, g);
+    el('text', { x: X + 9, y: Y + 10.5, class: 'cap' }, g).textContent = Math.max(1, Math.ceil(d.hp / 10));
+  }
+  return g;
+}
+/** The outline of a set of squares (dashed red, with a label over its top edge). */
+export function drawZone(zone, parent) {
+  const g = el('g', { class: 'zone' }, parent);
+  const has = new Set(zone.tiles.map(([x, y]) => key(x, y)));
+  let path = '';
+  for (const [x, y] of zone.tiles) {
+    const [l, t, rr, b] = [x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE];
+    if (!has.has(key(x, y - 1))) path += `M${l} ${t}H${rr}`;
+    if (!has.has(key(x, y + 1))) path += `M${l} ${b}H${rr}`;
+    if (!has.has(key(x - 1, y))) path += `M${l} ${t}V${b}`;
+    if (!has.has(key(x + 1, y))) path += `M${rr} ${t}V${b}`;
+  }
+  el('path', { d: path, fill: 'none', stroke: '#16111c', 'stroke-width': 4, 'stroke-linecap': 'square', opacity: 0.55 }, g);
+  el('path', { d: path, fill: 'none', stroke: '#ff5a4a', 'stroke-width': 2, 'stroke-dasharray': '6 5', 'stroke-linecap': 'butt' }, g);
+  return g;
+}
+
 export class Board {
   /** art: optional art set (web/js/art.js), {unit(u, parent, box), tile(id, entry, owner, parent,
    *  box)}, each -> true when it drew; without one, or when it declines, libaw's own art is used. */
@@ -503,10 +566,15 @@ export class Board {
     });
   }
 
+  /** Each structure's picture, then what the page says about it now (libaw's own drawings under
+   *  either art set): Board.doors, a megabase's doors ([{x, y, state: 'sealed' | 'open' | 'broken',
+   *  hp, max, capture}]: a sealed door is a shut, barred shutter with its hit points once damaged;
+   *  an open one a lit doorway; a broken one a torn shutter), and Board.zone ({tiles: [[x, y]],
+   *  label}): squares outlined as under fire (a mission's roof gun). */
   drawStructures() {
     const L = this.layers;
     if (!L) return;
-    const sig = JSON.stringify(this.structures ?? []);
+    const sig = JSON.stringify([this.structures ?? [], this.doors ?? [], this.zone ?? null]);
     if (L.structures && L.structures.parentNode === this.svg && this._ssig === sig) return;
     this._ssig = sig;
     L.structures?.remove();
@@ -519,6 +587,8 @@ export class Board {
       el('image', { href, x: t.x * TILE, y: t.y * TILE - 24 * (t.h / 4), width: t.w * TILE, height: t.h * TILE + 24 * (t.h / 4),
         preserveAspectRatio: 'none', style: 'image-rendering: pixelated' }, L.structures);
     }
+    for (const d of this.doors ?? []) drawDoor(d, L.structures);
+    if (this.zone?.tiles?.length) drawZone(this.zone, L.structures);
   }
 
   /** The weather's look, redrawn only when it changes: for libaw's own art, a tint over the terrain

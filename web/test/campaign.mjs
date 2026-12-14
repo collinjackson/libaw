@@ -36,13 +36,15 @@ assert.equal(menu.locked, undefined, 'locked units are never listed');
 // The orders list the first objectives with their rewards; the door is the final one, sealed.
 const html = ordersHTML(info);
 assert.match(html, /Launch a silo <span class="rw">\+2,000 G<\/span>/);
-assert.match(html, /sealed until Sturm comes/);
+assert.match(html, /sealed: break one open, or wait until Sturm comes/);
 assert.match(html, /Operation Hard Rain &middot; Day 1/);
 assert.match(html, /<details class="brief" open>/, 'the briefing is open on day 1');
 assert.match(ordersHTML(info, { day: 2 }), /<details class="brief">/, 'and folded after');
 assert.match(ordersHTML(info, { day: 2, brief: true }), /<details class="brief" open>/, 'unless the player opened it');
 // The doors are the player's to discover: the briefing says nothing about holding them.
 assert.doesNotMatch(html.replace(/<li class="final">.*?<\/li>/s, ''), /door/i, 'no door hint up front');
+// The Artillery on the megabase's roof is named in the briefing (its reach is outlined on the board).
+assert.match(html, /The Artillery on the megabase's roof shells what stands 2 or 3 squares from it/);
 {
   // Done objectives: shown checked with the reward on the day they're done, then counted in
   // "N completed"; news shows on its day only; at most MAX_SHOWN lines open.
@@ -132,7 +134,7 @@ console.log('campaign ok: idle days 1-2, locked builds, launch +2,000 G, day-3 o
   const text = ordersHTML(bi);
   assert.match(text, /Operation Hostile Takeover &middot; Day 1/);
   assert.match(text, /Capture the Exchange/);
-  assert.match(text, /sealed until the Exchange falls/);
+  assert.match(text, /sealed: break one open, or wait until the Exchange falls/);
   assert.doesNotMatch(text, /Sturm|silo/i, 'the bonus mission has its own words');
   assert.doesNotMatch(ordersHTML(info), /Exchange/, 'and Hard Rain is unchanged');
   assert.equal(missionOf('takeover').boss.name, 'Sasha');

@@ -341,8 +341,55 @@ if (!process.env.CLIENT_BASE) {
   assert.deepEqual(errors, []);
   await ctx.close();
 }
+// The megabase's doors and its roof Artillery on a phone (390 x 844), light and dark: three doors
+// drawn sealed, the Artillery on the roof with its reach outlined; an Infantry walks up and hits a door
+// (Hit door in its menu, then the door): the door loses a point, is drawn damaged, and stays sealed.
+if (!process.env.CLIENT_BASE) for (const scheme of ['light', 'dark']) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: scheme });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await p.goto(`${origin}/web/practice.html?art=libaw&qa=1&anim=0`);
+  await p.locator('#p-practice .memo .op').waitFor({ timeout: 30000 });
+  await p.waitForTimeout(800);
+  const at = (x, y) => p.locator('#board').evaluate((svg, [x, y]) => { const q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; }, [x, y]);
+  const tap = async (x, y) => { const [a, b] = await at(x, y); await p.touchscreen.tap(a, b); await p.waitForTimeout(350); };
+  const menu = async () => (await p.locator('#menu:not([hidden]) button').allInnerTexts()).join('|');
+  const yourTurn = async (day) => { for (let i = 0; i < 300; i++) { if (new RegExp(`Day ${day}\\b.*your turn`).test(await p.locator('#turninfo').innerText())) return true; await p.waitForTimeout(100); } return false; };
+  const state = () => p.evaluate(() => globalThis.__qa.state());
+  assert.equal(await p.locator('#board g.door.sealed').count(), 3, `${scheme}: three sealed doors drawn`);
+  assert.equal(await p.locator('#board g.door.open, #board g.door.broken').count(), 0);
+  assert.equal(await p.locator('#board g.zone').count(), 1, `${scheme}: the roof Artillery's reach is outlined`);
+  const s0 = await state();
+  assert.deepEqual(s0.campaign.door_hp, [300, 300, 300]);
+  const gun = Object.values(s0.units).find((u) => u.kind === 'Artillery');
+  assert.deepEqual([gun.owner !== s0.current, gun.x, gun.y], [true, 5, 2], 'Black Hole\'s Artillery stands on the megabase');
+  // The doors and the gun are on the first screen, the doors big enough to see (a square is over 35 px).
+  const box = await p.evaluate(() => { const r = (e) => e.getBoundingClientRect(); const d = r(document.querySelector('#board g.door')); return { w: d.width, bottom: d.bottom, vh: innerHeight }; });
+  assert.ok(box.w > 30 && box.bottom < box.vh, `${scheme}: the doors are on the first screen (${Math.round(box.w)} px wide)`);
+  // Day 1 and 2: an Infantry walks to the square below the left door.
+  await tap(4, 10); await tap(4, 7); await tap(4, 7);
+  await p.locator('#btn-end').click(); assert.ok(await yourTurn(2));
+  await tap(4, 7); await tap(4, 5); await tap(4, 5);
+  const m = await menu();
+  assert.ok(m.split('|').includes('Hit door'), `${scheme}: the menu below a sealed door offers Hit door: ${m}`);
+  assert.ok(!m.split('|').includes('Capture'), 'and no capture');
+  await p.locator('#menu:not([hidden]) button', { hasText: 'Hit door' }).first().tap(); await p.waitForTimeout(350);
+  await tap(4, 4);
+  if ((await state()).campaign.door_hp[0] === 300) await tap(4, 4);   // touch: the second tap confirms
+  await p.waitForTimeout(500);
+  const s1 = await state();
+  assert.deepEqual(s1.campaign.door_hp, [299, 300, 300], `${scheme}: an Infantry's hit takes 1 off the door`);
+  assert.equal(await p.locator('#board g.door.sealed').count(), 3, 'still sealed');
+  assert.equal(await p.locator('#board g.door.sealed[data-door="4,4"] text').count(), 1, `${scheme}: the damaged door shows its hit points`);
+  assert.equal(await p.locator('#board g.door.sealed[data-door="5,4"] text').count(), 0, 'a whole door shows none');
+  assert.equal(await p.locator('#board g.door.sealed[data-door="4,4"] text').textContent(), '30', 'as the board shows them: 299 of 300 is 30');
+  assert.deepEqual(errors, [], `${scheme}: page errors`);
+  await ctx.close();
+}
 // The boss loses control (framed by a host page, a hosted boss that only ends its turns): the plan
-// of test/lostcontrol.mjs by clicks. As the boss's day-11 turn begins, with a door about to fall,
+// of test/lostcontrol.mjs by clicks. As the boss's day-10 turn begins, with a door about to fall,
 // his card says so (not the failure note), the relay is asked no more, the host hears that turn as
 // the greedy bot's, the orders carry the news next day, and the win still comes with its run.
 if (!process.env.CLIENT_BASE) {
@@ -364,13 +411,14 @@ if (!process.env.CLIENT_BASE) {
     2: [[[4, 7], [4, 4], 'Wait'], [[6, 7], [5, 5], 'Wait'], [[4, 11], [4, 8], 'Wait'], [[6, 11], [6, 8], 'Wait']],
     3: [[[5, 5], [5, 4], 'Wait'], [[4, 8], [4, 5], 'Wait'], [[6, 8], [4, 7], 'Wait']],
     4: [[[4, 7], [4, 6], 'Wait']],
-    10: [[[4, 4], [3, 4], 'Wait'], [[4, 5], [4, 4], 'Capture'], [[4, 6], [4, 5], 'Wait']],
-    11: [[[4, 4], [4, 4], 'Capture']],
+    8: [['build', [6, 11], 'Tank']],
+    9: [[[6, 11], [6, 6], 'Wait']],
+    10: [[[4, 4], [3, 4], 'Wait'], [[4, 5], [4, 4], 'Capture'], [[4, 6], [4, 5], 'Wait'], [[6, 6], [5, 5], 'Wait']],
   };
   const unitAt = (x, y) => f.locator('#board').evaluate((svg, [x, y]) => [...svg.querySelectorAll('g.unit')].some((g) => { const r = g.getBoundingClientRect(), q = new DOMPoint((x + .5) * 40, (y + .5) * 40).matrixTransform(svg.getScreenCTM()); return q.x > r.left && q.x < r.right && q.y > r.top && q.y < r.bottom; }), [x, y]);
   const playDay = async (day) => {
     for (const [from, to, order] of PLAN[day] ?? []) {
-      if (from === 'build') { await click(...to); await choose('Infantry'); continue; }
+      if (from === 'build') { await click(...to); await choose(order ?? 'Infantry'); continue; }
       await click(...from); await click(...to);
       const m = await menu();
       if (m) { assert.ok(m.split('|').some((x) => x.startsWith(order)), `day ${day}: menu at ${to}: ${m}`); await choose(order); }
@@ -379,32 +427,38 @@ if (!process.env.CLIENT_BASE) {
     }
   };
   const card = f.locator('#p-taunt'), LOST = /^Useless, all of you! I will command this battle MYSELF!$/;
-  for (let day = 1; day <= 10; day++) {
+  for (let day = 1; day <= 9; day++) {
     await playDay(day);
     await f.locator('#btn-end').click();
     assert.ok(await yourTurn(day + 1), `day ${day + 1} comes`);
     assert.ok(!LOST.test(await card.locator('.line').innerText()), `no switch on day ${day}`);
   }
   await p.waitForTimeout(600);
+  // Day 10 began with Sturm opening the doors himself: his word for it, and the doors drawn open.
+  assert.match(await card.locator('.line').innerText(), /blast my own doors open/, 'Sturm says he is opening the doors');
+  assert.equal(await f.locator('#board g.door.open').count(), 3, 'the three doors are drawn open');
+  assert.equal(await f.locator('#board g.door.sealed').count(), 0);
+  assert.match(await f.locator('#p-practice .memo').innerText(), /blasted the megabase's doors open: capture one to win/i);
   const plays = () => p.evaluate(() => window.plays.map((m) => ({ event: m.event, bot: m.bot, won: m.won, run: !!m.run })));
   assert.deepEqual((await plays()).filter((m) => m.event === 'turn'), [], 'the passive boss: no turns counted yet');
   const askedBefore = botPass;
   assert.ok(askedBefore >= 7, `the relay was asked each acting day (${askedBefore})`);
-  // Day 11: the second capture; End turn; the boss's turn begins with his line.
-  await playDay(11);
+  // Day 10: the capture begun by a whole Infantry (the roof Artillery's shell goes to the Tank put
+  // in its reach); End turn; the boss's turn begins with his line.
+  await playDay(10);
   await f.locator('#btn-end').click();
   await f.locator('#p-taunt:not([hidden])').waitFor({ timeout: 10000 });
   assert.match(await card.locator('.line').innerText(), LOST, 'the boss says so as his turn begins');
   assert.equal(await card.locator('.face svg').count(), 1);
   assert.ok(await f.locator('#p-note').isHidden(), 'not the failure note');
-  assert.ok(await yourTurn(12), 'day 12 comes');
+  assert.ok(await yourTurn(11), 'day 11 comes');
   await p.waitForTimeout(600);
   assert.equal(botPass, askedBefore, 'the relay is asked no more');
   if (await card.isVisible()) assert.match(await card.locator('.line').innerText(), LOST, 'his line stays up over that turn (no other word replaces it)');
   assert.deepEqual((await plays()).filter((m) => m.event === 'turn').map((m) => m.bot), ['greedy'], 'the host hears that turn as the greedy bot\'s');
   assert.match(await f.locator('#p-practice .memo').innerText(), /Intercepted: Sturm has thrown out his tacticians/i, 'the news is in the orders the next day');
   assert.equal(await f.locator('#p-practice .memo details.notes').count(), 0, 'no outage note');
-  // Day 12: the door falls; the win is reported with its run.
+  // Day 11: the door falls; the win is reported with its run.
   await click(4, 4); await click(4, 4); await choose('Capture');
   await f.locator('#p-over:not([hidden])').waitFor({ timeout: 10000 });
   await p.waitForTimeout(300);

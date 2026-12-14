@@ -3,6 +3,7 @@
   "version": 1,
   "id": "takeover",
   "title": "Operation Hostile Takeover",
+  "revision": 2,
   "map": [
     "..f.MMM.f..",
     ".mf.MMM.fm.",
@@ -23,7 +24,7 @@
   ],
   "origin": [0, 0],
   "region": null,
-  "megabase": { "at": [4, 0, 3, 4], "doors": [[4, 3], [5, 3], [6, 3]] },
+  "megabase": { "at": [4, 0, 3, 4], "doors": [[4, 3], [5, 3], [6, 3]], "door_hp": 300 },
   "players": [{"co": "No CO", "funds": 12000}, {"co": "Sasha", "funds": 0}],
   "units": [
     {"owner": 1, "kind": "Infantry", "at": [4, 13]},
@@ -31,7 +32,8 @@
     {"owner": 1, "kind": "Mech", "at": [5, 13]},
     {"owner": 2, "kind": "Infantry", "at": [3, 6]},
     {"owner": 2, "kind": "Infantry", "at": [7, 6]},
-    {"owner": 2, "kind": "Mech", "at": [5, 4]}
+    {"owner": 2, "kind": "Mech", "at": [5, 4]},
+    {"owner": 2, "kind": "Artillery", "at": [5, 1]}
   ],
   "builds": ["Infantry", "Mech", "Recon", "Tank"],
   "phases": [
@@ -55,7 +57,7 @@
       {"line": "You count tanks. I count margins."} ] },
     { "id": "bonds", "when": {"all": [{"phase_is": 1}, {"day": 4}]}, "effects": [
       {"phase": 2},
-      {"news": "War Bonds! Sasha now earns 9,000 G a day, more than you do, and builds Tanks and Recons. The vault's turrets hit anything parked at its doors. Capture the Exchange to cut her off."},
+      {"news": "War Bonds! Sasha now earns 9,000 G a day, more than you do, and builds Tanks and Recons. The Artillery on the vault's roof shells anything near its doors. Capture the Exchange to cut her off."},
       {"line": "I could buy this whole front. I'd rather watch you go bankrupt defending it."},
       {"spawn": {"owner": 2, "units": [{"kind": "Tank", "at": [4, 3]}], "from_doors": true, "news": "Black Hole reinforcements: {units} rolled out of the vault.", "blocked": "Our units on the vault doors kept Black Hole's reinforcements in.", "crowded": "Black Hole's own units are crowding its doors: no reinforcements got out."}} ] },
     { "id": "margin", "when": {"all": [{"phase_is": 2}, {"day": 8}]}, "effects": [
@@ -64,10 +66,9 @@
       {"line": "Every shell you fire at me pays my dividends. Please, keep shooting."} ] },
     { "id": "crash", "when": {"all": [{"captured": [5, 5]}, {"not": {"phase_is": 4}}]}, "effects": [
       {"phase": 4},
-      {"news": "The Exchange is ours and the market has crashed: Sasha's income falls to 3,000 G a day and the vault's turrets go quiet. The vault doors can now be captured, but she is opening her reserves."},
-      {"line": "A minor write-down. I'll acquire it back at a discount."},
-      {"spawn": {"owner": 2, "units": [{"kind": "Tank", "at": [4, 3]}, {"kind": "Tank", "at": [5, 3]}, {"kind": "Md.Tank", "at": [6, 3]}], "from_doors": true, "news": "The vault opens its reserves: {units} rolled out.", "blocked": "Our units on the vault doors kept the reserves in.", "crowded": "Black Hole's own units are crowding its doors: no reserves got out."}} ] },
-    { "id": "turrets", "at": "enemy_turn_start", "repeat": true, "when": {"any": [{"phase_is": 2}, {"phase_is": 3}]}, "effects": [
-      {"damage": {"owner": 1, "tiles": "doors", "amount": 20, "min": 10, "news": "The vault's turrets hit {n} of our units at its doors."}} ] }
+      {"news": "The Exchange is ours and the market has crashed: Sasha's income falls to 3,000 G a day. She has sold the Artillery off the vault's roof and thrown its doors open to send out her reserves: capture a door to win."},
+      {"line": "A minor write-down. Open the vault: my reserves will buy it back at a discount."},
+      {"remove": {"owner": 2, "tiles": [[5, 1]]}},
+      {"spawn": {"owner": 2, "units": [{"kind": "Tank", "at": [4, 3]}, {"kind": "Tank", "at": [5, 3]}, {"kind": "Md.Tank", "at": [6, 3]}], "from_doors": true, "news": "The vault opens its reserves: {units} rolled out.", "blocked": "Our units on the vault doors kept the reserves in.", "crowded": "Black Hole's own units are crowding its doors: no reserves got out."}} ] }
   ]
 }

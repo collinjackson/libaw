@@ -30,16 +30,20 @@ for x0 in (0, 22):
     for y in (8, 16, 24):
         box(x0 + 2, y, x0 + 5, y + 5, 'p', light='q', shade='o')
     rect(x0 + 3, 2, x0 + 4, 3, 'o'); rect(x0 + 3, 1, x0 + 4, 1, 'r'); rect(x0 + 2, 4, x0 + 5, 4, 'o')
-# The central spire with a dish and an antenna.
-box(11, 3, 18, 22, 'l', light='h', shade='s')
+# The central spire with a dish and an antenna (short: the gun deck lies below it).
+box(11, 3, 18, 14, 'l', light='h', shade='s')
 rect(13, 6, 16, 8, 'g'); rect(13, 6, 16, 6, 'h')            # its window
 box(10, 0, 19, 3, 'd', light='s', shade='k')                # the dish's rim
 rect(14, -1, 15, 0, 'r')
-# Black Hole's emblem on the keep: a dark disc ringed in purple, three teeth on top.
-box(11, 24, 18, 31, 'k', edge='q')
-for x in (11, 14, 17):
-    rect(x, 22, x + 1, 23, 'q')
-rect(13, 27, 16, 28, 'p')
+# The gun deck: the middle tile of the second row (a unit stands there, e.g. a mission's roof
+# Artillery): a flat pad inside a parapet, hazard marks at its corners.
+box(10, 16, 19, 25, 'd', edge='o', light='s', shade='k')
+rect(12, 18, 17, 23, 's')
+for x, y in ((11, 17), (18, 17), (11, 24), (18, 24)):
+    rect(x, y, x, y, 'y')
+# Black Hole's emblem on the keep, under the deck: a dark disc ringed in purple.
+box(11, 27, 18, 33, 'k', edge='q')
+rect(13, 29, 16, 31, 'p')
 # Hazard stripes along the base, over the doors.
 for x in range(1, 29):
     rect(x, 35, x, 36, 'y' if (x // 2) % 2 == 0 else 'o')

@@ -330,6 +330,10 @@ pub struct Campaign {
     /// Units unlocked by triggers (objectives' unlocks come from `done`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unlocked: Vec<UnitType>,
+    /// Hit points left of each megabase door while sealed, in the mission's door order (empty:
+    /// the doors can't be damaged). 0: broken open (it can be captured whatever the phase says).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub door_hp: Vec<i32>,
 }
 
 fn hard_rain() -> String { "hard-rain".into() }
@@ -347,10 +351,44 @@ pub fn shown(s: &State, o: &mission::Objective) -> bool {
     o.show.holds(&mission::Ctx { s, c, lost: &[] })
 }
 
-/// Whether `at` is a megabase door the campaign still has sealed.
+/// Whether `at` is a megabase door the campaign still has sealed: the phase keeps the doors shut
+/// and this one hasn't been broken open.
 pub fn sealed(s: &State, at: (u16, u16)) -> bool {
     let (Some(c), Some(m)) = (&s.campaign, mission_of(s)) else { return false };
-    !m.phases[c.phase as usize].doors_open && doors(s).contains(&at)
+    if m.phases[c.phase as usize].doors_open { return false; }
+    let Some(i) = m.megabase.as_ref().and_then(|b| b.doors.iter().position(|d| *d == at)) else { return false };
+    c.door_hp.get(i) != Some(&0)
+}
+
+/// The hit points left of the sealed megabase door at `at` (None: not a sealed door, or the
+/// mission's doors can't be damaged).
+pub fn door_hp(s: &State, at: (u16, u16)) -> Option<i32> {
+    if !sealed(s, at) { return None; }
+    let i = doors(s).iter().position(|d| *d == at)?;
+    s.campaign.as_ref()?.door_hp.get(i).copied()
+}
+
+/// The sealed doors a unit of `owner` may attack (not its own side's), with their hit points.
+pub fn door_targets(s: &State, owner: PlayerId) -> Vec<((u16, u16), i32)> {
+    if s.campaign.as_ref().is_none_or(|c| c.door_hp.is_empty()) { return vec![]; }
+    doors(s).into_iter().filter(|d| !s.buildings.get(d).and_then(|b| b.owner).is_some_and(|o| s.allied(o, owner)))
+        .filter_map(|d| door_hp(s, d).map(|hp| (d, hp))).collect()
+}
+
+/// A unit's attack on a sealed door (`sim::step`'s AttackSeam on one): `damage` off its hit
+/// points; at 0 it is broken open. False: `at` isn't a door that can be hit.
+pub fn hit_door(s: &mut State, at: (u16, u16), damage: i32) -> bool {
+    if door_hp(s, at).is_none() { return false; }
+    let Some(i) = doors(s).iter().position(|d| *d == at) else { return false };
+    let hp = &mut s.campaign.as_mut().unwrap().door_hp[i];
+    *hp = (*hp - damage.max(0)).max(0);
+    true
+}
+
+/// The megabase doors that can be captured now (opened by the phase, or broken open).
+fn open_doors(s: &State) -> Vec<(u16, u16)> {
+    if s.campaign.is_none() { return vec![]; }
+    doors(s).into_iter().filter(|d| !sealed(s, *d)).collect()
 }
 
 /// The campaign at day 1, Orange Star to move: Operation Hard Rain.
@@ -365,7 +403,8 @@ pub fn mission_start(id: &str) -> Option<State> {
     let units: Vec<(PlayerId, UnitType, u16, u16)> = m.units.iter().map(|u| (u.owner, u.kind, u.at.0, u.at.1)).collect();
     let players = m.players.iter().enumerate().map(|(i, p)| player(i as PlayerId + 1, i as u32 + 1, &p.co, p.funds)).collect();
     let mut s = on_rows(&rows, &units, players);
-    s.campaign = Some(Campaign { mission: m.id.clone(), origin: m.origin, region: m.region, ..Campaign::default() });
+    let door_hp = m.megabase.as_ref().filter(|b| b.door_hp > 0).map_or(vec![], |b| vec![b.door_hp; b.doors.len()]);
+    s.campaign = Some(Campaign { mission: m.id.clone(), origin: m.origin, region: m.region, door_hp, ..Campaign::default() });
     set_quotas(&mut s);
     Some(s)
 }
@@ -416,10 +455,13 @@ pub struct Report {
     pub events: Vec<String>,
     /// Units that arrived: (kind, x, y), cargo not counted (it rides inside).
     pub arrived: Vec<(UnitType, u16, u16)>,
-    /// News for the orders (arrivals, turret fire), in order.
+    /// News for the orders (arrivals), in order.
     pub news: Vec<String>,
     /// Units hit by an effect: (unit id, HP lost of 100).
     pub hit: Vec<(UnitId, i32)>,
+    /// Megabase doors that opened: at a turn's start, the phase opened them (the boss did); after
+    /// an action, that action broke one open.
+    pub opened: Vec<(u16, u16)>,
 }
 
 fn complete(s: &mut State, o: &mission::Objective, r: &mut Report) {
@@ -569,6 +611,11 @@ fn run_triggers(s: &mut State, m: &Mission, at: When, lost: &[Unit], r: &mut Rep
                     let n = r.hit.len() - hits;
                     if let (true, Some(text)) = (n > 0, news) { r.news.push(text.replace("{n}", &n.to_string())); }
                 }
+                Effect::Remove { owner, tiles } => {
+                    let at: Vec<(u16, u16)> = match tiles { mission::Tiles::Doors => doors(s), mission::Tiles::List(v) => v.clone() };
+                    let gone: Vec<UnitId> = s.units.values().filter(|u| u.owner == *owner && at.contains(&(u.x, u.y))).map(|u| u.id).collect();
+                    s.units.retain(|id, _| !gone.contains(id));
+                }
             }
         }
         let c = s.campaign.as_mut().unwrap();
@@ -593,7 +640,9 @@ pub fn campaign_turn_start(s: &mut State) -> Report {
         return r;
     }
     let before: Vec<u8> = m.objectives.iter().filter(|o| shown(s, o)).map(|o| o.id).collect();
+    let open = open_doors(s);
     run_triggers(s, &m, When::TurnStart, &[], &mut r);
+    r.opened = open_doors(s).into_iter().filter(|d| !open.contains(d)).collect();
     r.shown = m.objectives.iter().filter(|o| !before.contains(&o.id) && shown(s, o)).map(|o| o.id).collect();
     check(s, &m, &mut r);
     r
@@ -619,7 +668,9 @@ pub fn campaign_after(before: &State, a: &crate::actions::Action, s: &mut State)
         if let Some(p) = s.player_mut(TARGETS) { p.eliminated = false; }
     }
     let lost = if joined { vec![] } else { lost };
+    let open = open_doors(before);
     run_triggers(s, &m, When::Action, &lost, &mut r);
+    r.opened = open_doors(s).into_iter().filter(|d| !open.contains(d)).collect();
     check(s, &m, &mut r);
     r
 }
@@ -849,7 +900,41 @@ mod tests {
 
     /// `rec`: the run as `runcheck` records it ([action, luck seed] a step, the luck then rolled
     /// from that seed per action; not the digest's single stream), for a verifier test.
-    pub(crate) fn playtest_run(seed: u32, max: u32, port: bool, mut rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize, u64) {
+    pub(crate) fn playtest_run(seed: u32, max: u32, port: bool, rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize, u64) {
+        playtest_style(seed, max, port, false, rec)
+    }
+
+    /// What a playtest saw of the megabase's defenses: the roof Artillery's shots and the HP (of
+    /// 100) they took off Orange Star, the day it was destroyed, the day Orange Star broke a door
+    /// open, and the hits Orange Star's units made on sealed doors.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(crate) struct Siege { pub shots: u32, pub damage: i32, pub gun_lost: Option<u32>, pub broke: Option<u32>, pub door_hits: u32 }
+    std::thread_local! { pub(crate) static SIEGE: core::cell::Cell<Siege> = const { core::cell::Cell::new(Siege { shots: 0, damage: 0, gun_lost: None, broke: None, door_hits: 0 }) }; }
+    /// Black Hole's Artillery on the megabase's roof (a wall square), if it stands.
+    fn roof_gun(s: &State) -> Option<&Unit> {
+        s.units.values().find(|u| u.owner == TARGETS && u.kind == UnitType::Artillery && s.terrain_at(u.x, u.y) == 1201)
+    }
+    /// Counts one action for `SIEGE` (`shot`: the roof gun's target and its HP before the action).
+    fn siege_note(before: &State, a: &Action, s: &State, r: &Report) {
+        let mut g = SIEGE.with(|c| c.get());
+        if let (Some(gun), Action::Move { unit, then: Then::Attack { target }, .. }) = (roof_gun(before), a) {
+            if gun.id == *unit {
+                let t = before.unit_at(target.0, target.1).unwrap();
+                g.shots += 1;
+                g.damage += t.hp.hi as i32 - s.units.get(&t.id).map_or(0, |u| u.hp.hi as i32);
+            }
+        }
+        if roof_gun(before).is_some() && roof_gun(s).is_none() && g.gun_lost.is_none() { g.gun_lost = Some(before.day); }
+        if before.current == PLAYER && matches!(a, Action::Move { then: Then::AttackSeam { target }, .. } if doors(before).contains(target)) { g.door_hits += 1; }
+        if before.current == PLAYER && !r.opened.is_empty() && g.broke.is_none() { g.broke = Some(before.day); }
+        SIEGE.with(|c| c.set(g));
+    }
+
+    /// `rush`: Orange Star also goes for the doors while they are sealed: it buys more Artillery,
+    /// brings it within reach of a door (out of the roof gun's range while that stands), and every
+    /// unit that can hurt a sealed door hits the weakest one.
+    pub(crate) fn playtest_style(seed: u32, max: u32, port: bool, rush: bool, mut rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize, u64) {
+        SIEGE.with(|c| c.set(Siege::default()));
         let mut digest: u64 = 0xcbf29ce484222325;
         let mut mix = |s: &State| {
             let j = serde_json::to_string(&(&s.units, &s.buildings.iter().collect::<Vec<_>>(), &s.players, s.day, s.current, &s.quotas)).unwrap();
@@ -877,21 +962,44 @@ mod tests {
                 let launch = acts.iter().filter_map(|a| match a { Action::Move { then: Then::Launch { target }, .. } => Some((enemy_value(&s, *target), a)), _ => None })
                     .filter(|(v, _)| *v >= 3000).max_by_key(|(v, _)| *v).map(|(_, a)| a.clone());
                 let door = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Capture, path, .. } if doors.contains(path.last().unwrap()))).cloned();
-                let worth = |o| s.units.values().filter(|u| u.owner == o).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
+                let roof = roof_gun(&s).map(|g| (g.id, (g.x, g.y)));
+                let worth = |o| s.units.values().filter(|u| u.owner == o && roof.is_none_or(|g| g.0 != u.id)).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
+                // Vehicles keep out of the roof gun's reach (2 to 3 squares): only foot soldiers go in under it.
+                let shelled = |unit: &UnitId, end: (u16, u16)| roof.is_some_and(|g| (2..=3).contains(&crate::rules::dist(end, g.1)))
+                    && s.units.get(unit).is_some_and(|u| !crate::rules::is_foot(u.kind));
                 let hold = worth(TARGETS) * 10 > worth(PLAYER) * 4;
                 let count = |k| s.units.values().filter(|u| u.owner == PLAYER && u.kind == k).count();
                 let want = if !s.quota_allows(PLAYER, UnitType::Tank) { UnitType::Mech }
-                    else if count(UnitType::Artillery) < count(UnitType::Tank) { UnitType::Artillery } else { UnitType::Tank };
+                    else if count(UnitType::Artillery) < count(UnitType::Tank) + if rush { 2 } else { 0 } { UnitType::Artillery } else { UnitType::Tank };
                 let gain: Vec<(f64, Action)> = crate::baseline::ranked(&s);
                 let fights = |u: UnitId| gain.iter().any(|(_, a)| matches!(a, Action::Move { unit, then: Then::Attack { .. }, .. } if *unit == u));
                 let to_door = |p: (u16, u16)| doors.iter().map(|&d| crate::rules::dist(p, d)).min().unwrap_or(0);
+                // The rush: while every door is sealed, hit the weakest door with whatever hurts it
+                // most, and walk idle Artillery to a square that reaches it outside the roof gun's range.
+                let all_sealed = doors.iter().all(|d| sealed(&s, *d));
+                let weakest = doors.iter().filter_map(|&d| door_hp(&s, d).map(|hp| (hp, d))).min().map(|(_, d)| d);
+                let hit = if rush && all_sealed { acts.iter().filter_map(|a| match a {
+                    Action::Move { unit, then: Then::AttackSeam { target }, path } if Some(*target) == weakest => {
+                        let d = crate::sim::seam_damage(&s, &s.units[unit]).unwrap_or(0);
+                        (d >= 10).then(|| ((-d, path.len()), a.clone()))
+                    }
+                    _ => None }).min_by_key(|(k, _)| *k).map(|(_, a)| a) } else { None };
+                let gun = roof_gun(&s).map(|g| (g.x, g.y));
+                let good = |p: (u16, u16)| weakest.is_some_and(|d| (2..=3).contains(&crate::rules::dist(p, d))) && gun.is_none_or(|g| crate::rules::dist(p, g) > 3);
+                let spots: Vec<(u16, u16)> = (0..s.height).flat_map(|y| (0..s.width).map(move |x| (x, y))).filter(|&p| s.in_bounds(p.0 as i32, p.1 as i32) && good(p)).collect();
+                let to_spot = |p: (u16, u16)| spots.iter().map(|&q| crate::rules::dist(p, q)).min().unwrap_or(0);
+                let siege = if rush && all_sealed && hit.is_none() { acts.iter().filter_map(|a| match a {
+                    Action::Move { unit, path, then: Then::Wait } if s.units.get(unit).is_some_and(|u| u.kind == UnitType::Artillery && !fights(u.id) && !good((u.x, u.y)))
+                        && to_spot(*path.last().unwrap()) < to_spot(path[0]) => Some((to_spot(*path.last().unwrap()), a.clone())),
+                    _ => None }).min_by_key(|(d, _)| *d).map(|(_, a)| a) } else { None };
                 let march = acts.iter().filter_map(|a| match a {
                     Action::Move { unit, path, then: Then::Wait } if s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) && !fights(u.id))
                         && to_door(*path.last().unwrap()) + 1 < to_door(path[0]) => Some((to_door(*path.last().unwrap()), a.clone())),
                     _ => None,
                 }).min_by_key(|(d, _)| *d).map(|(_, a)| a);
-                launch.or(door).or(march).unwrap_or_else(|| gain.into_iter().map(|(_, a)| a).find(|a| match a {
+                launch.or(door).or(hit).or(march).or(siege).unwrap_or_else(|| gain.into_iter().map(|(_, a)| a).find(|a| match a {
                     Action::Build { kind, .. } => *kind == want || (*kind == UnitType::Infantry && s.player(PLAYER).unwrap().funds < 6000),
+                    Action::Move { unit, path, .. } if shelled(unit, *path.last().unwrap()) => false,
                     Action::Move { then: Then::Attack { .. }, unit, path } => !hold || path.last().unwrap().1 >= 6 + oy
                         || s.units.get(unit).is_some_and(|u| u.kind == UnitType::Artillery),
                     Action::Move { path, unit, .. } => !hold || path.last().unwrap().1 >= 7 + oy || s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) || (u.y < 7 + oy && path.len() == 1)),
@@ -908,7 +1016,8 @@ mod tests {
             } else {
                 crate::sim::step(&mut s, &a, &mut luck).unwrap();
             }
-            campaign_after(&before, &a, &mut s);
+            let r = campaign_after(&before, &a, &mut s);
+            siege_note(&before, &a, &s, &r);
             if s.current != turn { campaign_turn_start(&mut s); }
         }
         (None, low, digest)
@@ -920,6 +1029,7 @@ mod tests {
     /// while Black Hole's army outguns ours. Returns (win day or None, lowest unit count on days
     /// 3 to 6). `rec`: the run as `runcheck` records it.
     pub(crate) fn mission_playtest(id: &str, seed: u32, max: u32, goals: &[(u16, u16)], mut rec: Option<&mut Vec<serde_json::Value>>) -> (Option<u32>, usize) {
+        SIEGE.with(|c| c.set(Siege::default()));
         let mut s = mission_start(id).unwrap();
         let mut x = seed.wrapping_mul(2654435761) | 1;
         let mut luck = move |lo: i32, hi: i32| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; lo + (x % ((hi - lo + 1) as u32)) as i32 };
@@ -931,10 +1041,16 @@ mod tests {
             if (3..=6).contains(&s.day) { low = low.min(s.units.values().filter(|u| u.owner == PLAYER).count()); }
             let a = if s.current == PLAYER {
                 let acts = legal_actions(&s);
-                // The first goal not ours yet (a door once the Exchange is).
-                let goal: Vec<(u16, u16)> = goals.iter().copied().find(|g| s.buildings.get(g).and_then(|b| b.owner) != Some(PLAYER)).map_or(doors.clone(), |g| vec![g]);
+                // The first goal not ours yet; a door once they all are, or as soon as one can be
+                // captured (the Exchange lost again after the crash doesn't shut the doors).
+                let open = doors.iter().any(|d| !sealed(&s, *d));
+                let goal: Vec<(u16, u16)> = goals.iter().copied().find(|g| !open && s.buildings.get(g).and_then(|b| b.owner) != Some(PLAYER)).map_or(doors.clone(), |g| vec![g]);
                 let cap = acts.iter().find(|a| matches!(a, Action::Move { then: Then::Capture, path, .. } if goal.contains(path.last().unwrap()))).cloned();
-                let worth = |o| s.units.values().filter(|u| u.owner == o).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
+                let roof = roof_gun(&s).map(|g| (g.id, (g.x, g.y)));
+                let worth = |o| s.units.values().filter(|u| u.owner == o && roof.is_none_or(|g| g.0 != u.id)).map(|u| u.kind.info().cost as i64 * u.hp.display_hi() as i64).sum::<i64>();
+                // Vehicles keep out of the roof gun's reach (2 to 3 squares): only foot soldiers go in under it.
+                let shelled = |unit: &UnitId, end: (u16, u16)| roof.is_some_and(|g| (2..=3).contains(&crate::rules::dist(end, g.1)))
+                    && s.units.get(unit).is_some_and(|u| !crate::rules::is_foot(u.kind));
                 let hold = worth(TARGETS) * 10 > worth(PLAYER) * 4;
                 let count = |k| s.units.values().filter(|u| u.owner == PLAYER && u.kind == k).count();
                 let want = if !s.quota_allows(PLAYER, UnitType::Tank) { UnitType::Mech }
@@ -950,6 +1066,7 @@ mod tests {
                 let line = 7;
                 cap.or(march).unwrap_or_else(|| gain.into_iter().map(|(_, a)| a).find(|a| match a {
                     Action::Build { kind, .. } => *kind == want || (*kind == UnitType::Infantry && s.player(PLAYER).unwrap().funds < 6000),
+                    Action::Move { unit, path, .. } if shelled(unit, *path.last().unwrap()) => false,
                     Action::Move { then: Then::Attack { .. }, unit, path } => !hold || path.last().unwrap().1 >= line - 1
                         || s.units.get(unit).is_some_and(|u| u.kind == UnitType::Artillery),
                     Action::Move { path, unit, .. } => !hold || path.last().unwrap().1 >= line || s.units.get(unit).is_some_and(|u| crate::rules::is_foot(u.kind) || (u.y < line && path.len() == 1)),
@@ -966,7 +1083,8 @@ mod tests {
             } else {
                 crate::sim::step(&mut s, &a, &mut luck).unwrap();
             }
-            campaign_after(&before, &a, &mut s);
+            let r = campaign_after(&before, &a, &mut s);
+            siege_note(&before, &a, &s, &r);
             if s.current != turn { campaign_turn_start(&mut s); }
         }
         (None, low)
@@ -974,11 +1092,12 @@ mod tests {
 
     #[test]
     fn the_bonus_mission_can_be_won() {
-        let runs: Vec<(Option<u32>, usize)> = (1..=6).map(|seed| mission_playtest("takeover", seed, 25, &[(5, 5)], None)).collect();
+        let runs: Vec<(Option<u32>, usize)> = (1..=12).map(|seed| mission_playtest("takeover", seed, 25, &[(5, 5)], None)).collect();
         std::println!("takeover: (win day, fewest units on days 3-6) {runs:?}");
-        // Winnable by day ~13: the scripted player wins every seed, the slowest by day 16 (9-16 seen).
-        assert!(runs.iter().all(|r| r.0.is_some_and(|d| d <= 17)), "{runs:?}");
-        assert!(runs.iter().filter(|r| r.0.is_some_and(|d| d <= 14)).count() >= 3, "{runs:?}");
+        // Winnable around day 15: the scripted player wins most seeds (it is a simple script, and a
+        // game it lets drag is lost to it), half of them by day 16 (8-25 seen).
+        assert!(runs.iter().filter(|r| r.0.is_some()).count() >= 9, "{runs:?}");
+        assert!(runs.iter().filter(|r| r.0.is_some_and(|d| d <= 16)).count() >= 6, "{runs:?}");
     }
 
     /// The bonus mission's run replays in the verifier to the same win and day, and a run for
@@ -986,13 +1105,15 @@ mod tests {
     #[test]
     fn a_recorded_bonus_win_is_verified() {
         use serde_json::json;
-        let mut log = vec![];
-        let (won, _) = mission_playtest("takeover", 1, 25, &[(5, 5)], Some(&mut log));
-        let day = won.expect("the scripted player wins");
-        let out = crate::runcheck::verify(&json!({"mission": "takeover", "log": log})).unwrap();
+        let (day, log) = (1..=12).find_map(|seed| {
+            let mut log = vec![];
+            mission_playtest("takeover", seed, 25, &[(5, 5)], Some(&mut log)).0.map(|d| (d, log))
+        }).expect("the scripted player wins");
+        let rev = crate::runcheck::revision("takeover");
+        let out = crate::runcheck::verify(&json!({"mission": "takeover", "revision": rev, "log": log})).unwrap();
         assert_eq!((out.won, out.day), (true, day));
-        if let Ok(path) = std::env::var("LIBAW_BONUS_RECORD_OUT") { std::fs::write(path, json!({"mission": "takeover", "log": log}).to_string()).unwrap(); }
-        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": log})).is_err());
+        if let Ok(path) = std::env::var("LIBAW_BONUS_RECORD_OUT") { std::fs::write(path, json!({"mission": "takeover", "revision": rev, "log": log}).to_string()).unwrap(); }
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": crate::runcheck::revision("hard-rain"), "log": log})).is_err());
     }
 
     /// A scripted win, recorded and replayed by the verifier: the same win and day; a move past the
@@ -1003,24 +1124,32 @@ mod tests {
         let mut log = vec![];
         let (won, _, _) = playtest_run(1, 25, false, Some(&mut log));
         let won = won.expect("the scripted player wins");
-        let run = json!({"mission": "hard-rain", "log": log});
+        let rev = crate::runcheck::revision("hard-rain");
+        assert_eq!(rev, 2);
+        let run = json!({"mission": "hard-rain", "revision": rev, "log": log});
         let out = crate::runcheck::verify(&run).unwrap();
+        // A run from another revision of the rules (a page loaded before they changed, which sends
+        // none: revision 1) is refused by name, never replayed into a wrong result.
+        for stale in [json!({"mission": "hard-rain", "log": log}), json!({"mission": "hard-rain", "revision": 1, "log": log}), json!({"mission": "hard-rain", "revision": 3, "log": log})] {
+            assert!(crate::runcheck::verify(&stale).unwrap_err().starts_with(crate::runcheck::STALE));
+        }
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": "2", "log": log})).is_err());
         assert_eq!((out.won, out.day, out.actions), (true, won, log.len()));
         if let Ok(path) = std::env::var("LIBAW_RECORD_OUT") { std::fs::write(path, run.to_string()).unwrap(); }
         // A move after the win.
         let mut more = log.clone();
         more.push(json!([{"type": "end_turn"}, 1]));
-        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": more})).unwrap_err().contains("already over"));
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": rev, "log": more})).unwrap_err().contains("already over"));
         // Dropping the last action: no win.
         let short: Vec<_> = log[..log.len() - 1].to_vec();
-        assert!(!crate::runcheck::verify(&json!({"mission": "hard-rain", "log": short})).unwrap().won);
+        assert!(!crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": rev, "log": short})).unwrap().won);
         // An action the player could not make (a unit that isn't theirs, a build with no money, a bad seed).
         let mut bad = log.clone();
         bad[0] = json!([{"type": "build", "at": [0, 0], "unit": "Tank"}, 1]);
-        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": bad})).is_err());
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": rev, "log": bad})).is_err());
         let mut bad = log.clone();
         bad[3] = json!([{"type": "end_turn"}, -4]);
-        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "log": bad})).is_err());
+        assert!(crate::runcheck::verify(&json!({"mission": "hard-rain", "revision": rev, "log": bad})).is_err());
         assert!(crate::runcheck::verify(&json!({"mission": "nope", "log": []})).is_err());
         assert!(crate::runcheck::verify(&json!({"mission": "hard-rain"})).is_err());
     }
@@ -1065,10 +1194,10 @@ mod tests {
         assert!(runs.iter().filter(|r| r.0.is_some()).count() >= 5, "{runs:?}");
     }
 
-    /// Megabase reinforcements come out of free doors only (announced either way); the turrets
-    /// hit units on the doors from the armor phase; the reveal's Cruiser carries two B-Copters.
+    /// Megabase reinforcements come out of free doors only (announced either way); the reveal's
+    /// Cruiser carries two B-Copters.
     #[test]
-    fn reinforcements_use_the_doors_and_turrets_guard_them() {
+    fn reinforcements_use_the_doors() {
         use UnitType as U;
         let mut s = campaign_start();
         while s.day < 4 || s.current != PLAYER { end_turn(&mut s); }
@@ -1101,13 +1230,9 @@ mod tests {
         assert!(news.iter().any(|n| n.contains("kept Black Hole's reinforcements in")), "{news:?}");
         let cruiser = cruiser.expect("the reveal's Cruiser");
         assert_eq!(cruiser.cargo.iter().map(|id| s.units[id].kind).collect::<Vec<_>>(), vec![U::BCopter, U::BCopter]);
-        // Armor phase (day 7): on Black Hole's turn the turrets take 2 HP off each unit on a door.
-        let ids: Vec<UnitId> = ids.iter().copied().chain([spare]).collect();
-        let hp: Vec<u8> = ids.iter().map(|id| s.units[id].hp.hi).collect();
+        // No invisible rule hurts the units on the doors any more: nothing is hit at a turn's start.
         let r = end_turn(&mut s);
-        assert_eq!(r.hit.len(), 3, "{r:?}");
-        assert!(ids.iter().zip(&hp).all(|(id, &h)| s.units[id].hp.hi == h.saturating_sub(20).max(10)));
-        assert!(r.news.iter().any(|n| n.contains("turrets hit 3")), "{:?}", r.news);
+        assert!(r.hit.is_empty() && !r.news.iter().any(|n| n.contains("turret")), "{r:?}");
     }
 
     /// Day 11, Sturm in command: a Piperunner comes down the pipe from the north edge. It rides the
@@ -1186,6 +1311,168 @@ mod tests {
         }
         std::println!("islet builds (day, unit): {found:?}");
         assert!(!found.is_empty());
+    }
+
+    /// The numbers behind the doors' hit points and the roof Artillery (cargo test siege_numbers -- --nocapture).
+    #[test]
+    fn siege_numbers() {
+        for rush in [false, true] { for seed in 1..=6 {
+            let r = playtest_style(seed, 25, false, rush, None);
+            std::println!("hard-rain rush={rush} seed {seed}: win {:?} low {} {:?}", r.0, r.1, SIEGE.with(|c| c.get()));
+        } }
+        for seed in 1..=6 {
+            let r = mission_playtest("takeover", seed, 25, &[(5, 5)], None);
+            std::println!("takeover seed {seed}: win {:?} low {} {:?}", r.0, r.1, SIEGE.with(|c| c.get()));
+        }
+    }
+
+    /// A sealed megabase door has hit points. Orange Star's units hit it as they would a pipe seam
+    /// (the same damage, an ammo spent, no luck); at 0 it is broken open and can be captured while
+    /// the others stay sealed. Black Hole never hits its own doors. The boss's phase opens the rest.
+    #[test]
+    fn a_sealed_door_can_be_broken_open() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        let d = doors(&s);
+        let (left, mid) = (d[0], d[1]);
+        assert_eq!(s.campaign.as_ref().unwrap().door_hp, vec![300; 3]);
+        assert!(d.iter().all(|&p| sealed(&s, p) && door_hp(&s, p) == Some(300)));
+        s.units.retain(|_, u| u.owner == PLAYER);
+        let from = (mid.0, mid.1 + 3);
+        s.units.insert(50, unit(50, PLAYER, U::Artillery, from.0, from.1));
+        s.units.insert(51, unit(51, PLAYER, U::Infantry, mid.0, mid.1 + 1));
+        let hit = Action::Move { unit: 50, path: vec![from], then: Then::AttackSeam { target: mid } };
+        let captures = |s: &State| legal_actions(s).iter().filter_map(|a| match a {
+            Action::Move { then: Then::Capture, path, .. } => path.last().copied(), _ => None }).collect::<Vec<_>>();
+        assert!(legal_actions(&s).contains(&hit));
+        assert!(captures(&s).is_empty(), "a sealed door offers no capture");
+        let shoot = |s: &mut State| {
+            s.units.get_mut(&50).unwrap().moved = false;
+            let before = s.clone();
+            crate::sim::step(s, &hit, &mut |lo: i32, _| lo).unwrap();
+            campaign_after(&before, &hit, s)
+        };
+        // An Artillery shell takes 40 off (what it would do to a Neotank), whatever the luck.
+        let r = shoot(&mut s);
+        assert_eq!((door_hp(&s, mid), door_hp(&s, left)), (Some(260), Some(300)));
+        assert!(r.opened.is_empty());
+        assert_eq!(s.units[&50].ammo, U::Artillery.info().ammo as i32 - 1);
+        // Black Hole is offered no hit on its own doors, and the simulator refuses one.
+        let mut t = s.clone();
+        t.current = TARGETS;
+        t.units.insert(60, unit(60, TARGETS, U::Artillery, mid.0, mid.1 + 2));
+        assert!(!legal_actions(&t).iter().any(|a| matches!(a, Action::Move { then: Then::AttackSeam { target }, .. } if d.contains(target))));
+        assert!(crate::sim::step(&mut t, &Action::Move { unit: 60, path: vec![(mid.0, mid.1 + 2)], then: Then::AttackSeam { target: mid } }, &mut |lo: i32, _| lo).is_err());
+        // Seven more shells: the eighth breaks it open, reported once.
+        for i in 0..7 {
+            let r = shoot(&mut s);
+            assert_eq!(r.opened, if i == 6 { vec![mid] } else { vec![] }, "shell {}", i + 2);
+        }
+        assert_eq!(s.campaign.as_ref().unwrap().door_hp, vec![300, 0, 300]);
+        assert!(!sealed(&s, mid) && sealed(&s, left) && door_hp(&s, mid).is_none());
+        // The broken door can be captured (the sealed ones still can't), and takes no more hits.
+        s.units.get_mut(&50).unwrap().moved = false;
+        assert_eq!(captures(&s), vec![mid]);
+        assert!(!legal_actions(&s).iter().any(|a| matches!(a, Action::Move { then: Then::AttackSeam { target }, .. } if *target == mid)));
+        // Day 10: Sturm opens the others himself (the door already broken isn't reported again).
+        s.campaign.as_mut().unwrap().phase = 4;
+        s.day = 10;
+        let r = campaign_turn_start(&mut s);
+        assert_eq!((r.phase, r.opened), (Some(5), vec![d[0], d[2]]));
+        assert!(d.iter().all(|&p| !sealed(&s, p)));
+        assert_eq!(s.campaign.as_ref().unwrap().door_hp, vec![300, 0, 300], "which door was broken stays known");
+    }
+
+    /// Black Hole's Artillery on the megabase's roof: it stands on a wall square nothing can enter
+    /// or leave (Sturm's troops neither), fires by the indirect rules (2 to 3 squares, never
+    /// beside it, no counterattack), the greedy bot fires it, and Orange Star's indirects answer it.
+    #[test]
+    fn the_roof_artillery_stays_and_fires_by_the_indirect_rules() {
+        use UnitType as U;
+        let mut s = campaign_start();
+        let gun = roof_gun(&s).cloned().expect("an Artillery on the roof");
+        let at = (gun.x, gun.y);
+        assert_eq!(at, (5, 2));
+        let d = doors(&s);
+        assert_eq!(d.iter().map(|&p| crate::rules::dist(p, at)).collect::<Vec<_>>(), vec![3, 2, 3], "every door is in its range");
+        for (dx, dy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            let t = s.terrain_at((at.0 as i32 + dx) as u16, (at.1 as i32 + dy) as u16);
+            assert!(crate::data::tables().tile(t).r#move.iter().all(|m| m.is_none()), "walls all around it");
+        }
+        s.units.retain(|_, u| u.owner == PLAYER || u.id == gun.id);
+        s.campaign.as_mut().unwrap().phase = 1;
+        s.units.insert(50, unit(50, PLAYER, U::Infantry, d[1].0, d[1].1));        // 2 away, on the middle door
+        s.units.insert(51, unit(51, PLAYER, U::Tank, d[1].0, d[1].1 + 2));        // 4 away: out of range
+        s.current = TARGETS;
+        let of_gun = |s: &State| legal_actions(s).into_iter().filter(|a| matches!(a, Action::Move { unit, .. } if *unit == gun.id)).collect::<Vec<_>>();
+        let fire = Action::Move { unit: gun.id, path: vec![at], then: Then::Attack { target: d[1] } };
+        // (The old supply pipe's seam, 3 away, is in its reach too, as for any indirect.)
+        let seam = Action::Move { unit: gun.id, path: vec![at], then: Then::AttackSeam { target: (7, 1) } };
+        assert_eq!(of_gun(&s), vec![Action::Move { unit: gun.id, path: vec![at], then: Then::Wait }, fire.clone(), seam], "it stays, and reaches only the unit 2 away");
+        assert_eq!(crate::baseline::choose(&s), fire, "the greedy bot fires it");
+        let mut t = s.clone();
+        crate::sim::step(&mut t, &fire, &mut |lo: i32, _| lo).unwrap();
+        // 90% on Infantry, four stars under it on the door: 54% at the lowest luck. No counterattack.
+        assert_eq!((t.units[&50].hp.hi, t.units[&gun.id].hp.hi, t.units[&gun.id].ammo), (46, 100, U::Artillery.info().ammo as i32 - 1));
+        // Sturm's troops cross any ground like road, but not walls: it still can't leave.
+        let mut st = s.clone();
+        st.player_mut(TARGETS).unwrap().co = Co::from_name("Sturm").unwrap();
+        assert!(of_gun(&st).iter().all(|a| matches!(a, Action::Move { path, .. } if path.len() == 1)));
+        // Orange Star's answer: an Artillery 3 away hits it (it has no cover up there); the Tank can't get beside it.
+        s.current = PLAYER;
+        s.units.insert(52, unit(52, PLAYER, U::Artillery, at.0, at.1 + 3));
+        let acts = legal_actions(&s);
+        let shell = Action::Move { unit: 52, path: vec![(at.0, at.1 + 3)], then: Then::Attack { target: at } };
+        assert!(acts.contains(&shell));
+        assert!(!acts.iter().any(|a| matches!(a, Action::Move { unit: 51, then: Then::Attack { target }, .. } if *target == at)));
+        crate::sim::step(&mut s, &shell, &mut |lo: i32, _| lo).unwrap();
+        assert_eq!(s.units[&gun.id].hp.hi, 25, "75% at the lowest luck");
+    }
+
+    /// The bonus mission's gun stands on the vault's roof, and Sasha sells it when the market
+    /// crashes (it is withdrawn, not a kill); the vault's doors open then.
+    #[test]
+    fn the_vault_gun_leaves_when_the_market_crashes() {
+        let mut s = mission_start("takeover").unwrap();
+        assert_eq!(roof_gun(&s).map(|g| (g.x, g.y)), Some((5, 1)));
+        assert_eq!(doors(&s).iter().map(|&p| crate::rules::dist(p, (5, 1))).collect::<Vec<_>>(), vec![3, 2, 3]);
+        assert!(doors(&s).iter().all(|&p| door_hp(&s, p) == Some(300)));
+        s.buildings.get_mut(&(5, 5)).unwrap().owner = Some(PLAYER);
+        let r = campaign_turn_start(&mut s);
+        assert_eq!((r.phase, r.opened), (Some(4), doors(&s)));
+        assert!(roof_gun(&s).is_none());
+        assert_eq!(s.campaign.as_ref().unwrap().kills, 0);
+    }
+
+    /// A won run in which Orange Star broke a door open before Sturm came replays in the verifier
+    /// to the same win and day: the doors' hit points are part of the recorded game.
+    #[test]
+    fn a_run_that_breaks_a_door_open_is_verified() {
+        use serde_json::json;
+        let (day, broke, log) = (1..=24).find_map(|seed| {
+            let mut log = vec![];
+            let (won, _, _) = playtest_style(seed, 25, false, true, Some(&mut log));
+            let g = SIEGE.with(|c| c.get());
+            won.zip(g.broke).map(|(d, b)| (d, b, log))
+        }).expect("a rush that breaks a door open and wins");
+        assert!(broke < 10 && day <= 12, "broken on day {broke}, won on day {day}");
+        assert!(log.iter().any(|e| e[0]["then"]["type"] == "attack_seam"));
+        let run = json!({"mission": "hard-rain", "revision": crate::runcheck::revision("hard-rain"), "log": log});
+        let out = crate::runcheck::verify(&run).unwrap();
+        assert_eq!((out.won, out.day), (true, day));
+        if let Ok(path) = std::env::var("LIBAW_BROKEN_RECORD_OUT") { std::fs::write(path, run.to_string()).unwrap(); }
+    }
+
+    /// More seeds (slow; cargo test wide_numbers -- --ignored --nocapture).
+    #[test]
+    #[ignore]
+    fn wide_numbers() {
+        for rush in [false, true] {
+            let h: Vec<_> = (1..=24).map(|seed| { let r = playtest_style(seed, 30, false, rush, None); let g = SIEGE.with(|c| c.get()); (r.0, g.damage, g.broke) }).collect();
+            std::println!("NEW hard-rain rush={rush} 24 seeds (win day, gun hp/100, broke day): {h:?}");
+        }
+        let t: Vec<_> = (1..=24).map(|seed| { let r = mission_playtest("takeover", seed, 30, &[(5, 5)], None); (r.0, SIEGE.with(|c| c.get()).damage) }).collect();
+        std::println!("NEW takeover 24 seeds: {t:?}");
     }
 
     #[test]

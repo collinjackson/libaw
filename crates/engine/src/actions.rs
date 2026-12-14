@@ -166,7 +166,7 @@ pub fn attack_targets(s: &State, u: &Unit, from: Pos, moved: bool) -> Vec<Pos> {
 }
 
 /// Pipe seams `u` could hit from `from` (same range rule as units; a seam takes what a
-/// Neotank would).
+/// Neotank would), and a mission's sealed megabase doors, which are hit the same way.
 pub fn seam_targets(s: &State, u: &Unit, from: Pos, moved: bool) -> Vec<Pos> {
     let info = tables().unit(u.kind);
     if info.range[1] == 0 || (is_indirect(u.kind) && moved) || base_damage_now(u, U::Neotank).is_none() {
@@ -178,9 +178,11 @@ pub fn seam_targets(s: &State, u: &Unit, from: Pos, moved: bool) -> Vec<Pos> {
         let co = s.player(u.owner).map(|p| p.co).unwrap_or(crate::data::Co::NoCO);
         maxr = (maxr + co::range_bonus(&co, &pw, u.kind)).max(2);
     }
-    s.buildings.iter()
+    // A mission's sealed megabase doors are hit the same way (`practice::door_targets`).
+    let seams = s.buildings.iter()
         .filter(|(_, b)| tables().tile(b.terrain).building == Some(crate::data::BuildingKind::PipeSeam) && b.capture > 0)
-        .map(|(&p, _)| p)
+        .map(|(&p, _)| p);
+    seams.chain(crate::practice::door_targets(s, u.owner).into_iter().map(|(p, _)| p))
         .filter(|&p| { let d = dist(from, p); d >= info.range[0] as u32 && d <= maxr as u32 })
         .collect()
 }
@@ -213,9 +215,10 @@ pub fn options_at(s: &State, u: &Unit, to: Pos) -> Vec<Then> {
     for t in attack_targets(s, &as_there, to, moved) {
         out.push(Then::Attack { target: t });
     }
-    if s.seams {
+    if s.seams || s.campaign.is_some() {
+        // Without seam attacks (`State::seams`), only a mission's doors.
         for t in seam_targets(s, &as_there, to, moved) {
-            out.push(Then::AttackSeam { target: t });
+            if s.seams || crate::practice::door_hp(s, t).is_some() { out.push(Then::AttackSeam { target: t }); }
         }
     }
     if is_foot(u.kind) && s.buildings.get(&to).is_some_and(|b| tables().tile(b.terrain).building == Some(crate::data::BuildingKind::Missile)) {

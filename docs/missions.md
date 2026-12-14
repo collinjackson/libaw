@@ -15,9 +15,10 @@ starts one with `practice_start({"mission": "<id>"})`, and `practice_campaign(st
 |---|---|
 | `format`, `version` | `"libaw-mission"`, `1` |
 | `id`, `title` | Short id, and the name the page shows |
+| `revision` | The rules' revision (default 1). Raise it whenever a change to the mission changes how a game plays out: a run recorded under another revision is refused by name instead of being replayed into a wrong result |
 | `map` | Rows of characters in the practice legend (`.` plain, `f` wood, `m` mountain, `r` road, `~` sea, `s` shoal, `n` city, `a` airport, `q` port, `H` HQ, `B` base, `S` silo, `M` megabase wall, `K` megabase door, `b` opponent's base, `y` opponent's city, `|` pipe, `J` pipe bend (west and north), `=` pipe seam...). Roads join up by themselves |
 | `region` | `[x, y, w, h]` in play at the start, or `null` for the whole map. Outside it nothing moves, fires or earns |
-| `megabase` | `{"at": [x, y, w, h], "doors": [[x, y], ...]}`. Doors produce units; taking one takes the megabase |
+| `megabase` | `{"at": [x, y, w, h], "doors": [[x, y], ...], "door_hp": 99}`. Doors produce units; taking one takes the megabase. While a phase keeps the doors sealed, each has `door_hp` hit points (0 or absent: it can't be damaged). The player's units attack a sealed door as they would a pipe seam (the `attack_seam` action: the damage they would do to a Neotank, no luck, no counterattack); at 0 it is broken open and can be captured whatever the phase says. The opponent never attacks its own doors. A unit may start on a megabase wall square (a gun on the roof): nothing can enter or leave a wall, so it stays and fires from there |
 | `players` | `[{"co": "No CO", "funds": 8000}, ...]` for players 1, 2... in turn order. Player 1 is the human |
 | `units` | `[{"owner": 1, "kind": "Infantry", "at": [x, y]}, ...]` |
 | `builds` | Unit kinds player 1 may build from the start |
@@ -72,6 +73,8 @@ Effects run in order:
   changes, and buildings change hands
 - `{"damage": {"owner": 1, "tiles": "doors" or [[x, y]...], "amount": 20, "min": 10, "news": "...{n}..."}}`:
   units there lose HP (of 100), never below `min`; `news` when any are hit
+- `{"remove": {"owner": 2, "tiles": [[x, y]...]}}`: units there leave the game with anything they carry
+  (withdrawn, not destroyed: no kill is counted)
 
 Missions are checked on load (`Mission::parse`): a rectangular map, unknown fields refused, and every
 trigger, objective and phase that's named must exist.
@@ -79,12 +82,15 @@ trigger, objective and phase that's named must exist.
 ## Run records and the verifier
 
 A page that plays a mission can record the run (`LocalConn.runRecord()` in `web/js/local.js`):
-`{"mission": "hard-rain", "log": [[action, seed], ...]}`, every action of the game in order (both
-sides'; undone ones are left out), each with the luck seed the page rolled it with ("random" luck).
+`{"mission": "hard-rain", "revision": 2, "log": [[action, seed], ...]}`, every action of the game in order (both
+sides'; undone ones are left out), each with the luck seed the page rolled it with ("random" luck), and
+the mission's `revision` as the page's engine has it (absent: 1).
 `libaw::runcheck::verify` replays it from the mission's start exactly as the page's engine does (the
 step, `campaign_after`, `campaign_turn_start` when the turn changes hands) and returns whether the
 player won and on which day; `awbw-replay --verify-run` does the same from stdin. A move the player
 could not have made (not legal, and not a traced path to a legal move's end square), a bad seed, a
-move after the game's end or an unknown mission is an error. The opponent's moves are checked to be
+move after the game's end, an unknown mission or another revision of the mission's rules is an error
+(the last one says so, and `awbw-replay --verify-run` marks it `"stale": true`: the run isn't wrong, it
+was played under rules the verifier no longer has). The opponent's moves are checked to be
 legal steps, not to be any particular bot's: a record proves the game was played by the rules, not
 who chose the moves. A host uses it to rank runs by day without trusting the page's day count.

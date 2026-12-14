@@ -27,6 +27,11 @@ pub struct Mission {
     pub version: u32,
     pub id: String,
     pub title: String,
+    /// The rules' revision: raised whenever the mission changes in a way that changes how a game
+    /// plays out, so a run recorded under an older revision is refused by name (`runcheck`), not
+    /// replayed into a wrong result.
+    #[serde(default = "first")]
+    pub revision: u32,
     /// The map's rows in the practice legend (`practice`'s `terrain_of`; `r` roads join up).
     pub map: Vec<String>,
     /// Where a page anchors the map's structures (the megabase picture); informational.
@@ -56,6 +61,11 @@ pub struct Megabase {
     /// Its tiles (x, y, w, h), and its doors (production points; taking one takes the megabase).
     pub at: (u16, u16, u16, u16),
     pub doors: Vec<(u16, u16)>,
+    /// Each door's hit points while it is sealed (a phase without `doors_open`). The player's units
+    /// attack a sealed door as they would a pipe seam (the same damage, no luck); at 0 it is broken
+    /// open and can be captured. 0: sealed doors can't be damaged.
+    #[serde(default)]
+    pub door_hp: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,6 +127,7 @@ pub struct Objective {
 }
 
 fn always() -> Cond { Cond::Always }
+fn first() -> u32 { 1 }
 
 /// A condition on the game. JSON: `"always"`, `{"day": 3}`, `{"all": [...]}`, ...
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -208,6 +219,9 @@ pub enum Effect {
     /// Units of `owner` on `tiles` ("doors": the megabase's) lose `amount` HP (of 100), never below
     /// `min`; `news` for the orders when any are hit ("{n}": how many).
     Damage { owner: PlayerId, tiles: Tiles, amount: i32, #[serde(default = "one_hp")] min: i32, #[serde(default)] news: Option<String> },
+    /// Units of `owner` on `tiles` leave the game (withdrawn, not destroyed: no kill is counted),
+    /// with anything they carry.
+    Remove { owner: PlayerId, tiles: Tiles },
 }
 
 fn one_hp() -> i32 { 10 }
@@ -306,6 +320,7 @@ impl Mission {
             }
         }
         if self.units.iter().any(|u| !inside(u.at)) { bad = Some("a unit off the map".into()); }
+        if self.megabase.as_ref().is_some_and(|b| b.door_hp < 0 || b.doors.iter().any(|d| !inside(*d))) { bad = Some("a bad megabase door".into()); }
         bad.map_or(Ok(()), |b| Err(format!("{}: {b}", self.id)))
     }
 

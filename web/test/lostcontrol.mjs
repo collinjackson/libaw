@@ -36,18 +36,20 @@ async function game({ hosted = true, seed = 5 } = {}) {
 }
 
 // Operation Hard Rain: two Infantry park on two megabase doors (sealed until day 10), a third waits
-// below; when the doors open it steps on and captures (10 of 20), shielded on every side. The
-// megabase's turrets leave it 8 HP, so the door does not fall next turn yet: no switch on day 10.
-// On day 11 it captures again (2 left, 6 HP): the door falls next turn, so the boss loses control
-// as its day-11 turn begins. On day 12 the door falls.
+// below, and a Tank comes up behind them. When Sturm opens the doors the third steps on and captures
+// (10 of 20), shielded on every side; the Tank rolls into the roof Artillery's reach as bait. The
+// door falls next turn, so the boss loses control as its day-10 turn begins: the greedy bot plays
+// Black Hole from there, its roof gun shells the Tank (worth more than a foot soldier), and on day 11
+// the door falls.
 const PLAN = {
   1: [[[4, 10], [4, 7], 'wait'], [[6, 10], [6, 7], 'wait'], ['build', [4, 11], 'Infantry'], ['build', [6, 11], 'Infantry']],
   2: [[[4, 7], [4, 4], 'wait'], [[6, 7], [5, 5], 'wait'], [[4, 11], [4, 8], 'wait'], [[6, 11], [6, 8], 'wait']],
   3: [[[5, 5], [5, 4], 'wait'], [[4, 8], [4, 5], 'wait'], [[6, 8], [4, 7], 'wait']],
   4: [[[4, 7], [4, 6], 'wait']],
-  10: [[[4, 4], [3, 4], 'wait'], [[4, 5], [4, 4], 'capture'], [[4, 6], [4, 5], 'wait']],
+  8: [['build', [6, 11], 'Tank']],
+  9: [[[6, 11], [6, 6], 'wait']],
+  10: [[[4, 4], [3, 4], 'wait'], [[4, 5], [4, 4], 'capture'], [[4, 6], [4, 5], 'wait'], [[6, 6], [5, 5], 'wait']],
   11: [[[4, 4], [4, 4], 'capture']],
-  12: [[[4, 4], [4, 4], 'capture']],
 };
 async function playDay(g) {
   for (const step of PLAN[g.c.game.state.day] ?? []) {
@@ -61,20 +63,32 @@ async function playDay(g) {
 }
 
 const g = await game();
-while (g.c.game.state.day < 11) {
+while (g.c.game.state.day < 10) {
   await playDay(g);
   const n = asked;
   await g.endTurn();
   if (g.c.game.state.day > 4) assert.equal(asked - n, 1, `day ${g.c.game.state.day - 1}: the hosted bot was asked`);
-  assert.equal(g.switches().length, 0, `no switch before day 11 (day ${g.c.game.state.day - 1})`);
+  assert.equal(g.switches().length, 0, `no switch before day 10 (day ${g.c.game.state.day - 1})`);
   assert.equal(g.c.lostControl(), false);
 }
 assert.equal(g.c.botKind(g.P.targets), 'hosted');
-// Day 11: the capture leaves 2; the boss's turn begins with the door about to fall.
+// The doors' own state on day 10: Sturm has opened them (none was broken), and the roof Artillery stands.
+{
+  const info = (await g.c.request({ type: 'campaign', game: 'plan' })).info;
+  assert.deepEqual(info.door_states.map((d) => [d.state, d.hp]), [['open', 300], ['open', 300], ['open', 300]]);
+  assert.ok(Object.values(g.c.game.state.units).some((u) => u.kind === 'Artillery' && u.owner === g.P.targets && u.x === 5 && u.y === 2));
+}
+// Day 10: the capture leaves 10 for a full-strength Infantry; the boss's turn begins with the door about to fall.
 await playDay(g);
 let n = asked;
 await g.endTurn();
-assert.deepEqual(g.switches().map((m) => [m.day, m.why]), [[11, 'door']], 'the boss loses control as its day-11 turn begins');
+assert.deepEqual(g.switches().map((m) => [m.day, m.why]), [[10, 'door']], 'the boss loses control as its day-10 turn begins');
+// The greedy bot fired the roof Artillery, at the Tank (the bait), and the gun stayed where it was.
+{
+  const fired = g.seen.filter((m) => m.type === 'event' && m.by === g.P.targets && m.day === 10 && m.action?.then?.type === 'attack' && String(m.action.path[0]) === '5,2');
+  assert.deepEqual(fired.map((m) => [m.action.path.length, String(m.action.then.target)]), [[1, '5,5']], 'one shot from the roof, at the Tank');
+  assert.equal(Object.values(g.c.game.state.units).find((u) => u.x === 4 && u.y === 4)?.hp.hi, 100, 'the capturing Infantry was left alone');
+}
 assert.equal(asked - n, 0, 'the relay is not asked on the turn of the switch');
 assert.equal(g.c.botKind(g.P.targets), 'engine', 'the greedy bot plays the boss now');
 assert.equal(g.c.lostControl(), true);
@@ -82,23 +96,23 @@ assert.ok(!g.seen.some((m) => m.type === 'hosted' && !m.ok), 'no failure note: t
 // The switch comes after the event that ended our turn and before the boss's first action.
 {
   const i = g.seen.findIndex((m) => m.type === 'lost_control');
-  assert.ok(g.seen.slice(0, i).some((m) => m.type === 'event' && m.by === g.P.player && m.day === 11 && m.ended_turn));
-  assert.ok(!g.seen.slice(0, i).some((m) => m.type === 'event' && m.by === g.P.targets && m.day === 11), 'before the boss moves');
+  assert.ok(g.seen.slice(0, i).some((m) => m.type === 'event' && m.by === g.P.player && m.day === 10 && m.ended_turn));
+  assert.ok(!g.seen.slice(0, i).some((m) => m.type === 'event' && m.by === g.P.targets && m.day === 10), 'before the boss moves');
 }
 // Undo (our End turn and the boss's turn with it): before the switch again, the hosted bot's game.
 await g.c.request({ type: 'undo', game: 'plan' });
-assert.equal(g.c.game.state.day, 11);
+assert.equal(g.c.game.state.day, 10);
 assert.equal(g.c.lostControl(), false, 'undone to before it');
 assert.equal(g.c.botKind(g.P.targets), 'hosted');
 // The same play again: the same day, the same reason.
 n = asked;
 await g.endTurn();
-assert.deepEqual(g.switches().map((m) => [m.day, m.why]), [[11, 'door'], [11, 'door']], 'the same position switches the same way');
+assert.deepEqual(g.switches().map((m) => [m.day, m.why]), [[10, 'door'], [10, 'door']], 'the same position switches the same way');
 assert.equal(asked - n, 0);
 // It stays: a turn later the relay is still not asked, and nothing fires again.
 if (!g.c.game.over) {
-  await playDay(g);   // day 12: the door falls
-  assert.equal(g.c.game.over, true, 'the door falls on day 12');
+  await playDay(g);   // day 11: the door falls
+  assert.equal(g.c.game.over, true, 'the door falls on day 11');
 }
 await tick(20);
 assert.equal(g.switches().length, 2, 'once a game (twice here: undone and played again)');
@@ -108,12 +122,19 @@ assert.equal(String(over.winner), String(g.c.game.state.players.find((p) => p.id
 // The run record carries what was played, the greedy boss's turn included: the engine replays it to the same win.
 const run = g.c.runRecord();
 assert.equal(run.mission, 'hard-rain');
+assert.equal(run.revision, 2, "the record names the mission's rules revision");
 const bin = process.env.AWBW_REPLAY_BIN;
 let checked = 'replay check skipped (no AWBW_REPLAY_BIN)';
 if (bin) {
   const out = JSON.parse(spawnSync(bin, ['--verify-run'], { input: JSON.stringify(run), encoding: 'utf8' }).stdout);
-  assert.deepEqual({ ok: out.ok, won: out.won, day: out.day }, { ok: true, won: true, day: 12 }, JSON.stringify(out));
+  assert.deepEqual({ ok: out.ok, won: out.won, day: out.day }, { ok: true, won: true, day: 11 }, JSON.stringify(out));
   checked = `runcheck: ${out.actions} actions, won on day ${out.day}`;
+  // The same game without its revision (a page loaded before the rules changed sends none): refused
+  // by name and marked stale, never replayed into a verdict.
+  const old = JSON.parse(spawnSync(bin, ['--verify-run'], { input: JSON.stringify({ mission: run.mission, log: run.log }), encoding: 'utf8' }).stdout);
+  assert.equal(old.ok, false);
+  assert.equal(old.stale, true);
+  assert.match(old.error, /another revision of the mission's rules: the run is revision 1, the mission is now revision 2/);
 }
 
 // Without a hosted bot the rule never applies: the same kind of position (a door about to fall, the
@@ -130,4 +151,17 @@ for (const hosted of [false, true]) {
   assert.equal(h.switches().length, hosted ? 1 : 0, hosted ? 'a hosted boss: the switch' : 'the greedy boss: no switch');
   assert.equal(h.c.lostControl(), hosted);
 }
-console.log(`lostcontrol ok: the switch on day 11, once, no relay requests after it, Undo takes it back; ${checked}`);
+// A door the player broke open counts while the phase still keeps the doors sealed (day 6 here):
+// about to fall, the boss loses control. The same position with that door whole (sealed): nothing.
+for (const broken of [true, false]) {
+  const h = await game();
+  const s = h.c.game.state;
+  s.campaign.phase = 2; s.day = 6;
+  h.c.game.bot.kind = h.c.botFor();
+  s.campaign.door_hp = broken ? [0, 300, 300] : [300, 300, 300];
+  s.buildings.find(([x, y]) => x === 4 && y === 4)[2].capture = 3;
+  Object.assign(Object.values(s.units).find((u) => u.owner === h.P.player && u.kind === 'Infantry'), { x: 4, y: 4 });
+  await h.endTurn();
+  assert.deepEqual(h.switches().map((m) => m.why), broken ? ['door'] : [], broken ? 'a broken door about to fall: the switch' : 'a sealed door: no switch');
+}
+console.log(`lostcontrol ok: the switch on day 10, once, no relay requests after it, Undo takes it back; ${checked}`);

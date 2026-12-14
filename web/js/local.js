@@ -21,7 +21,7 @@
 // One seat plays every side: after each action the client takes the seat of whoever is to move,
 // so a player can try their turn, end it, and try the opponent's reply.
 import init, * as E from '../pkg/libaw_wasm.js';
-import { bossLosing } from './campaign.js';
+import { bossLosing, openDoors } from './campaign.js';
 
 let ready = null;
 const engine = (wasm) => (ready ??= init(wasm ? { module_or_path: wasm } : undefined));   // wasm: bytes, for Node
@@ -310,7 +310,7 @@ export class LocalConn {
       if (g.practice.campaign) {
         const a = parse(E.practice_after(JSON.stringify(before), JSON.stringify(action), JSON.stringify(r.state)));
         r.state = a.state; r.winner = a.winner;
-        r.campaign = { completed: a.report.completed, shown: [], phase: null, events: a.report.events ?? [], news: a.report.news ?? [], arrived: a.report.arrived ?? [], hit: a.report.hit ?? [] };
+        r.campaign = { completed: a.report.completed, shown: [], phase: null, events: a.report.events ?? [], news: a.report.news ?? [], arrived: a.report.arrived ?? [], hit: a.report.hit ?? [], opened: a.report.opened ?? [] };
       }
       // At each turn's start: the megabase's free units, the campaign's phases and objectives.
       if (r.state.current !== before.current) {
@@ -320,7 +320,7 @@ export class LocalConn {
         if (t.campaign) {
           r.campaign.completed.push(...t.campaign.completed);
           r.campaign.shown = t.campaign.shown; r.campaign.phase = t.campaign.phase;
-          for (const k of ['events', 'news', 'arrived', 'hit']) r.campaign[k] = [...(r.campaign[k] ?? []), ...(t.campaign[k] ?? [])];
+          for (const k of ['events', 'news', 'arrived', 'hit', 'opened']) r.campaign[k] = [...(r.campaign[k] ?? []), ...(t.campaign[k] ?? [])];
           if (g.bot.kind !== 'pass' || r.campaign.phase != null) g.bot.kind = parse(E.practice_campaign(JSON.stringify(r.state))).acts ? this.botFor() : 'pass';
         }
       }
@@ -330,7 +330,7 @@ export class LocalConn {
       if (g.lost.has(before)) g.lost.add(r.state);
       else if (g.practice.campaign && g.bot.kind === 'hosted' && r.state.current !== before.current && r.state.current === g.bot.player && r.winner == null) {
         const info = parse(E.practice_campaign(JSON.stringify(r.state)));
-        const why = bossLosing(r.state, { me: g.practice.player, boss: g.bot.player, doors: info.doors, doorsOpen: info.doors_open });
+        const why = bossLosing(r.state, { me: g.practice.player, boss: g.bot.player, doors: openDoors(r.state, info) });   // the doors that can be captured: opened by the boss, or broken open
         if (why) { g.lost.add(r.state); lost = { type: 'lost_control', game: g.id, day: r.state.day, why }; }
       }
     } else if (g.practice) {
@@ -367,16 +367,18 @@ export class LocalConn {
     return r;
   }
 
-  /** The game so far as libaw::runcheck replays it ({mission, log: [[action, luck seed], ...]}, both
-   *  sides' actions in order, undone ones left out), or null when it can't be replayed (a luck
-   *  mode other than random, or not a mission). */
+  /** The game so far as libaw::runcheck replays it ({mission, revision, log: [[action, luck seed], ...]},
+   *  both sides' actions in order, undone ones left out; `revision`: the mission's rules as this
+   *  page's engine has them, so a host with other rules says so instead of replaying it wrong), or
+   *  null when it can't be replayed (a luck mode other than random, or not a mission). */
   runRecord() {
     const g = this.game, mission = g?.state?.campaign?.mission;
     const node = g?.chain?.get(g.state);
     if (!mission || !g.practice?.campaign || (node && !node.random) || g.luck !== 'random') return null;
     const log = [];
     for (let n = node; n; n = n.prev) log.push(n.entry);
-    return { mission, log: log.reverse() };
+    const revision = parse(E.practice_campaign(JSON.stringify(g.state)))?.revision ?? 1;
+    return { mission, revision, log: log.reverse() };
   }
 
   /** The kind of bot playing player pid now, or null: a person plays it. */
