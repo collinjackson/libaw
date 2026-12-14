@@ -48,6 +48,10 @@ struct Report {
     /// Units in a hidden-HP (Sonja) exchange this turn: their HP isn't knowable from the
     /// records, so their HP isn't compared.
     hidden_hp: std::collections::HashSet<UnitId>,
+    /// Dived Subs and hidden Stealths the record has stopped showing, by id: owner and type.
+    /// The record leaves out everything such a unit does or has done to it, including the
+    /// repairs its owner pays for (`hidden_repairs`). Kept across turns, emptied per game.
+    hidden_units: BTreeMap<UnitId, (PlayerId, libaw::data::UnitType)>,
     /// The last Move this turn: (unit, whether it changed tiles). Fire/Capt follow their Move.
     last_move: Option<(UnitId, bool)>,
     /// Games checked into this report.
@@ -125,6 +129,39 @@ impl Report {
     fn skip(&mut self, why: &str) {
         *self.skipped.entry(why.to_string()).or_default() += 1;
     }
+}
+
+/// Whether a funds gap is some repairs of hidden units: each of `steps` (the price of 1 HP of
+/// one hidden unit) taken 0 to `max_each` times, at least one in all.
+fn steps_explain(gap: i64, steps: &[i64], max_each: i64) -> bool {
+    let mut sums = std::collections::BTreeSet::from([0i64]);
+    for st in steps {
+        sums = sums.iter().flat_map(|g| (0..=max_each).map(move |k| g + k * st)).collect();
+    }
+    gap > 0 && sums.contains(&gap)
+}
+
+/// Whether `gap` (the engine's funds for `pid` minus the recorded funds) is the price of
+/// repairs to `pid`'s hidden units that the record leaves out. A dived Sub or hidden Stealth
+/// is absent from the record's unit lists, and so are the actions on it: a Black Boat's
+/// Repair of it has no record at all, and a turn-start repair on its Port or Airport is not
+/// in the repaired list. The owner still pays 1 HP of its price each time (game-1548776: Subs
+/// damaged in a hidden Sub fight on day 9 cost their three owners 2,000 a boat repair on days
+/// 9 and 10, and 4,000 for a turn start on a Port). `at_turn_start`: up to 2 HP for each
+/// hidden unit, if the player owns a Port (Sub) or Airport (Stealth); otherwise during the
+/// player's turn: up to 1 HP for each of the player's Black Boats.
+fn hidden_repairs(r: &Report, s: &State, pid: PlayerId, gap: i64, at_turn_start: bool) -> bool {
+    use libaw::data::{BuildingKind as B, UnitType};
+    if gap <= 0 || r.fog {
+        return false;
+    }
+    let owns = |kind: B| s.buildings.values().any(|b| b.owner == Some(pid) && tables().tile(b.terrain).building == Some(kind));
+    let steps: Vec<i64> = r.hidden_units.iter()
+        .filter(|(id, (owner, _))| *owner == pid && !s.units.contains_key(id))
+        .filter(|(_, (_, kind))| !at_turn_start || owns(if *kind == UnitType::Sub { B::Port } else { B::Airport }))
+        .map(|(_, (_, kind))| owner_price(s, pid, *kind) / 10).collect();
+    let boats = s.units.values().filter(|u| u.owner == pid && u.kind == "Black Boat").count() as i64;
+    steps_explain(gap, &steps, if at_turn_start { 2 } else { boats })
 }
 
 struct Ctx<'a> {
@@ -778,9 +815,14 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                         r.check("repair.hp", hp_after == want, || tag(c, format!("{} {before} -> {hp_after}", t.kind)));
                         let cost = if want > before { libaw::sim::owner_price(s, t.owner, t.kind) / 10 } else { 0 }; // at the owner's price (Kanbei 120%)
                         let have = s.player(t.owner).map(|p| p.funds).unwrap_or(0);
+                        if funds != have - cost && hidden_repairs(r, s, t.owner, have - cost - funds, false) {
+                            // An earlier repair of a hidden unit this turn has no record.
+                            r.check("repair.funds_hidden", true, String::new);
+                        } else {
                         r.check("repair.funds", funds == have - cost, || {
                             tag(c, format!("{} repair: {have} - {cost} vs {funds}", t.kind))
                         });
+                        }
                     }
                     let info = tables().unit(t.kind);
                     let m = s.units.get_mut(&rid).unwrap();
@@ -832,6 +874,9 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                     r.check("turn.next_funds_hidden", gaps.contains(&(ours - next_funds)), || {
                         tag(c, format!("next player {next} ({}): engine funds {ours}, recorded {next_funds}, not explained by hidden repairs", co_of(s, next)))
                     });
+                } else if hidden_repairs(r, s, next, ours - next_funds, true) {
+                    // A hidden unit's turn-start repair: paid for, in no list.
+                    r.check("turn.next_funds_hidden", true, String::new);
                 } else {
                     r.check("turn.next_funds", ours == next_funds, || {
                         tag(c, format!("next player {next} ({}): engine funds {ours}, recorded {next_funds}", co_of(s, next)))
@@ -1353,6 +1398,8 @@ fn missile_case(s: &State, a: &Value, pid: PlayerId, kind: &str, targets: &[(u16
 /// Compare engine state after a turn with the recorded state at the start of the next turn.
 fn compare(ours: &State, rec: &State, r: &mut Report, c: &Ctx) -> bool {
     let mut clean = true;
+    // A hidden unit the record shows again is hidden no longer.
+    r.hidden_units.retain(|id, _| !rec.units.contains_key(id));
     for rp in &rec.players {
         let Some(p) = ours.player(rp.id) else { continue };
         r.check("state.power_costs", (p.cop_cost, p.scop_cost) == (rp.cop_cost, rp.scop_cost), || {
@@ -1395,6 +1442,7 @@ fn compare(ours: &State, rec: &State, r: &mut Report, c: &Ctx) -> bool {
             // Replays show the game from the next player's side: dived subs and hidden
             // stealths of other players aren't in the record.
             r.skip("compare: possibly dived/hidden unit absent from record");
+            r.hidden_units.insert(*id, (u.owner, u.kind));
             continue;
         }
         if !rec.units.contains_key(id) && r.fog && u.carried_by.is_some() {
@@ -1416,6 +1464,13 @@ fn compare(ours: &State, rec: &State, r: &mut Report, c: &Ctx) -> bool {
     }
     for rp in &rec.players {
         let op = ours.player(rp.id);
+        // The player who just moved may have had a Black Boat repair a hidden unit; the next
+        // player may have paid for one's turn-start repair (`--step` doesn't take the funds
+        // from the NextTurn record).
+        if op.is_some_and(|p| p.funds != rp.funds && hidden_repairs(r, ours, rp.id, p.funds - rp.funds, rp.id == rec.current)) {
+            r.check("state.funds_hidden", true, String::new);
+            continue;
+        }
         clean &= r.check("state.funds", op.map(|p| p.funds) == Some(rp.funds), || {
             tag(c, format!("player {} ({}) funds {:?}, recorded {}", rp.id, rp.co, op.map(|p| p.funds), rp.funds))
         });
@@ -1558,6 +1613,7 @@ fn check_game(dir: &Path, r: &mut Report) {
     };
     let mut cur = load(first);
     r.fog = is_fog(&cur);
+    r.hidden_units.clear();
     let mut prev: Option<State> = None;
     for i in 0..files.len().saturating_sub(1) {
         let next = load(&files[i + 1]);

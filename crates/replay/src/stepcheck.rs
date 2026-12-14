@@ -49,6 +49,7 @@ fn game(dir: &Path, r: &mut Report) {
         return;
     }
     r.fog = is_fog(&cur);
+    r.hidden_units.clear();
     let mut prev: Option<State> = None;
     for i in 0..files.len().saturating_sub(1) {
         let next = load(&files[i + 1]);
