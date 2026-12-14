@@ -10,6 +10,11 @@
     /* ?host=1: inside a host page's frame (its own header and links): no brand, no footer. */
     html.host .brand, html.host footer.foot { display: none; }
     .top { flex-wrap: wrap; row-gap: 8px; }
+    /* Whole-pixel rows in the top bar, so the board under it starts on a whole pixel: at a fraction
+       (129.48 px) the browser paints its tiles half a pixel off and the page shows through between rows. */
+    .top .turninfo { line-height: 20px; }
+    .top .army-top { line-height: 24px; }
+    .top .actions > button:not(.pouch) { line-height: 20px; }
     .top .actions { flex-wrap: wrap; }
     /* Reset asks first: "Reset run? Yes / No" in the buttons' place. A second tap where a button was
        must not confirm: Yes waits a moment (app.js), and on a phone it sits at the row's far end, away
