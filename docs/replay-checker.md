@@ -66,7 +66,7 @@ gets other terrain stars, but luck could explain the same record.
 - An edit that no recorded move shows is not found: a tile nobody crossed, or one terrain swapped
   for another that costs every unit that crossed it the same (Plain and Road for Infantry).
 - A single odd move is not enough (rule 3 needs two turns), so a game with one stays a mismatch.
-  So does a unit on a tile the short list in rule 2 doesn't cover (a ship under a Bridge).
+  So does a unit on a tile the short list in rule 2 doesn't cover (a ship on a Bridge).
 - The terrains named are the ones that fit the moves seen ("Mountain or River"), not a
   reconstruction of the old map. The game's other checks (damage, vision) are not re-run on them.
 - An engine bug can still pass as an edit if it depends on something the confirming move does
@@ -78,6 +78,13 @@ gets other terrain stars, but luck could explain the same record.
 - Buildings: in records made from AWBW's replay files by `tools/awbw_zip.py`, both directions
   show. In records fetched from the replay API only a building the map has and the record lacks
   shows (the API leaves the tiles of the game's buildings out of the terrain).
+
+**When the detector is not sure: read the map's page.** If a recorded move looks illegal on
+today's map and the report says `map edit possible`, or nothing, look at the comments on the
+map's page on AWBW before treating it as an engine bug. Authors usually announce terrain changes
+there, with a date. A comment dated after the game that explains the move is enough to add the
+game to the hand list, with a line saying what changed. This is a step for a person: the checker
+and CI never fetch a map's page or anything else from AWBW.
 
 **The hand list.** `metrics/map-edited-games.txt` names games known to be on edited maps. A listed
 game is scored as map-edited whether or not the detector finds it; the report says which were

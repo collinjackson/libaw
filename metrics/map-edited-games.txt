@@ -66,3 +66,7 @@
 1759566
 1761636
 1770268
+
+# The map had Shoals at (2,10) and (18,5); the author made them Bridges on 2026-12-03 (said in
+# the map page's comments). In the game a Black Boat stops on (2,10).
+1771125

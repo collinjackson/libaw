@@ -6,9 +6,9 @@ AWBW's own pages and the AWBW wiki, and checked against every recorded turn we h
 engine and AWBW disagree, AWBW is right and the engine has a bug. libaw is an independent project,
 not affiliated with AWBW.
 
-**How close it is:** across 5,449 recorded AWBW games (standard, high-funds, fog and team), about
+**How close it is:** across 5,448 recorded AWBW games (standard, high-funds, fog and team), about
 71 million rule checks (moves, legal actions, damage, counters, captures, funds, CO powers), 99.999%
-match AWBW (checked 2026-12-13). Another 57 games were played on maps that have been edited since;
+match AWBW (checked 2026-12-13). Another 58 games were played on maps that have been edited since;
 the checker finds those and scores them apart ([docs/replay-checker.md](docs/replay-checker.md)).
 Some of what's left is information the recordings don't carry, such as Sonja's hidden HP. What the
 rules review fixed, and what is still open: [docs/awbw-rule-findings.md](docs/awbw-rule-findings.md).
