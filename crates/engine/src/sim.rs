@@ -739,6 +739,10 @@ fn apply(s: &mut State, a: &Action, luck: Luck) -> Result<(), String> {
             if crate::rules::at_unit_limit(s, me) {
                 return Err(format!("can't build {kind} at {at:?}: unit limit"));
             }
+            // A haunted production tile (a ghost unit stood there on the map) builds nothing.
+            if s.is_haunted(*at) {
+                return Err(format!("can't build {kind} at {at:?}: haunted"));
+            }
             s.player_mut(me).unwrap().funds -= price;
             let id = s.units.keys().max().copied().unwrap_or(0) + 1;
             let info = tables().unit(kind);

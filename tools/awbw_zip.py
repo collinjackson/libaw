@@ -338,6 +338,20 @@ def terrain_grid(mp):
     return mp["Terrain Map"]
 
 
+def haunted_tiles(mp):
+    """A map's haunted production tiles, sorted [x, y] pairs: the Bases, Airports and Ports that a
+    ghost unit stands on (a predeployed unit of a country owning no property on the map, so nobody
+    plays it; AWBW removes it when the game starts). Nothing is built there all game. libaw reads
+    them from a record's gameState "haunted" (its own key; `awbw::haunted_from_map` is the same rule)."""
+    grid, terr = terrain_grid(mp), _table("terrain")
+    info = lambda x, y: terr.get(str(grid[x][y])) or {} if 0 <= x < len(grid) and 0 <= y < len(grid[x]) else {}
+    playing = {code for col in grid for t in col for code, name in COUNTRIES.values()
+               if (terr.get(str(t)) or {}).get("building") and (terr.get(str(t)) or {}).get("name", "").startswith(name)}
+    return sorted({(int(u["Unit X"]), int(u["Unit Y"])) for u in mp.get("Predeployed Units") or []
+                   if u.get("Country Code") not in playing
+                   and info(int(u["Unit X"]), int(u["Unit Y"])).get("building") in ("Base", "Airport", "Port")})
+
+
 def _unit(u, cc):
     o = {f"units_{k}": v for k, v in u.items() if k not in ("players_id",)}
     o["units_id"] = u.get("id")
@@ -570,10 +584,14 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     data = Path(argv[0]).read_bytes()
-    grid = terrain_grid(json.loads(Path(argv[1]).read_text()))
+    mp = json.loads(Path(argv[1]).read_text())
+    grid = terrain_grid(mp)
+    haunted = haunted_tiles(mp)
     out = Path(argv[2])
     out.mkdir(parents=True, exist_ok=True)
     for name, rec in iter_records(data, grid):
+        if haunted:  # only on a map with ghost units: every other game's records are unchanged
+            rec["gameState"]["haunted"] = [list(p) for p in haunted]
         (out / name).write_text(json.dumps(rec))
     return 0
 

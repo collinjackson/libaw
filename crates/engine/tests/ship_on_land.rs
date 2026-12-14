@@ -26,7 +26,7 @@ fn board() -> State {
     let mut s = State {
         width: 4, height: 1, terrain: vec![OS_HQ, PLAIN, PLAIN, BM_HQ], buildings, units: BTreeMap::new(), players: vec![p(1), p(2)],
         current: 1, day: 2, funds_per_property: 1000, weather: 'C', weather_setting: Default::default(), weather_seed: 0, move_override: BTreeMap::new(), powers: false,
-        seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], unit_limit: None, capture_limit: None, quotas: vec![], campaign: None,
+        seams: false, dives: false, deletes: false, fog: false, partial: false, banned: vec![], lab_units: vec![], haunted: vec![], unit_limit: None, capture_limit: None, quotas: vec![], campaign: None,
     };
     s.units.insert(1, unit(1, 1, "Cruiser", 0, 0, 70));
     s

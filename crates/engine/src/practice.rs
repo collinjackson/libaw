@@ -192,6 +192,7 @@ fn on_rows(rows: &[Vec<char>], units: &[(PlayerId, UnitType, u16, u16)], players
         // No pipes on this map (the megabase's walls aren't pipe): a Piperunner could never move.
         banned: { let mut b = crate::state::default_bans(); b.push(UnitType::Piperunner); b },
         lab_units: vec![],
+        haunted: vec![],
         unit_limit: None,
         capture_limit: None,
         quotas: vec![], campaign: None,
@@ -700,6 +701,7 @@ pub fn matchup(s: &State, att_owner: PlayerId, att: UnitType, def_owner: PlayerI
         move_override: BTreeMap::new(),
         banned: vec![],
         lab_units: vec![],
+        haunted: vec![],
         ..s.clone()
     };
     t.units.insert(1, unit(1, att_owner, att, 0, 0));

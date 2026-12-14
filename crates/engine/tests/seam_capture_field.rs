@@ -29,7 +29,7 @@ fn board() -> State {
         width: 3, height: 1, terrain: vec![PLAIN, RUBBLE, SEAM], buildings, units: BTreeMap::new(), players: vec![p(1), p(2)],
         current: 1, day: 2, funds_per_property: 1000, weather: 'C', weather_setting: Default::default(), weather_seed: 0,
         move_override: BTreeMap::new(), powers: false, seams: true, dives: false, deletes: false, fog: false, partial: false,
-        banned: vec![], lab_units: vec![], unit_limit: None, capture_limit: None, quotas: vec![], campaign: None,
+        banned: vec![], lab_units: vec![], haunted: vec![], unit_limit: None, capture_limit: None, quotas: vec![], campaign: None,
     }
 }
 

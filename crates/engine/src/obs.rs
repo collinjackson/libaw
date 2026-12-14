@@ -18,7 +18,10 @@
 //! ```
 //!
 //! `banned` and `lab_units` are unit names, sorted. In `state`, `fog_array` is `[]` when the
-//! view is partial (fog of war, or a dived or hidden unit left out) and `""` otherwise.
+//! view is partial (fog of war, or a dived or hidden unit left out) and `""` otherwise. A game
+//! with haunted production tiles (`State::haunted`) lists them in `state` as
+//! `gameState.haunted`, sorted `[x, y]` pairs; a game with none has no such key, so its
+//! observations are byte for byte what they were before the key existed.
 
 #[allow(unused_imports)]
 use crate::prelude::*;

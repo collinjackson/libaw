@@ -187,6 +187,16 @@ pub struct State {
     /// The practice campaign's progress (phase, counters, objectives done). None elsewhere.
     #[serde(default)]
     pub campaign: Option<crate::practice::Campaign>,
+    /// Haunted production tiles: Bases, Airports and Ports where a map's ghost unit stood (a
+    /// predeployed unit of a country nobody plays; AWBW removes it when the game starts). No one
+    /// may build there for the whole game, whoever owns it; repairs, resupply, capture and income
+    /// are as on any property. Part of the map, so every player sees it, in fog too. The records
+    /// don't carry it: `awbw::haunted_from_map` reads it off the map, and a turn file may list it
+    /// as `gameState.haunted` (libaw's own key). Default none. The generator offers no build
+    /// there and the simulator refuses one.
+    /// Last in the struct on purpose: postcard is positional, so a new field goes at the end.
+    #[serde(default)]
+    pub haunted: Vec<(u16, u16)>,
 }
 
 /// A practice campaign's limits on one player: the only units it may build (at any of its
@@ -254,6 +264,10 @@ pub fn default_bans() -> Vec<crate::data::UnitType> {
 }
 
 impl State {
+    /// Whether the tile is a haunted production tile (`State::haunted`): nothing is built there.
+    pub fn is_haunted(&self, pos: (u16, u16)) -> bool {
+        self.haunted.contains(&pos)
+    }
     pub fn terrain_at(&self, x: u16, y: u16) -> u16 {
         if let Some(b) = self.buildings.get(&(x, y)) {
             return b.terrain;

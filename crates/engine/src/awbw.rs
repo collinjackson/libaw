@@ -99,6 +99,67 @@ pub fn unit_from(v: &Value) -> Unit {
     }
 }
 
+/// AWBW's country codes and names, as map files and terrain names spell them.
+pub const COUNTRIES: [(&str, &str); 20] = [
+    ("os", "Orange Star"), ("bm", "Blue Moon"), ("ge", "Green Earth"), ("yc", "Yellow Comet"),
+    ("bh", "Black Hole"), ("rf", "Red Fire"), ("gs", "Grey Sky"), ("bd", "Brown Desert"),
+    ("ab", "Amber Blossom"), ("js", "Jade Sun"), ("ci", "Cobalt Ice"), ("pc", "Pink Cosmos"),
+    ("tg", "Teal Galaxy"), ("pl", "Purple Lightning"), ("ar", "Acid Rain"), ("wn", "White Nova"),
+    ("aa", "Azure Asteroid"), ("ne", "Noir Eclipse"), ("sc", "Silver Claw"), ("uw", "Umber Wilds"),
+];
+
+/// The codes of a map's playing countries: those owning at least one property on it. `map` is
+/// AWBW's map file (`"Terrain Map"[x][y]` terrain ids, `"Predeployed Units"`).
+pub fn map_countries(map: &Value) -> Vec<&'static str> {
+    let mut out = vec![];
+    for col in items(&map["Terrain Map"]) {
+        for t in items(col) {
+            let Some(info) = tables().try_tile(num(t) as u16) else { continue };
+            if info.building.is_none() {
+                continue;
+            }
+            if let Some((code, _)) = COUNTRIES.iter().find(|(_, name)| info.name.starts_with(name)) {
+                if !out.contains(code) {
+                    out.push(*code);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A map's ghost units, as `(x, y, country code)`: predeployed units of a country that owns no
+/// property on the map, so nobody plays it. AWBW removes them when the game starts; a start made
+/// from the map must leave them out.
+pub fn ghost_units(map: &Value) -> Vec<(u16, u16, String)> {
+    let playing = map_countries(map);
+    items(&map["Predeployed Units"]).into_iter()
+        .filter_map(|u| {
+            let code = u["Country Code"].as_str()?;
+            (!playing.contains(&code)).then(|| (num(&u["Unit X"]) as u16, num(&u["Unit Y"]) as u16, code.to_string()))
+        })
+        .collect()
+}
+
+/// A map's haunted production tiles (`State::haunted`): the Bases, Airports and Ports a ghost
+/// unit stands on, sorted. A ghost unit on any other tile leaves no mark (an assumption: the
+/// rule as players describe it is about production, and the one recorded case, a ghost Carrier
+/// on a Sea tile, shows only that the unit is gone).
+pub fn haunted_from_map(map: &Value) -> Vec<(u16, u16)> {
+    let cols = items(&map["Terrain Map"]);
+    let mut out: Vec<(u16, u16)> = ghost_units(map).into_iter()
+        .map(|(x, y, _)| (x, y))
+        .filter(|&(x, y)| {
+            let tid = cols.get(x as usize).map(|c| items(c)).and_then(|c| c.get(y as usize).map(|t| num(t) as u16));
+            tid.and_then(|t| tables().try_tile(t)).is_some_and(|i| matches!(i.building,
+                Some(crate::data::BuildingKind::Base | crate::data::BuildingKind::Airport | crate::data::BuildingKind::Port)))
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 pub fn state_from(turn: &Value) -> State {
     let gs = &turn["gameState"];
     let mut terrain_cells = vec![];
@@ -188,6 +249,9 @@ pub fn state_from(turn: &Value) -> State {
         dives: false,
         banned: crate::state::default_bans(),
         lab_units: vec![],
+        haunted: items(&gs["haunted"]).into_iter()
+            .filter(|p| p[0].is_number() && p[1].is_number())
+            .map(|p| (num(&p[0]) as u16, num(&p[1]) as u16)).collect(),
         unit_limit: crate::state::default_unit_limit(),
         capture_limit: None,
         quotas: vec![], campaign: None,
@@ -363,6 +427,16 @@ pub fn to_turn_json(s: &State, template: &Value) -> Value {
         cols.into_iter().map(|(x, m)| (x.to_string(), Value::Object(m))).collect()));
     gs.insert("players".into(), Value::Object(gplayers));
     gs.insert("currentTurnPId".into(), json!(s.current));
+    // Haunted production tiles (libaw's own key, `State::haunted`), only when the game has any:
+    // every other game's file is as it was.
+    if s.haunted.is_empty() {
+        gs.remove("haunted");
+    } else {
+        let mut h = s.haunted.clone();
+        h.sort();
+        h.dedup();
+        gs.insert("haunted".into(), json!(h));
+    }
     // Fog: AWBW's grid of the player to move's vision ([x][y] counts); "" without fog.
     let fog = if s.fog {
         let v = crate::fog::vision(s, s.current);

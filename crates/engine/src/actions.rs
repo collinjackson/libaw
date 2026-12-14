@@ -306,7 +306,7 @@ pub fn builds(s: &State) -> Vec<(Pos, U)> {
     }
     let mut out = vec![];
     for (&pos, b) in &s.buildings {
-        if b.owner != Some(me) || s.unit_at(pos.0, pos.1).is_some() {
+        if b.owner != Some(me) || s.unit_at(pos.0, pos.1).is_some() || s.is_haunted(pos) {
             continue;
         }
         let classes = build_classes(b.terrain, p);
@@ -351,7 +351,9 @@ pub fn builds_here(terrain: u16, kind: U) -> bool {
 
 /// The build menu of the building at `at` as its owner sees it: every unit it makes (none
 /// banned, no lab unit without a Lab), cheapest first, at the owner's CO's price, whether or not they can afford it.
+/// Empty on a haunted tile (`State::haunted`).
 pub fn build_menu(s: &State, at: Pos) -> Vec<(U, i64)> {
+    if s.is_haunted(at) { return vec![] }
     let Some(b) = s.buildings.get(&at) else { return vec![] };
     let Some(p) = b.owner.and_then(|o| s.player(o)) else { return vec![] };
     let classes = build_classes(b.terrain, p);
