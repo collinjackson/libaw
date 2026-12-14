@@ -22,4 +22,5 @@
 - [Rules tables](rules/tables.md)
 - [Rule findings](awbw-rule-findings.md)
 - [Rules cases](rules-cases.md)
+- [Replay checker](replay-checker.md)
 - [Sources](sources.md)

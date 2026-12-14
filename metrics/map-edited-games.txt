@@ -1,0 +1,68 @@
+# AWBW games known to have been played on a map that was edited afterwards. AWBW's records don't
+# carry a game's terrain, so the replay checker reads the map as it is today, and these games'
+# mismatches are the map's, not the engine's. The checker scores a listed game as "map edited
+# since the game" whether or not its own detector finds it (docs/replay-checker.md). One game id
+# a line; # starts a comment.
+
+# The record's buildings are not on the tiles the map has them on (found 2026-12-12).
+1527386
+1534983
+1541203
+1569835
+1572049
+1574127
+1628576
+1632748
+1632876
+1665092
+1674370
+1677228
+1679528
+1702264
+1704231
+1710467
+1713138
+1714621
+1741839
+1742723
+1742830
+1743015
+1743215
+1745840
+1746230
+1746976
+1747393
+1747790
+1750100
+1750765
+1752263
+1752319
+1753964
+1754958
+1754989
+1758100
+1758125
+1758742
+1759385
+1759568
+1759794
+1760077
+1760527
+1761003
+1763082
+1763594
+1764850
+1768099
+
+# Recorded moves cross tiles their unit can't enter today, or cost what another terrain costs
+# (found 2026-12-13). 1531927, 1538337, 1554071, 1566646: map 172440, the tile beside each base
+# was River and is Sea since 2025-12-20.
+1531927
+1538337
+1554071
+1566646
+1526146
+1750264
+1759566
+1761636
+1770268

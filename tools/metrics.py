@@ -12,7 +12,8 @@ libaw-data repo).
 
 Metrics (one JSON object per run):
   replay.<corpus>: turns compared, clean turns, checks passed/total. Engine fidelity:
-    how closely our rules reproduce recorded AWBW games.
+    how closely our rules reproduce recorded AWBW games. "map_edited": games left out of those
+    numbers because their map was edited after they were played (docs/replay-checker.md).
   legal: recorded actions the generator offers / recorded actions checked (completeness).
   selfplay: random-vs-random games from the test states: actions/s, step errors, broken
     invariants (simulator health).
@@ -79,7 +80,9 @@ def run_checker(dirs):
         wrong[k] = wrong.get(k, 0) + int(mm.group(3))
     sonja = re.search(r"skipped: compare: HP hidden by Sonja this turn x(\d+)", out)
     pe = checks.get("power.effects", (0, 0))
+    edited = re.search(r"^games: \d+ classic, \d+ Z, (\d+) map edited", out, re.M)
     return {"turns": int(m.group(1)), "clean": int(m.group(2)), "checks_ok": ok, "checks_total": ok + bad,
+            "map_edited": int(edited.group(1)) if edited else 0,
             "legal": {k: v for k, v in checks.items() if k.startswith("legal.")},
             "powers": {"match": pe[0], "differ": pe[1], "missing": missing, "wrong": wrong, "sonja_turns": int(sonja.group(1)) if sonja else 0}}
 

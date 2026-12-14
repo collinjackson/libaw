@@ -1,10 +1,11 @@
 //! Replay checker: replays recorded AWBW games through the engine and reports every place
 //! the engine disagrees with what really happened.
 //!
-//!   cargo run --release -p awbw-replay -- <game dir>... [--examples N] [--only CHECK] [--missiles FILE]
+//!   cargo run --release -p awbw-replay -- <game dir>... [--examples N] [--only CHECK] [--missiles FILE] [--no-map-edit-detect]
 //!
 //! Games from AWBW's "Z" engine trial are scored in their own report, printed after the
-//! classic one with each line prefixed `Z ` (`Reports`).
+//! classic one with each line prefixed `Z ` (`Reports`). Games whose map was edited after they
+//! were played are scored apart too, prefixed `E ` (`mapedit`, docs/replay-checker.md).
 //!
 //! Each game dir holds one JSON file per player turn: the state at the start of that turn
 //! plus the actions taken in it. For each turn the checker applies the actions (checking each
@@ -14,6 +15,7 @@
 
 
 use libaw::awbw::*;
+mod mapedit;
 mod matchrun;
 mod stepcheck;
 use libaw::view::{describe, frame, log_header};
@@ -59,6 +61,10 @@ struct Report {
     /// `--missiles`: collect each missile power as a test case (`missile_case`).
     keep_missiles: bool,
     missiles: Vec<Value>,
+    /// What this game's record says about its map (`mapedit`): filled while one game is checked.
+    edit: mapedit::Detector,
+    /// "Map edited since the game" games in this report: one line each, and how each got here.
+    edited_lines: Vec<String>,
 }
 
 /// Classic (PHP engine) games and "Z" engine games are scored apart: the rules follow the
@@ -68,22 +74,62 @@ struct Report {
 struct Reports {
     classic: Report,
     z: Report,
+    /// Games whose map was edited after they were played (`mapedit`, or the hand list): their
+    /// mismatches are the map's, not the engine's, so they are scored apart like Z games.
+    edited: Report,
+    max_examples: usize,
+    keep_missiles: bool,
+    /// Flagged games by how they were found, and what the detector saw short of flagging.
+    listed_detected: Vec<String>,
+    listed_only: Vec<String>,
+    detected_only: Vec<String>,
+    possible: Vec<String>,
 }
 
 impl Reports {
     fn new(max_examples: usize, keep_missiles: bool) -> Self {
         let r = || Report { max_examples, keep_missiles, ..Default::default() };
-        Reports { classic: r(), z: r() }
+        Reports { classic: r(), z: r(), edited: r(), max_examples, keep_missiles, ..Default::default() }
     }
 
+    /// `--step`: the report a game belongs in (the step check has no map-edit pass).
     fn for_game(&mut self, dir: &Path) -> &mut Report {
         let r = if game_is_z(dir) { &mut self.z } else { &mut self.classic };
         r.games += 1;
         r
     }
 
+    /// Check one game and add it to the report it belongs in. Returns the game's own report
+    /// (for its missile cases).
+    fn game(&mut self, dir: &Path, detect: bool) -> Report {
+        let mut g = Report { max_examples: self.max_examples, keep_missiles: self.keep_missiles, games: 1, ..Default::default() };
+        check_game(dir, &mut g);
+        let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let listed = name.strip_prefix("game-").is_some_and(listed_map_edited);
+        let found = if detect { g.edit.finding() } else { None };
+        let flagged = found.as_ref().is_some_and(|f| f.flagged());
+        let into = if listed || flagged {
+            let how = match (listed, flagged) {
+                (true, true) => { self.listed_detected.push(name.clone()); "listed and detected" }
+                (true, false) => { self.listed_only.push(name.clone()); "listed, not detected" }
+                _ => { self.detected_only.push(name.clone()); "detected, not listed" }
+            };
+            let what = found.as_ref().map_or("the record shows nothing".to_string(), |f| f.text());
+            self.edited.edited_lines.push(format!("{name} ({how}): {what}"));
+            &mut self.edited
+        } else {
+            if let Some(f) = &found {
+                self.possible.push(format!("{name}: {}", f.text()));
+            }
+            if game_is_z(dir) { &mut self.z } else { &mut self.classic }
+        };
+        into.absorb(&g);
+        g
+    }
+
     fn print(&self, only: Option<&str>) {
-        println!("games: {} classic, {} Z (Z games are scored apart, below; classic records set the rules)", self.classic.games, self.z.games);
+        println!("games: {} classic, {} Z, {} map edited since the game (Z and map-edited games are scored apart, below; classic records set the rules)",
+            self.classic.games, self.z.games, self.edited.games);
         print_report(&self.classic, only);
         if self.z.games > 0 {
             println!("== Z engine games (not in the totals above)");
@@ -94,7 +140,33 @@ impl Reports {
                 println!("Z {line}");
             }
         }
+        if self.edited.games > 0 {
+            println!("== Map edited since the game (not in the totals above): {} games ({} listed and detected, {} listed only, {} detected only)",
+                self.edited.games, self.listed_detected.len(), self.listed_only.len(), self.detected_only.len());
+            for l in &self.edited.edited_lines {
+                println!("E {l}");
+            }
+            let mut out = String::new();
+            report_text(&self.edited, only, &mut out);
+            // Prefixed like the Z lines, for the same reason.
+            for line in out.lines() {
+                println!("E {line}");
+            }
+        }
+        // Short of flagging: a contradiction on a tile, too little to rule out an engine bug.
+        // These games stay in the totals above.
+        for l in &self.possible {
+            println!("map edit possible (not flagged): {l}");
+        }
     }
+}
+
+/// Games known by hand to have been played on a map edited since (metrics/map-edited-games.txt).
+/// A listed game is scored as map-edited whether or not the detector finds it.
+fn listed_map_edited(id: &str) -> bool {
+    include_str!("../../../metrics/map-edited-games.txt").lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .any(|l| !l.is_empty() && l == id)
 }
 
 /// Whether a game dir holds a Z engine game (see `Reports`).
@@ -128,6 +200,28 @@ impl Report {
     }
     fn skip(&mut self, why: &str) {
         *self.skipped.entry(why.to_string()).or_default() += 1;
+    }
+    /// Add one game's report to this one.
+    fn absorb(&mut self, g: &Report) {
+        for (k, (p, f)) in &g.checks {
+            let e = self.checks.entry(k.clone()).or_default();
+            e.0 += p;
+            e.1 += f;
+        }
+        for (k, ex) in &g.examples {
+            let mine = self.examples.entry(k.clone()).or_default();
+            let room = self.max_examples.saturating_sub(mine.len());
+            mine.extend(ex.iter().take(room).cloned());
+        }
+        for (k, n) in &g.skipped {
+            *self.skipped.entry(k.clone()).or_default() += n;
+        }
+        for (k, n) in &g.tally {
+            *self.tally.entry(k.clone()).or_default() += n;
+        }
+        self.turns += g.turns;
+        self.turns_clean += g.turns_clean;
+        self.games += g.games;
     }
 }
 
@@ -281,6 +375,11 @@ fn apply_actions(s: &mut State, actions: &[Value], r: &mut Report, c: &Ctx) -> R
                     });
                 }
                 r.last_move = Some((u.id, path.len() > 1));
+                // For `mapedit`: not a trapped move (its path is cut short), nor a unit an APC
+                // may have supplied (its fuel before the move is one of two values).
+                if !trapped && !r.maybe_supplied.contains_key(&u.id) && path.first() == Some(&(u.x, u.y)) {
+                    r.edit.add(mapedit::observe(s, &u, &path, rec.fuel, c.file));
+                }
                 match path_cost(s, &u, &path) {
                     Ok(cost) => {
                         let range = movement_range(s, &u);
@@ -1620,6 +1719,7 @@ fn check_game(dir: &Path, r: &mut Report) {
         let file = files[i].file_name().unwrap().to_string_lossy().to_string();
         let c = Ctx { game: &game, file: &file };
         let mut s = state_from(&cur);
+        r.edit.buildings(&cur, &s);
         if r.fog {
             if let Some(p) = &prev { restore_cargo(&mut s, p); }
         }
@@ -1880,6 +1980,7 @@ fn main() {
     let mut max_examples = 3;
     let mut only: Option<String> = None;
     let mut missiles: Option<String> = None;
+    let mut detect = true;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -1896,14 +1997,18 @@ fn main() {
                 missiles = Some(args[i + 1].clone());
                 args.drain(i..i + 2);
             }
+            // Score games by the hand list alone (metrics/map-edited-games.txt), without the detector.
+            "--no-map-edit-detect" => {
+                detect = false;
+                args.remove(i);
+            }
             _ => i += 1,
         }
     }
     let mut rs = Reports::new(max_examples, missiles.is_some());
     for d in &args {
         let z = game_is_z(Path::new(d));
-        let r = rs.for_game(Path::new(d));
-        check_game(Path::new(d), r);
+        let r = &mut rs.game(Path::new(d), detect);
         for m in r.missiles.iter_mut() {
             m["engine_kind"] = json!(if z { "z" } else { "classic" });
         }

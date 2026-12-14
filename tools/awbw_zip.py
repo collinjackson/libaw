@@ -333,6 +333,19 @@ def building_owner(terrain_id, players):
     return None
 
 
+def _same_site(map_id, rec_id):
+    """Whether the map's tile can be the site of a building the record lists: a building (or a
+    silo, whole or launched) for a building, a seam for a whole seam, a seam or its rubble for
+    rubble."""
+    if rec_id in (113, 114):
+        return map_id in (113, 114)
+    if rec_id in (115, 116):
+        return 113 <= map_id <= 116
+    if 101 <= rec_id <= 110:
+        return 101 <= map_id <= 110
+    return map_id == 112 or (not 101 <= map_id <= 116 and bool((_table("terrain").get(str(map_id)) or {}).get("building"))) or map_id == 111
+
+
 def terrain_grid(mp):
     """The map's terrain as [x][y] ids, from AWBW's map_info JSON ("Terrain Map")."""
     return mp["Terrain Map"]
@@ -403,9 +416,13 @@ def turn_record(state, actions, day, grid, names=None, current_pid=None):
     terrain = {}
     # Buildings' tiles are left out of the terrain, as the replay API leaves them: they are in
     # `buildings`, with their terrain as it is now (a captured city is its new owner's).
-    at = {(b.get("x"), b.get("y")) for b in blds}
+    # One exception: where the map's tile is not a building at all (or not a seam under a pipe
+    # seam), the map was edited after the game started, and the map's tile is kept so the checker can
+    # see it (its "map edited since the game" flag). The engine reads the building either way.
+    at = {(b.get("x"), b.get("y")): int(b.get("terrain_id") or 0) for b in blds}
     for x, col in enumerate(grid):
-        terrain[str(x)] = {str(y): {"tiles_x": x, "tiles_y": y, "terrain_id": t} for y, t in enumerate(col) if (x, y) not in at}
+        terrain[str(x)] = {str(y): {"tiles_x": x, "tiles_y": y, "terrain_id": t} for y, t in enumerate(col)
+                           if (x, y) not in at or not _same_site(int(t), at[(x, y)])}
     buildings = {}
     for b in blds:
         x, y = b.get("x"), b.get("y")
