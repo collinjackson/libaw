@@ -180,3 +180,9 @@ license).
     StrategyWiki is CC BY-SA 3.0.
   - Used for: background on how the original games' Black Hole structures and pipe seams play,
     ideas only (no text or art copied).
+- **[awbw-map-generator](https://github.com/npiriou/awbw-map-generator)** by npiriou (checked
+  2026-12-16), a small diffusion model that generates AWBW maps, with a CLI.
+  - Terms: MIT, covering both the code and the model weights.
+  - Used for: generating 20x20 two-player maps for the Arena's rotation (run outside this repo;
+    only its terrain IDs are used, none of its sprites). Credited per map as "Generated map
+    (awbw-map-generator, seed N)".
