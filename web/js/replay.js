@@ -133,7 +133,7 @@ export class Replay {
     else this.states = statesOf(sb);
     // at: where the viewer is on the timeline as the new steps come in (overlap: none starts before it).
     if (!same) this.arrival = {};
-    else if (at != null) for (let i = n; i < sb.steps.length; i++) this.arrival[i] ??= at;
+    else if (at != null) for (let i = n; i < sb.steps.length; i++) (this.arrival ??= {})[i] ??= at;
     this.sb = sb;
     this.order = sb.start.players.map((p) => p.id);
     this.shots = shots ?? allShots(sb);

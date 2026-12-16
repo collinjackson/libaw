@@ -152,6 +152,12 @@ console.log('board ok');
     assert.deepEqual(live.last(), { turn: 2, k: game.size(2) });
     assert.equal(live.index({ turn: 2, k: 0 }), game.index({ turn: 2, k: 0 }));
   }
+  // A live board that starts with no steps (a game announced before its first move) grows in place.
+  {
+    const r0 = new Replay(new Node('svg'), { ...turns[0], steps: [] }, { data: { tmap } });
+    assert.equal(r0.load(turns[0], { at: 0 }), 0);
+    assert.equal(r0.sb.steps.length, turns[0].steps.length);
+  }
   // The board at each place, drawn by a Replay that loads each turn as it gets there.
   const rp = new Replay(svg2, turns[0], { data: { tmap } });
   let shown = 0;
