@@ -81,23 +81,32 @@ const JOINED = /^(sea|shoal)\d+$/;   // awbwWaterName's names: drawn from the sh
 const sameCell = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
 
 /** AWBW's joined name for the sea (28) or shoal (29-32) at x, y, or null for any other tile.
- *  idAt(x, y): the terrain id there (a building's own id), undefined off the map. */
-export function awbwWaterName(idAt, x, y) {
+ *  idAt(x, y): the terrain id there (a building's own id), undefined off the map.
+ *  mouths: name a river's mouth "seariver-<n|e|s|w>" (AWBW's waterfall, named by the way the water
+ *  runs) instead of its "sea<mask>". AWBW draws one where a river runs into a sea tile and the rest
+ *  of a 2x3 block around it is water: the sea tile, its two sides across the river's line, and the
+ *  three tiles beyond (sea, reef, shoal, bridge or teleporter, or off the map). The two corners
+ *  beside the river don't count. Its ground themes (Desert, Days of Ruin) never draw them. */
+export function awbwWaterName(idAt, x, y, { mouths = false } = {}) {
   const id = idAt(x, y);
   if (id === 28) {
     // Eight neighbours from the top left, clockwise; a bit set where land meets this sea. A river
     // flowing in from a side wets that side's two corners instead.
     const ring = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
     const inflow = { 1: ['s', 0x05], 3: ['w', 0x14], 5: ['n', 0x50], 7: ['e', 0x41] };
-    let land = 0;
+    let land = 0, riverSide = false;
     ring.forEach(([dx, dy], k) => {
       const n = idAt(x + dx, y + dy) ?? 32;   // off the map counts as water
       if ((n >= 26 && n <= 33) || n === 195) return;
+      if (isRiver(n) && k & 1) riverSide = true;
       if (isRiver(n) && inflow[k] && RIVER_TO[inflow[k][0]].includes(n)) land |= inflow[k][1];
       else land |= 1 << k;
     });
     // A corner only counts where neither side next to it is land.
     land &= ~(((land << 1) | (land >> 1) | (land >> 7)) & 0x55);
+    // A mouth: a river on one side running in, and nothing but water on the others.
+    const mouth = { 0x05: 's', 0x14: 'w', 0x50: 'n', 0x41: 'e' }[land];
+    if (mouths && riverSide && mouth) return `seariver-${mouth}`;
     return `sea${land}`;
   }
   if (id >= 29 && id <= 32) {
@@ -129,7 +138,9 @@ export function awbwWaterName(idAt, x, y) {
  *  awbwTileName's (e.g. awbwWaterName's joined seas and shoals, with src or sheet drawing them).
  *  sheet: {url, width, height, tiles: {name: [x, y, w, h]}}: names drawn as that region of one
  *  sprite sheet image (AWBW's terrain sheet holds its joined seas and custom shoals). Drawn by
- *  clipping, so the sheet needs no CORS headers. */
+ *  clipping, so the sheet needs no CORS headers. sheet.mouths: {url, width, height, tiles:
+ *  {clear|rain|snow: {name: [x, y, w, h]}}}, where the river mouths ("seariver…") sit on another
+ *  sheet (AWBW's animated atlas; its first frame). */
 // sides: draw every unit facing right before the board's mirror (so the first seat faces right and
 // the second left, as in the console games) instead of the way each country's sprites face on AWBW.
 // weather: the weather to draw first ('C', 'R', 'S'); Board.draw calls setWeather with each
@@ -143,6 +154,12 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
   /** Where on the sheet to draw name from now, or null for its GIF. */
   const cellOf = (name) => {
     if (!name || src?.(name)) return null;
+    // A river mouth (awbwWaterName's "seariver…") is on another sheet: AWBW's animated atlas.
+    const mo = sheet?.mouths;
+    if (mo && name.startsWith('seariver')) {
+      const c = mo.tiles?.[WEATHER_KEY[weather] ?? 'clear']?.[name] ?? mo.tiles?.clear?.[name];
+      return c ? Object.assign([...c], { sheet: mo }) : null;
+    }
     const set = sheet?.weathers;
     if (set) {
       const c = set[WEATHER_KEY[weather] ?? 'clear']?.[name];
@@ -158,7 +175,8 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     const box = document.createElementNS(SVGNS, 'svg');
     for (const [k, v] of Object.entries({ x: x - BLEED, y: y + size - h - BLEED, width: size + 2 * BLEED, height: h + 2 * BLEED, viewBox: cell.join(' '), preserveAspectRatio: 'none' })) box.setAttribute(k, v);
     const img = document.createElementNS(SVGNS, 'image');
-    for (const [k, v] of Object.entries({ x: 0, y: 0, width: sheet.width, height: sheet.height, href: sheet.url })) img.setAttribute(k, v);
+    const sh = cell.sheet ?? sheet;   // a mouth's cell names its own sheet
+    for (const [k, v] of Object.entries({ x: 0, y: 0, width: sh.width, height: sh.height, href: sh.url })) img.setAttribute(k, v);
     img.style.imageRendering = 'pixelated';
     img.addEventListener('error', () => {
       const use = document.createElementNS(SVGNS, 'use');

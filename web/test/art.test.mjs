@@ -47,6 +47,20 @@ console.log('art ok');
   // Sea at (3,2): up plain (bit 1), up-left shoal (water), up-right off map; corners cleared by sides.
   assert.equal(awbwWaterName(idAt, 3, 2), 'sea2');
 }
+// River mouths (AWBW's waterfalls): a river running into a sea tile whose 2x3 block is otherwise
+// water. R = a vertical river (5), r = a horizontal one (4), P = plain, S = sea.
+{
+  const at = (grid) => (x, y) => (grid[y]?.[x] ? { P: 1, S: 28, H: 29, R: 5, r: 4 }[grid[y][x]] : undefined);
+  const open = at(['PRP', 'SSS', 'SSS']);      // the corners beside the river may be land
+  assert.equal(awbwWaterName(open, 1, 1, { mouths: true }), 'seariver-s');
+  assert.equal(awbwWaterName(open, 1, 1), 'sea5');           // without mouths: the joined sea as before
+  assert.equal(awbwWaterName(at(['PRP', 'SSS', 'SSP']), 1, 1, { mouths: true }), 'sea21');  // land at a far corner: the coast, no waterfall
+  assert.equal(awbwWaterName(at(['PRP', 'PSS', 'SSS']), 1, 1, { mouths: true }).startsWith('sea'), true);
+  assert.notEqual(awbwWaterName(at(['PRP', 'PSS', 'SSS']), 1, 1, { mouths: true }), 'seariver-s');  // land beside it
+  assert.equal(awbwWaterName(at(['PrP', 'SSS', 'SSS']), 1, 1, { mouths: true }).startsWith('seariver'), false);   // a river running past: not into it
+  assert.equal(awbwWaterName(at(['R', 'S']), 0, 1, { mouths: true }), 'seariver-s');          // off the map counts as water
+  assert.equal(awbwWaterName(at(['SSS', 'SSr']), 1, 1, { mouths: true }), 'seariver-w');      // from the east, running west
+}
 // A name in the sheet's table is drawn as that region of the sheet: an inner <svg> whose viewBox
 // is the tile's rectangle, holding the whole sheet image (no CORS needed; nothing is read back).
 {

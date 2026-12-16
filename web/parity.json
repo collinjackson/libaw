@@ -14,7 +14,7 @@
    "feature": "Terrain joins (roads, rivers, pipes, shoal edges)",
    "awbw": true,
    "ours": "partial",
-   "notes": "joined from neighbours; no river mouths, cliffs or animated sea"
+   "notes": "joined from neighbours; river mouths (waterfalls) from AWBW's animated atlas, first frame; no cliffs or animated sea"
   },
   {
    "area": "Board",
