@@ -140,7 +140,8 @@ export function awbwWaterName(idAt, x, y, { mouths = false } = {}) {
  *  sprite sheet image (AWBW's terrain sheet holds its joined seas and custom shoals). Drawn by
  *  clipping, so the sheet needs no CORS headers. sheet.mouths: {url, width, height, tiles:
  *  {clear|rain|snow: {name: [x, y, w, h]}}}, where the river mouths ("seariver…") sit on another
- *  sheet (AWBW's animated atlas; its first frame). */
+ *  sheet (AWBW's animated atlas; its first frame), and sheet.mouths.frames: {clear|rain|snow:
+ *  {name: [[x, y, ms the frame ends], ...]}}, their animation. */
 // sides: draw every unit facing right before the board's mirror (so the first seat faces right and
 // the second left, as in the console games) instead of the way each country's sprites face on AWBW.
 // weather: the weather to draw first ('C', 'R', 'S'); Board.draw calls setWeather with each
@@ -148,7 +149,9 @@ export function awbwWaterName(idAt, x, y, { mouths = false } = {}) {
 // sheet in each weather (AWBW's terrain/tilesets.js, its "terrain/aw2/" set): in rain or snow a
 // tile whose region differs from its clear one (plains, roads, rivers, and in snow nearly
 // everything) is drawn from the sheet, the rest keep their GIFs.
-export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = null, nameAt = () => null, sheet = null, sides = false, weather: weather0 = 'C' } = {}) {
+// animateWater: step the river mouths through their frames (sheet.mouths.frames); not with src,
+// whose recording keeps its own clock.
+export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src = null, nameAt = () => null, sheet = null, sides = false, weather: weather0 = 'C', animateWater = true } = {}) {
   const href = (name) => src?.(name) ?? `${base}${name}.gif`;
   let weather = weather0 || 'C';
   /** Where on the sheet to draw name from now, or null for its GIF. */
@@ -158,7 +161,9 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     const mo = sheet?.mouths;
     if (mo && name.startsWith('seariver')) {
       const c = mo.tiles?.[WEATHER_KEY[weather] ?? 'clear']?.[name] ?? mo.tiles?.clear?.[name];
-      return c ? Object.assign([...c], { sheet: mo }) : null;
+      const w = WEATHER_KEY[weather] ?? 'clear';
+      const frames = mo.frames?.[w]?.[name] ?? mo.frames?.clear?.[name];
+      return c ? Object.assign([...c], { sheet: mo, frames: animateWater && !src ? frames : null }) : null;
     }
     const set = sheet?.weathers;
     if (set) {
@@ -175,6 +180,16 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
     const box = document.createElementNS(SVGNS, 'svg');
     for (const [k, v] of Object.entries({ x: x - BLEED, y: y + size - h - BLEED, width: size + 2 * BLEED, height: h + 2 * BLEED, viewBox: cell.join(' '), preserveAspectRatio: 'none' })) box.setAttribute(k, v);
     const img = document.createElementNS(SVGNS, 'image');
+    // A mouth's frames ([x, y, ms the frame ends]): step the viewBox through them, every mouth on
+    // the board in step (SMIL's clock starts with the document), as AWBW's renderer does.
+    if (cell.frames?.length > 1) {
+      const total = cell.frames.at(-1)[2];
+      const anim = document.createElementNS(SVGNS, 'animate');
+      for (const [k, v] of Object.entries({ attributeName: 'viewBox', calcMode: 'discrete', dur: `${total}ms`, repeatCount: 'indefinite',
+        values: cell.frames.map(([fx, fy]) => `${fx} ${fy} ${cell[2]} ${cell[3]}`).join(';'),
+        keyTimes: cell.frames.map((_, k) => (k ? cell.frames[k - 1][2] / total : 0).toFixed(4)).join(';') })) anim.setAttribute(k, v);
+      box.appendChild(anim);
+    }
     const sh = cell.sheet ?? sheet;   // a mouth's cell names its own sheet
     for (const [k, v] of Object.entries({ x: 0, y: 0, width: sh.width, height: sh.height, href: sh.url })) img.setAttribute(k, v);
     img.style.imageRendering = 'pixelated';

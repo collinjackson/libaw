@@ -23,7 +23,7 @@ export function awbwLook(sb, { animate = true, shoals = 'custom', water = null, 
   const sheet = { url: water.sheet, width: water.width, height: water.height, weathers: water.tiles ?? {} };
   // River mouths (AWBW's waterfalls) are on its animated atlas: water.mouths, when the page has it.
   const mo = water.mouths;
-  if (mo) sheet.mouths = { url: mo.sheet, width: mo.width, height: mo.height, tiles: mo.tiles ?? {} };
+  if (mo) sheet.mouths = { url: mo.sheet, width: mo.width, height: mo.height, tiles: mo.tiles ?? {}, frames: mo.frames ?? {} };
   if (shoals !== 'custom') return awbwArt(sb.countries, { base, sides, weather, sheet });
   const tiles = water.tiles?.clear ?? {};
   const w = sb.start.width, h = sb.start.height, ids = sb.start.terrain;
@@ -36,5 +36,5 @@ export function awbwLook(sb, { animate = true, shoals = 'custom', water = null, 
     const n = awbwWaterName(idAt, x, y);
     if (n && tiles[n]) at.set(`${x},${y}`, n);
   }
-  return awbwArt(sb.countries, { base, sides, weather, sheet, nameAt: (id, x, y) => at.get(`${x},${y}`) ?? null });
+  return awbwArt(sb.countries, { base, sides, weather, sheet, animateWater: animate, nameAt: (id, x, y) => at.get(`${x},${y}`) ?? null });
 }
