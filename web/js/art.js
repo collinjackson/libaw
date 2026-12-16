@@ -157,13 +157,17 @@ export function awbwArt(countries, { base = AWBW_BASE, missing = new Set(), src 
   /** Where on the sheet to draw name from now, or null for its GIF. */
   const cellOf = (name) => {
     if (!name || src?.(name)) return null;
-    // A river mouth (awbwWaterName's "seariver…") is on another sheet: AWBW's animated atlas.
+    // AWBW's animated water (sheet.mouths: its atlas): river mouths (awbwWaterName's "seariver…",
+    // only there), joined seas and shoals, classic shoals, reefs and rivers, each with its frames.
     const mo = sheet?.mouths;
-    if (mo && name.startsWith('seariver')) {
-      const c = mo.tiles?.[WEATHER_KEY[weather] ?? 'clear']?.[name] ?? mo.tiles?.clear?.[name];
+    if (mo) {
       const w = WEATHER_KEY[weather] ?? 'clear';
-      const frames = mo.frames?.[w]?.[name] ?? mo.frames?.clear?.[name];
-      return c ? Object.assign([...c], { sheet: mo, frames: animateWater && !src ? frames : null }) : null;
+      const c = mo.tiles?.[w]?.[name] ?? mo.tiles?.clear?.[name];
+      if (c) {
+        const frames = mo.frames?.[w]?.[name] ?? mo.frames?.clear?.[name];
+        return Object.assign([...c], { sheet: mo, frames: animateWater && !src ? frames : null });
+      }
+      if (name.startsWith('seariver')) return null;
     }
     const set = sheet?.weathers;
     if (set) {
