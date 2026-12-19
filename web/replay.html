@@ -219,10 +219,11 @@ async function setup(t0 = 0) {
   if (q.get('fade') === '1') rp.board.unitsFade = true;
   if (rp.ghost) loadEngine().catch(() => null);
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
-  if (q.get('cloud') === '1' && !G && sb.start.fog) {
+  if (q.get('cloud') === '1' && !G && sb.start.fog && !Array.isArray(sb.sight)) {
     rp.cloud = cloudOf; rp.board.fogStyle = 'cloud';
     await Promise.race([loadEngine().then((m) => { cloudEngine = m; }).catch(() => null), new Promise((ok) => setTimeout(ok, 2500))]);
   }
+  if (!G && Array.isArray(sb.sight)) rp.cloud = sightOf;
   // A whole game: the board drawn at once, before what follows is waited for (AWBW sprites'
   // heights, the engine for the ghost's ranges): the terrain shows as its images arrive and the
   // units as theirs do, then the same moment is drawn again below with everything known.
@@ -395,6 +396,14 @@ function tipNodes(st, x, y, ico = 22) {
 // unit again for every tile it could fire on (red), and so on, alternating. libaw's engine works it out (pkg/, loaded on the first
 // press), with its CO's power if one was used this turn.
 let engine = null, sel = null, lastHold = null, didHold = false;
+// A storyboard's `sight` ([[x, y], ...], docs/storyboard.md): the only tiles its viewer sees, fixed for the
+// turn (a fog game as a spectator sees it). The board shades every other tile; [] shades the whole board.
+let sightFor = null, sightSet = null;
+function sightOf() {
+  if (!Array.isArray(sb.sight)) return null;
+  if (sightFor !== sb.sight) { sightFor = sb.sight; sightSet = new Set(sb.sight.filter(Array.isArray).map(([x, y]) => `${x},${y}`)); }
+  return { visible: sightSet, unseen: new Set() };
+}
 // &cloud=1: the player to move's sight from the engine (game.engineView with fog), per player.
 let cloudEngine = null;
 const cloudViews = new Map();
@@ -1018,7 +1027,10 @@ window.__replay = {
     }
     if (stop) { stop(); stop = null; $('btn-play').textContent = 'Play'; }
     const old = fade ? unitsSnapshot() : null;
+    const hadSight = Array.isArray(sb.sight);
     sb = next;
+    if (!G && Array.isArray(sb.sight)) rp.cloud = sightOf;
+    else if (hadSight) { await setup(t); return; }   // no sight any more: set up afresh, as the page's address says
     const r = rp, from = r.load(sb, { at: t });
     await r.board.measureArt(r.states.slice(from));
     if (r !== rp) return;

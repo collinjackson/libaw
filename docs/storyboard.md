@@ -46,6 +46,10 @@ A move followed by what the unit did where it stopped (`fire`, `capture`, `join`
 `unload`, `supply`, `hide`, `unhide`, `explode`, `launch`, `repair`, `delete`) is one shot.
 Storyboards made before these steps had their own types carry them as `other`.
 
+Optional: `sight`, `[[x, y], ...]`, the only tiles the storyboard's viewer sees, fixed for the turn
+(for example a fog game as a spectator sees it, its hidden units already left out by whoever made
+the storyboard). `web/replay.html` shades every other tile; `[]` shades the whole board.
+
 Viewers ignore fields they don't know, so a caller can carry its own extras in a storyboard.
 
 ## A whole game

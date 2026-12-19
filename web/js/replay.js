@@ -196,6 +196,8 @@ export class Replay {
   still(i) {
     const s = this.states[Math.min(Math.max(0, i), this.states.length - 1)];
     const v = this.viewed(s, s, s);
+    const cl = !this.view && this.cloud ? this.cloud(s) : null;   // the same fog as renderAt's
+    if (cl) v.visible = cl.visible;
     this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks: this.marks ?? {}, visible: v.visible });
     this.clearFx();
     this.lastShot = null;
