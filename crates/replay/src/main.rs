@@ -15,6 +15,7 @@
 
 
 use libaw::awbw::*;
+mod mapcheck;
 mod mapedit;
 mod matchrun;
 mod stepcheck;
@@ -1905,6 +1906,14 @@ fn main() {
             Err(e) => json!({"ok": false, "error": e, "stale": e.contains(libaw::runcheck::STALE)}),
         };
         println!("{out}");
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--map-check") {
+        // awbw-replay --map-check MAP.json: whether the engine can play an AWBW map file (map_info
+        // JSON) and what is on it: its armies, HQs, properties and units (mapcheck.rs), on stdout.
+        let f = args.get(2).expect("usage: awbw-replay --map-check MAP.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).expect("read map")).unwrap_or(Value::Null);
+        println!("{}", mapcheck::check(&v));
         return;
     }
     if args.get(1).map(String::as_str) == Some("--match") {
