@@ -1922,6 +1922,19 @@ fn main() {
         println!("{}", libaw::storyboard::from_awbw_turn(&v));
         return;
     }
+    if args.get(1).map(String::as_str) == Some("--vision") {
+        // awbw-replay --vision STATE.json: what each player (and their team) sees by the fog rules
+        // (fog::vision), as {"width", "height", "vision": {player id: per-tile counts, row-major}}.
+        // STATE.json: a libaw state, e.g. a storyboard's "start". Fog rules apply even if the state
+        // has fog off.
+        let f = args.get(2).expect("usage: awbw-replay --vision STATE.json");
+        let mut s: libaw::state::State = serde_json::from_str(&std::fs::read_to_string(f).expect("read state")).expect("state json");
+        s.fog = true;
+        let vision: serde_json::Map<String, serde_json::Value> = s.players.iter()
+            .map(|p| (p.id.to_string(), serde_json::json!(libaw::fog::vision(&s, p.id)))).collect();
+        println!("{}", serde_json::json!({"width": s.width, "height": s.height, "vision": vision}));
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--game-storyboard") {
         // awbw-replay --game-storyboard GAME_DIR: every turn-*.json in the folder (name order) as one
         // game storyboard (docs/storyboard.md#a-whole-game) on stdout. GAME_DIR "-": the turns are
