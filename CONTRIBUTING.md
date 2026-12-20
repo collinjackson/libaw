@@ -63,6 +63,13 @@ an issue first so we can agree on the shape before you spend the time.
 Keep a pull request to one rule where you can; small ones are reviewed fastest. Documentation
 fixes are welcome in their own pull request.
 
+## The random-sample match rate
+
+Maintainers recompute the [random-sample match rate](https://collinjackson.github.io/libaw/wild.html)
+(`tools/wild.py run`, then `tools/wild.py chart`) at each release and once a month, and commit the
+new line in `metrics/wild.jsonl`. When the replay archive has grown a lot, draw a fresh sample
+(sample v2) and score it alongside the old one; keep v1 so the history stays comparable.
+
 ## Review
 
 Expect questions: most are about evidence, since a rule that matches one game can break another.

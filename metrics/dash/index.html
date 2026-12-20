@@ -58,6 +58,12 @@
     <div class="chart" data-draw="progress" data-source="progress"></div>
   </div>
 
+  <div class="card wide" id="wild">
+    <h2>Random-sample match rate by release</h2>
+    <p class="note">Share of a fixed random sample of AWBW replays (sample v1, drawn across the whole archive) that the checker passes with no mismatched turn, scored at each release tag. Games on maps edited since they were played are left out. Made by <code>tools/wild.py</code>; data in <code>metrics/wild.jsonl</code>.</p>
+    <div class="chart" data-draw="wild" data-source="wild"></div>
+  </div>
+
   <div class="grid">
     <div class="card" id="misses">
       <h2>Where it still misses</h2>
@@ -264,5 +270,35 @@ dash.draw('progress', (el) => {
       tip.style.top = '8px';
     })
     .on('pointerleave', () => { tip.hidden = true; rule.attr('visibility', 'hidden'); dots.selectAll('circle').remove(); });
+});
+dash.draw('wild', (el) => {
+  const r = dash.data('wild');
+  el.classList.toggle('dash-skeleton', r.status === 'loading');
+  el.replaceChildren();
+  if (r.status === 'error') { failLine(el); return; }
+  if (r.status !== 'ok' || !r.data.length) return;
+  // Builds that couldn't check the sample (too old to read it) have no rate and are left off.
+  const rows = r.data.filter((d) => d.clean_rate !== '' && d.clean_rate != null)
+    .map((d) => ({...d, t: new Date(d.commit_date), rate: Number(d.clean_rate)})).sort((a, b) => a.t - b.t);
+  const W = Math.max(280, el.clientWidth), H = 300, ml = 44, mr = 24, mt = 22, mb = 28;
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`)
+    .style('font-family', 'var(--font-anthropic-sans)').style('overflow', 'visible');
+  const x = rows.length > 1 ? d3.scaleTime(d3.extent(rows, (d) => d.t), [ml, W - mr]) : () => (ml + W - mr) / 2;
+  const y = d3.scaleLinear([0, Math.min(1, Math.ceil(d3.max(rows, (d) => d.rate) * 10 + 0.5) / 10)], [H - mb, mt]);
+  svg.selectAll('line.grid').data(y.ticks(5)).join('line').attr('x1', ml).attr('x2', W - mr)
+    .attr('y1', y).attr('y2', y).attr('stroke', 'var(--cds-chart-grid)');
+  svg.selectAll('text.yt').data(y.ticks(5)).join('text').attr('x', ml - 8).attr('y', (d) => y(d) + 4)
+    .attr('text-anchor', 'end').attr('font-size', 12).attr('fill', 'var(--color-fg-muted)').text(d3.format('.0%'));
+  const c = dash.colors[0];
+  svg.append('path').datum(rows).attr('d', d3.line().x((d) => x(d.t)).y((d) => y(d.rate))).attr('fill', 'none')
+    .attr('stroke', c).attr('stroke-width', 2);
+  const p = svg.selectAll('g.pt').data(rows).join('g');
+  p.append('circle').attr('cx', (d) => x(d.t)).attr('cy', (d) => y(d.rate)).attr('r', 3.5).attr('fill', c)
+    .append('title').text((d) => `${d.tag || d.commit} (${d.commit}): ${cnt(d.clean)} of ${cnt(d.checked)} clean, ${pct(d.rate)}; most common first miss: ${d.top_reason || 'none'}`);
+  p.append('text').attr('x', (d) => x(d.t)).attr('y', (d, i) => y(d.rate) + (i % 2 ? 18 : -9)).attr('text-anchor', 'middle')
+    .attr('font-size', 11).attr('fill', 'var(--color-fg-muted)').text((d) => d.tag || d.commit);
+  const last = rows.at(-1);
+  svg.append('text').attr('x', ml).attr('y', 12).attr('font-size', 12).attr('fill', 'var(--color-fg)')
+    .text(`Latest: ${pct(last.rate)} clean (${cnt(last.clean)} of ${cnt(last.checked)} games, ${last.tag || last.commit})`);
 });
 </script>

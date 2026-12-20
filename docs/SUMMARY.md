@@ -23,4 +23,5 @@
 - [Rule findings](awbw-rule-findings.md)
 - [Rules cases](rules-cases.md)
 - [Replay checker](replay-checker.md)
+- [Random-sample match rate](wild.md)
 - [Sources](sources.md)

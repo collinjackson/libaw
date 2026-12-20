@@ -12,6 +12,8 @@ match AWBW (checked 2026-12-13). Another 58 games were played on maps that have 
 the checker finds those and scores them apart ([docs/replay-checker.md](docs/replay-checker.md)).
 Some of what's left is information the recordings don't carry, such as Sonja's hidden HP. What the
 rules review fixed, and what is still open: [docs/awbw-rule-findings.md](docs/awbw-rule-findings.md).
+Whole games are harder: libaw matches 82% of a fixed random sample of AWBW games end to end, every
+turn ([match rate by release](https://collinjackson.github.io/libaw/wild.html)).
 
 **Docs:** https://collinjackson.github.io/libaw/ (searchable; built from `docs/` on every push).
 

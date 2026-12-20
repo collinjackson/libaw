@@ -25,6 +25,12 @@ public AWBW game ID), and the change in replay match rate when it was measured.
 
 ## [Unreleased]
 
+### Docs and metrics
+
+- **Random-sample match rate** ([docs/wild.md](docs/wild.md), `tools/wild.py`): each release
+  scored on one fixed random sample of 827 AWBW games (798 checkable). Share of games with no
+  mismatched turn: 58% at v0.1.2, 66% at v0.1.6 to v0.1.9, 82% at v0.1.10 and v0.2.0.
+
 ### Rules (checked against recorded games)
 
 - **No CO has no power meter:** fights don't charge it; it stays at 0. AWBW's records of "No CO"
