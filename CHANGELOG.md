@@ -72,32 +72,32 @@ These tags were put on past commits after the fact (on 2026-12-20), about one pe
 step, so the replay match-rate history can name them. They don't follow the MINOR rule above:
 nearly every one changed rules. The crates said 0.1.0 at all of them.
 
-- **[v0.1.10](https://github.com/collinjackson/libaw/tree/v0.1.10)** (2026-12-14): Pipe Seam rubble and HP rules, Piperunners repaired on cities, ammo
+- **[v0.1.10](https://github.com/collinjackson/libaw/commit/v0.1.10)** (2026-12-14): Pipe Seam rubble and HP rules, Piperunners repaired on cities, ammo
   below 0, several HQs (losing any one eliminates), Black Boat and Join prices, Sensei's spawned
   units; games on edited maps scored apart. The first version with every turn of the six fixed
   replay sets matching.
-- **[v0.1.9](https://github.com/collinjackson/libaw/tree/v0.1.9)** (2026-12-06): the weather setting (Clear, Rain, Snow, Random), Lab units, no builds
+- **[v0.1.9](https://github.com/collinjackson/libaw/commit/v0.1.9)** (2026-12-06): the weather setting (Clear, Rain, Snow, Random), Lab units, no builds
   at the unit limit.
-- **[v0.1.8](https://github.com/collinjackson/libaw/tree/v0.1.8)** (2026-11-28): attack range from where the unit stands, cargo of cargo lost with its
+- **[v0.1.8](https://github.com/collinjackson/libaw/commit/v0.1.8)** (2026-11-28): attack range from where the unit stands, cargo of cargo lost with its
   transport, Resign as on AWBW (team games: own turn only), HQ capture in 3-player games.
-- **[v0.1.7](https://github.com/collinjackson/libaw/tree/v0.1.7)** (2026-11-25): no Join to or from a loaded transport, silo launches at any tile, no
+- **[v0.1.7](https://github.com/collinjackson/libaw/commit/v0.1.7)** (2026-11-25): no Join to or from a loaded transport, silo launches at any tile, no
   Md. Tank machine gun against a Md. Tank.
-- **[v0.1.6](https://github.com/collinjackson/libaw/tree/v0.1.6)** (2026-11-15): no unit limit by default, hidden HP loads as unknown, Javier's Com
+- **[v0.1.6](https://github.com/collinjackson/libaw/commit/v0.1.6)** (2026-11-15): no unit limit by default, hidden HP loads as unknown, Javier's Com
   Tower bonus; the engine builds without `std`; typed unit and CO data.
-- **[v0.1.5](https://github.com/collinjackson/libaw/tree/v0.1.5)** (2026-11-11): the rules review: AWBW's rounding to one decimal, property repairs
+- **[v0.1.5](https://github.com/collinjackson/libaw/commit/v0.1.5)** (2026-11-11): the rules review: AWBW's rounding to one decimal, property repairs
   all or nothing, missile aim and the 0.1 HP floor, Urban Blight, unit and capture limits,
   rout when the last unit is lost, Counter Break counters, hidden units out of sight without
   fog, per-game unit bans.
-- **[v0.1.4](https://github.com/collinjackson/libaw/tree/v0.1.4)** (2026-11-07): step parity through the simulator; drop cargo in place, dive and hide,
+- **[v0.1.4](https://github.com/collinjackson/libaw/commit/v0.1.4)** (2026-11-07): step parity through the simulator; drop cargo in place, dive and hide,
   silo launches, deletes; damage in exact integer arithmetic; CO prices for repairs, meter
   charge and Join refunds; supply credited to a standing APC.
-- **[v0.1.3](https://github.com/collinjackson/libaw/tree/v0.1.3)** (2026-11-05): fog of war (vision, traps, discovered units, Sonja's power vision),
+- **[v0.1.3](https://github.com/collinjackson/libaw/commit/v0.1.3)** (2026-11-05): fog of war (vision, traps, discovered units, Sonja's power vision),
   Sonja's Counter Break, machine guns out of ammo, Drake's naval defense, Sturm's move cost,
   Sami's transport bonus, captured HQ becomes a City, Pipe Seam damage rounding.
-- **[v0.1.2](https://github.com/collinjackson/libaw/tree/v0.1.2)** (2026-11-04): supply, ammo, capture reset on death, weather move costs, Pipe Seams
+- **[v0.1.2](https://github.com/collinjackson/libaw/commit/v0.1.2)** (2026-11-04): supply, ammo, capture reset on death, weather move costs, Pipe Seams
   and rubble, terrain defense kinds, CO day-to-day abilities, the power meter and every CO
   power's instant effects (missiles, Von Bolt's stun, Sensei), the simulator and legal actions.
-- **[v0.1.1](https://github.com/collinjackson/libaw/tree/v0.1.1)** (2026-11-04): first commit. Engine skeleton, data tables and the replay checker.
+- **[v0.1.1](https://github.com/collinjackson/libaw/commit/v0.1.1)** (2026-11-04): first commit. Engine skeleton, data tables and the replay checker.
 
 [Unreleased]: https://github.com/collinjackson/libaw/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/collinjackson/libaw/releases/tag/v0.2.0
