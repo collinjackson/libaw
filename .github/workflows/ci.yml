@@ -16,6 +16,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --release
+      - name: Replay-zip reader tests
+        run: python3 -I tools/test_awbw_zip.py
       - name: Web unit tests (board, art, story, ghost, logic)
         run: for t in web/test/*.test.mjs; do node "$t"; done
       - name: Engine without std (as zkVM guests build it)

@@ -123,9 +123,22 @@ class Snapshots:
         return (php(self.line(k)) for k in range(len(self)))
 
 
+LOST = "Lost"
+
+
+def _action(s):
+    """One action's JSON string. Some replays (seen in games from 2022 to January 2024) have the
+    word `Array` where an action should be: AWBW lost that action when it saved the replay. It
+    becomes {"action": "Lost"}, which the checker reads as "this turn can't be compared"."""
+    try:
+        return json.loads(s)
+    except ValueError:
+        return {"action": LOST, "recorded": str(s)[:40]}
+
+
 def _actions(text):
     """A turn's actions from its line of the actions file: [pid, day, [json, ...]]."""
-    return [json.loads(s) for s in lst(lst(php(text))[2])]
+    return [_action(s) for s in lst(lst(php(text))[2])]
 
 
 class Turns:

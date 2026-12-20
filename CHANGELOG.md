@@ -25,6 +25,14 @@ public AWBW game ID), and the change in replay match rate when it was measured.
 
 ## [Unreleased]
 
+### Tools and APIs
+
+- Replay zips (`tools/awbw_zip.py`) with the word `Array` where an action should be (AWBW lost
+  the action when it saved the replay; seen in games from 2022 to January 2024, e.g. 995769)
+  now read: the action becomes `{"action": "Lost"}` and the checker skips that one turn ("the
+  replay lost an action") instead of the whole game failing to convert. In a sample of 827
+  mirrored games, this made 22 games checkable.
+
 ## [0.2.0] - 2026-12-20
 
 The first tagged release. It covers everything since the project began (2026-11-04).
