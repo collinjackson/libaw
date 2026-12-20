@@ -73,7 +73,8 @@ fn a_game_on_an_edited_map_is_scored_apart() {
     // Infantry 10 walks (1,0) -> (2,0) -> (3,0) for 3 fuel (the old River costs 2). Infantry 11
     // walks (1,1) -> (2,1) -> (2,0) and stops there, 3 fuel. Infantry 12 walks one Plain for 1.
     let text = run("game-1", &[(10, &[(1, 0), (2, 0), (3, 0)], 3), (11, &[(1, 1), (2, 1), (2, 0)], 3), (12, &[(0, 1), (0, 0)], 1)]);
-    assert!(text.starts_with("games: 0 classic, 0 Z, 1 map edited since the game"), "{text}");
+    assert!(text.starts_with("engine: libaw "), "{text}");
+    assert!(text.lines().nth(1).unwrap_or("").starts_with("games: 0 classic, 0 Z, 1 map edited since the game"), "{text}");
     assert!(text.contains("== Map edited since the game (not in the totals above): 1 games (0 listed and detected, 0 listed only, 1 detected only)"), "{text}");
     let line = text.lines().find(|l| l.starts_with("E game-1 ")).unwrap_or_else(|| panic!("no game line\n{text}"));
     assert!(line.contains("(detected, not listed): high: (2,0): Sea today; the record fits Mountain or River (2 moves)"), "{line}");
@@ -88,7 +89,7 @@ fn a_movement_mismatch_that_is_no_map_edit_stays_a_mismatch() {
     // No move enters the Sea. Every Infantry pays 2 for a Plain, as if the engine's cost for Plain
     // were wrong: nothing confirms the engine, so this is a mismatch, not a map edit.
     let text = run("game-2", &[(10, &[(1, 0), (0, 0)], 2), (11, &[(1, 1), (2, 1)], 2), (12, &[(0, 1), (1, 1)], 2)]);
-    assert!(text.starts_with("games: 1 classic, 0 Z, 0 map edited since the game"), "{text}");
+    assert!(text.lines().nth(1).unwrap_or("").starts_with("games: 1 classic, 0 Z, 0 map edited since the game"), "{text}");
     assert!(text.lines().any(|l| l.starts_with("move.fuel_after") && l.contains(" 3 bad")), "{text}");
     assert!(text.lines().any(|l| l.starts_with("map edit possible (not flagged): game-2:")), "{text}");
 }
@@ -97,6 +98,6 @@ fn a_movement_mismatch_that_is_no_map_edit_stays_a_mismatch() {
 fn a_listed_game_is_scored_apart_without_evidence() {
     // 1531927 is on the hand list (metrics/map-edited-games.txt); this made-up game borrows its name.
     let text = run("game-1531927", &[(12, &[(0, 1), (0, 0)], 1)]);
-    assert!(text.starts_with("games: 0 classic, 0 Z, 1 map edited since the game"), "{text}");
+    assert!(text.lines().nth(1).unwrap_or("").starts_with("games: 0 classic, 0 Z, 1 map edited since the game"), "{text}");
     assert!(text.contains("E game-1531927 (listed, not detected): the record shows nothing"), "{text}");
 }

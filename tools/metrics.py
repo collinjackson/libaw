@@ -105,7 +105,9 @@ def run_selfplay():
 def main():
     subprocess.run(["cargo", "build", "--release", "-q"], cwd=ROOT, check=True)
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    row = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sha, "replay": {}, "legal": {}}
+    # The engine version (CHANGELOG.md): a MINOR bump marks a rules change on the charts.
+    ver = subprocess.run([str(BIN), "--version"], capture_output=True, text=True).stdout.split()[-1]
+    row = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sha, "version": ver, "replay": {}, "legal": {}}
     for name, dirs in corpora().items():
         r = run_checker(dirs)
         for k, (ok, bad) in r.pop("legal").items():

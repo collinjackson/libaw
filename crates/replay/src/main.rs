@@ -2,6 +2,10 @@
 //! the engine disagrees with what really happened.
 //!
 //!   cargo run --release -p awbw-replay -- <game dir>... [--examples N] [--only CHECK] [--missiles FILE] [--no-map-edit-detect]
+//!   awbw-replay --version   # "libaw X.Y.Z", the engine version (CHANGELOG.md)
+//!
+//! The report's first line names the engine version (`engine: libaw X.Y.Z`): a MINOR bump can
+//! change which games match, so results should be kept with the version that made them.
 //!
 //! Games from AWBW's "Z" engine trial are scored in their own report, printed after the
 //! classic one with each line prefixed `Z ` (`Reports`). Games whose map was edited after they
@@ -129,6 +133,7 @@ impl Reports {
     }
 
     fn print(&self, only: Option<&str>) {
+        println!("engine: libaw {}", env!("CARGO_PKG_VERSION"));
         println!("games: {} classic, {} Z, {} map edited since the game (Z and map-edited games are scored apart, below; classic records set the rules)",
             self.classic.games, self.z.games, self.edited.games);
         print_report(&self.classic, only);
@@ -1894,17 +1899,22 @@ fn roundtrip(dirs: &[String]) -> u64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--version") {
+        println!("libaw {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--verify-run") {
         // awbw-replay --verify-run: a campaign run (stdin, libaw::runcheck's JSON record) replayed;
-        // {"ok", "won", "day", "actions"} or {"ok": false, "error"} on stdout.
+        // {"ok", "won", "day", "actions"} or {"ok": false, "error"} on stdout, with "engine_version".
         use std::io::Read;
         let mut text = String::new();
         std::io::stdin().read_to_string(&mut text).expect("read run");
-        let out = match serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()).and_then(|v| libaw::runcheck::verify(&v)) {
+        let mut out = match serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()).and_then(|v| libaw::runcheck::verify(&v)) {
             Ok(o) => json!({"ok": true, "won": o.won, "day": o.day, "actions": o.actions}),
             // "stale": the run was played under another revision of the mission (not a bad run).
             Err(e) => json!({"ok": false, "error": e, "stale": e.contains(libaw::runcheck::STALE)}),
         };
+        out["engine_version"] = json!(env!("CARGO_PKG_VERSION"));
         println!("{out}");
         return;
     }

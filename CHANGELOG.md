@@ -1,0 +1,104 @@
+# Changelog
+
+All notable changes to libaw are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and libaw uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) with one version for the whole
+workspace (engine, replay checker, server and WebAssembly crates).
+
+## Versioning
+
+libaw is a rules engine, so the version says whether a game can come out differently:
+
+- **MINOR** (0.x.0): any change that can change the result of a game or a replay check. Rule
+  fixes, damage and luck, movement, vision, CO powers, new mechanics. Breaking API changes also
+  bump MINOR while libaw is below 1.0.
+- **PATCH** (0.x.y): changes that can't. Tooling, docs, faster code with identical results,
+  new APIs that leave existing behavior alone.
+
+Why it matters: a rated game, and anyone rerunning it to check the referee, must use the same
+rules. A rated game names the engine version it was played under, and a rerun uses that version.
+Replay-check results are kept with the version that made them (`awbw-replay --version`; the
+checker's report starts with `engine: libaw X.Y.Z`).
+
+Each rule-fix entry says the rule in plain words, the replay evidence (aggregate numbers, or a
+public AWBW game ID), and the change in replay match rate when it was measured.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-20
+
+The first tagged release. It covers everything since the project began (2026-11-04).
+
+At this release, **all 15,021 compared turns in 504 recorded AWBW games match (100%)**, across
+six fixed sets of public games (Global League standard and fog, plus team games), with
+6,847,513 individual checks passing. The first commit matched 84% of turns on the sets that
+existed then. Every recorded move, attack, capture, build and Pipe Seam attack is offered by
+the legal-action generator, and all 1,367 recorded CO power activations reproduce.
+On a wider set of 5,448 recorded games (standard, high-funds, fog and team), 99.999% of about 71
+million checks match (measured 2026-12-13; see the README).
+
+### Rules (checked against recorded games)
+
+- **Combat:** the damage formula in exact integer arithmetic that gives AWBW's results, including
+  its rounding to one decimal; machine-gun damage when out of ammo; counterattacks, including
+  Sonja's Counter Break (defender strikes first); Pipe Seam damage and rubble (all 2,241 recorded
+  seam hits match); terrain defense kinds (a bridge isn't a road, an empty silo isn't a plain).
+- **Movement and weather:** weather move costs, Sturm's flat move cost, Drake's naval range,
+  Sami's transport bonus, transports dropping cargo in place, fuel use and crashes (an adjacent
+  APC refuels first), dived Subs and hidden Stealths.
+- **Economy and turn start:** income, property repairs (exact HP, all or nothing, at the owner's
+  CO price), resupply before sinking, Join refunds, War Bonds, Black Boat repairs, supply that
+  reaches cargo, unit and capture limits, per-game unit bans.
+- **CO powers:** day-to-day abilities for every CO, the power meter (charge, cost growth, cap),
+  and the instant effects of every power: heals, missiles (AWBW's aim, the 0.1 HP floor), Von
+  Bolt's stun, Sensei's spawns, Kindle, Colin, Sasha, Hachi and the rest.
+- **Captures and endings:** capture reset on death, a captured HQ becomes a City, several HQs
+  (losing any one eliminates), elimination by rout when the last unit is lost.
+- **Fog of war:** vision matches every recorded turn's fog, including traps, blocked unloads,
+  discovered units and buildings, Sonja's power vision, and hidden HP shown as unknown.
+
+### Tools and APIs
+
+- Replay checker (`awbw-replay`): per-turn checks, step parity through `sim::step` (`--step`),
+  AWBW's Z-engine games and games on later-edited maps scored apart, `--version`.
+- Simulator, legal-action generator (`is_legal`, `unit_actions`, `build_menu`), canonical
+  per-seat observations, a match runner, storyboards and a replay viewer.
+- `libaw-server` (WebSocket socket API v1) and the engine in WebAssembly; the engine builds
+  without `std`.
+
+## [0.1.x] - retroactive
+
+These tags were put on past commits after the fact (on 2026-12-20), about one per development
+step, so the replay match-rate history can name them. They don't follow the MINOR rule above:
+nearly every one changed rules. The crates said 0.1.0 at all of them.
+
+- **v0.1.1** (2026-11-04): first commit. Engine skeleton, data tables and the replay checker.
+- **v0.1.2** (2026-11-04): supply, ammo, capture reset on death, weather move costs, Pipe Seams
+  and rubble, terrain defense kinds, CO day-to-day abilities, the power meter and every CO
+  power's instant effects (missiles, Von Bolt's stun, Sensei), the simulator and legal actions.
+- **v0.1.3** (2026-11-05): fog of war (vision, traps, discovered units, Sonja's power vision),
+  Sonja's Counter Break, machine guns out of ammo, Drake's naval defense, Sturm's move cost,
+  Sami's transport bonus, captured HQ becomes a City, Pipe Seam damage rounding.
+- **v0.1.4** (2026-11-07): step parity through the simulator; drop cargo in place, dive and hide,
+  silo launches, deletes; damage in exact integer arithmetic; CO prices for repairs, meter
+  charge and Join refunds; supply credited to a standing APC.
+- **v0.1.5** (2026-11-11): the rules review: AWBW's rounding to one decimal, property repairs
+  all or nothing, missile aim and the 0.1 HP floor, Urban Blight, unit and capture limits,
+  rout when the last unit is lost, Counter Break counters, hidden units out of sight without
+  fog, per-game unit bans.
+- **v0.1.6** (2026-11-15): no unit limit by default, hidden HP loads as unknown, Javier's Com
+  Tower bonus; the engine builds without `std`; typed unit and CO data.
+- **v0.1.7** (2026-11-25): no Join to or from a loaded transport, silo launches at any tile, no
+  Md. Tank machine gun against a Md. Tank.
+- **v0.1.8** (2026-11-28): attack range from where the unit stands, cargo of cargo lost with its
+  transport, Resign as on AWBW (team games: own turn only), HQ capture in 3-player games.
+- **v0.1.9** (2026-12-06): the weather setting (Clear, Rain, Snow, Random), Lab units, no builds
+  at the unit limit.
+- **v0.1.10** (2026-12-14): Pipe Seam rubble and HP rules, Piperunners repaired on cities, ammo
+  below 0, several HQs (losing any one eliminates), Black Boat and Join prices, Sensei's spawned
+  units; games on edited maps scored apart. The first version with every turn of the six fixed
+  replay sets matching.
+
+[Unreleased]: https://github.com/collinjackson/libaw/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/collinjackson/libaw/releases/tag/v0.2.0
+[0.1.x]: https://github.com/collinjackson/libaw/tags

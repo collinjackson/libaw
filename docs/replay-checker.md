@@ -9,7 +9,10 @@ then compares the result with the next file's state.
     ./target/release/awbw-replay --step DATA/replays/game-*          # through the simulator, action by action
 
 The report gives, per check, how many passed and failed (`move.fuel_after  1097614 ok  4 bad`),
-`all checks`, the match rate over them, and up to `--examples N` failures per check.
+`all checks`, the match rate over them, and up to `--examples N` failures per check. Its first
+line names the engine version (`engine: libaw 0.2.0`; `awbw-replay --version` prints it alone).
+A MINOR version bump can change which games match ([CHANGELOG.md](../CHANGELOG.md)), so keep
+results with the version that made them.
 
 Some games are scored apart, after the main totals and out of them:
 

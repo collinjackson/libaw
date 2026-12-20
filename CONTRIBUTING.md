@@ -54,7 +54,10 @@ an issue first so we can agree on the shape before you spend the time.
    Recordings come from AWBW's replay API (`tools/fetch_replays.sh` fetches them, politely, at a
    few seconds a request) and are not kept in this repository. Without them, say so in the pull
    request and a maintainer will run the check.
-4. Open a pull request that says which rule it changes and the evidence: the AWBW game and turn,
+4. Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md): the rule in plain words,
+   the evidence (a public AWBW game ID or aggregate numbers) and the change in replay match rate
+   if you measured it.
+5. Open a pull request that says which rule it changes and the evidence: the AWBW game and turn,
    the damage calculator, or a test game.
 
 Keep a pull request to one rule where you can; small ones are reviewed fastest. Documentation
@@ -68,6 +71,26 @@ both directions.
 
 If a pull request stalls, ask its author before taking it over, and credit them when you do
 (`Co-authored-by:` in the commit message).
+
+## Versions and releases
+
+All the crates share one version (`[workspace.package]` in `Cargo.toml`), and
+[CHANGELOG.md](CHANGELOG.md) records every release. Below 1.0:
+
+- **MINOR** for any change that can change the result of a game or a replay check (rule fixes,
+  damage and luck, movement, new mechanics), and for breaking API changes.
+- **PATCH** for changes that can't: tooling, docs, faster code with identical results, new APIs.
+
+This matters because a rated game and a rerun of it must use the same rules: a rule fix can
+change an outcome, so a rated game names the engine version it was played under.
+
+The `v0.1.1` to `v0.1.10` tags were put on past commits after the fact, so they don't follow
+the MINOR rule; the scheme applies from `v0.2.0` on.
+
+To cut a release, a maintainer runs `tools/release.sh X.Y.Z` on an up-to-date `main`. It sets
+the workspace version, turns `## [Unreleased]` into a dated `## [X.Y.Z]` section, commits and
+tags `vX.Y.Z`. Then check the notes, `git push origin main vX.Y.Z`, and make a GitHub release
+from the tag with that section's notes (`gh release create vX.Y.Z --notes-file ...`).
 
 ## Bots
 
