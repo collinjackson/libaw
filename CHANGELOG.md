@@ -35,7 +35,7 @@ public AWBW game ID), and the change in replay match rate when it was measured.
 
 - **No CO has no power meter:** fights don't charge it; it stays at 0. AWBW's records of "No CO"
   games keep it at 0 (e.g. 1331723, 1344373). In a sample of 2,900 games from August 2024 on,
-  this was the most common first mismatch (9 of 1,758 checked so far); all 9 now match.
+  this was the most common first mismatch (11 games); all 11 now match.
 
 ### Tools and APIs
 
