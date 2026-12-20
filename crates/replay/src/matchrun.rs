@@ -15,6 +15,12 @@
 //! properties neutral, an HQ a neutral city), e.g. a 3-player game from a 4-player map.
 //! MATCH_TEAMS=A,A,B,...: the team of each remaining player in turn order.
 //!
+//! MATCH_LAB_UNITS=Mega Tank,...: units buildable only while owning a Lab (default none).
+//! MATCH_STORYBOARD=FILE: the game as storyboards (docs/storyboard.md), one JSON line per turn,
+//! written as each turn ends (so a viewer can follow the file); the last line carries
+//! `"over": {"winners", "losers", "message"}` (player ids), and is an empty turn when the game
+//! ended at the day limit. Names: each seat's agent name.
+//!
 //! One JSON line per game goes to stdout; with SELFPLAY_LOG_DIR set,
 //! a viewer log per game too; with POSITIONS_LOG=FILE.jsonl, value-model training rows (each
 //! turn start's army by kind, funds, properties, meter per side, plus the game's winner).
@@ -221,6 +227,10 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
         let w = libaw::WeatherSetting::from_name(v.trim()).unwrap_or_else(|| panic!("MATCH_WEATHER: {v}?"));
         libaw::rules::set_weather_setting(&mut s, w, seed ^ 0x5745_4154_4845_5221);
     }
+    // MATCH_LAB_UNITS: units buildable only while owning a Lab (default none, as AWBW's games).
+    if let Ok(v) = std::env::var("MATCH_LAB_UNITS") {
+        s.lab_units = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(libaw::data::UnitType::from).collect();
+    }
     for u in s.units.values_mut() {
         u.hp = Hp::exact(u.hp.hi);
     }
@@ -287,6 +297,24 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
         let _ = std::fs::write(format!("{d}/seats.json"), serde_json::to_vec_pretty(&seats_by_pid).unwrap_or_default());
     }
     write_turn(&s, turn_no);
+    // MATCH_STORYBOARD=FILE: a storyboard per turn, a line each, as the turn ends.
+    let mut story = std::env::var("MATCH_STORYBOARD").ok().map(|f| {
+        let file = std::fs::File::create(&f).unwrap_or_else(|e| panic!("MATCH_STORYBOARD {f}: {e}"));
+        let names: serde_json::Map<String, Value> = s.players.iter()
+            .map(|p| (p.id.to_string(), json!(seats[seat_of(p.id)].name()))).collect();
+        let countries: serde_json::Map<String, Value> = items(&start["gameState"]["players"]).into_iter()
+            .filter_map(|p| Some((num(&p["players_id"]).to_string(), json!(p["countries_code"].as_str()?)))).collect();
+        (std::io::BufWriter::new(file), names, countries)
+    });
+    let mut story_turn = story.as_ref().map(|(_, n, c)| libaw::storyboard::engine_turn(&s, n, c));
+    let write_story = |story: &mut Option<(std::io::BufWriter<std::fs::File>, serde_json::Map<String, Value>, serde_json::Map<String, Value>)>, turn: &Value| {
+        use std::io::Write;
+        if let Some((f, _, _)) = story.as_mut() {
+            let _ = serde_json::to_writer(&mut *f, turn);
+            let _ = f.write_all(b"\n");
+            let _ = f.flush();
+        }
+    };
     while s.day <= max_days && sim::winner(&s).is_none() {
         let i = seat_of(s.current);
         let req_seed = rand_core::RngCore::next_u64(&mut seeds);
@@ -321,12 +349,25 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
         let ended = a == Action::EndTurn;
         if ended { this_turn = 0; }
         let label = libaw::view::describe(&s, &a);
+        let before = story_turn.as_ref().map(|_| s.clone());
         let mut roll = |lo: i32, hi: i32| libaw::co::roll_luck(lo, hi, &mut next);
+        let mut turn_over = ended;
         if let Err(e) = sim::step(&mut s, &a, &mut roll) {
             st[i].errors += 1;
             if first_error.is_none() { first_error = Some(format!("referee: {e} on {a:?}")); }
             let _ = sim::end_turn(&mut s);
             this_turn = 0;
+            turn_over = true;
+        } else if let (Some(t), Some(b)) = (story_turn.as_mut(), before.as_ref()) {
+            if let Some(steps) = t["steps"].as_array_mut() {
+                steps.extend(libaw::storyboard::steps_of_action(b, &a, &s));
+            }
+        }
+        if turn_over && sim::winner(&s).is_none() {
+            if let Some(t) = story_turn.take() {
+                write_story(&mut story, &t);
+                story_turn = story.as_ref().map(|(_, n, c)| libaw::storyboard::engine_turn(&s, n, c));
+            }
         }
         st[i].actions += 1;
         if pos_log.is_some() && ended && sim::winner(&s).is_none() { positions.push(snap(&s)); }
@@ -348,6 +389,17 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
         }
     }
     let win_team = sim::winner(&s);
+    if let Some(mut t) = story_turn.take() {
+        let (won, lost): (Vec<&Player>, Vec<&Player>) = s.players.iter().partition(|p| win_team.as_ref() == Some(&p.team));
+        let ids = |v: &[&Player]| v.iter().map(|p| p.id.to_string()).collect::<Vec<_>>();
+        let names = story.as_ref().map(|(_, n, _)| n.clone()).unwrap_or_default();
+        let message = match won.first() {
+            Some(p) => format!("{} wins", names.get(&p.id.to_string()).and_then(Value::as_str).unwrap_or("A player")),
+            None => format!("Day limit ({max_days}): a draw"),
+        };
+        t["over"] = json!({"winners": ids(&won), "losers": ids(&lost), "message": message});
+        write_story(&mut story, &t);
+    }
     let winner_seat = win_team.as_ref().and_then(|t| s.players.iter().find(|p| &p.team == t)).map(|p| seat_of(p.id));
     // Every side on the winning team (one in a two-sided game).
     let winner_sides: Vec<usize> = (0..n).filter(|&k| win_team.as_ref() == Some(&team_of_side[k])).collect();
