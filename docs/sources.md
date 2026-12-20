@@ -186,3 +186,8 @@ license).
   - Used for: generating 20x20 two-player maps for the Arena's rotation (run outside this repo;
     only its terrain IDs are used, none of its sprites). Credited per map as "Generated map
     (awbw-map-generator, seed N)".
+- **[Commander Wars](https://github.com/Robosturm/Commander_Wars)** by Robosturm (checked
+  2026-12-20), a moddable Advance Wars clone in C++/Qt with JavaScript game data, its own AIs
+  and an AWBW replay reader.
+  - Terms: LGPL-3.0 for the code (copyleft); the game's art and sound are its own and are not used.
+  - Used for: nothing yet. Only its README, license and file list were read; no code copied.
