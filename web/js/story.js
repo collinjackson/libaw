@@ -31,6 +31,9 @@ export function applyStep(state, step) {
         if (side.display_hp != null && side.display_hp <= 0) drop(side.unit_id);
         else units[side.unit_id].hp = side.hp;
       }
+      // The attacker is done (greyed), also when it fired without moving first (Artillery, a unit
+      // that stayed put): a 'move' step marks only units that moved.
+      if (step.attacker && units[step.attacker.unit_id]) units[step.attacker.unit_id].moved = true;
       break;
     case 'capture': {
       const b = s.buildings.find(([x, y]) => x === step.at[0] && y === step.at[1]);
@@ -38,6 +41,9 @@ export function applyStep(state, step) {
         b[2].capture = step.done ? 20 : step.capture;
         if (step.done && step.new_owner != null) b[2].owner = Number(step.new_owner);
       }
+      // The capturing unit is done, also when it kept capturing without moving.
+      const who = Object.values(units).find((u) => u.carried_by == null && u.x === step.at[0] && u.y === step.at[1]);
+      if (who) who.moved = true;
       break;
     }
     case 'build': units[step.unit.id] = clone(step.unit); break;

@@ -112,3 +112,13 @@ const spawn = { ...sb, steps: [{ type: 'power', player: 1, co: 'Sensei', name: '
 assert.equal(S.statesOf(spawn)[2].units[30].owner, 1);
 assert.equal(sb.start.units[30], undefined);
 console.log('story spawned ok');
+// A unit that acts without moving first is done (greyed) too: an Artillery firing in place, an
+// Infantry continuing a capture. The defender, which only counterattacked, isn't.
+const still = { ...sb, start: { ...sb.start, units: { ...sb.start.units, 9: unit(9, 1, 'Infantry', 5, 5), 11: unit(11, 1, 'Artillery', 1, 3), 12: unit(12, 2, 'Tank', 3, 3) } }, steps: [
+  { type: 'fire', attacker: { unit_id: 11, at: [1, 3], hp: { lo: 91, hi: 100 }, display_hp: 10 }, defender: { unit_id: 12, at: [3, 3], hp: { lo: 41, hi: 50 }, display_hp: 5 } },
+  { type: 'capture', at: [5, 5], capture: 10, done: false, new_owner: null },
+] };
+const ss = S.statesOf(still);
+assert.equal(ss[1].units[11].moved, true, 'an Artillery that fired in place is done');
+assert.equal(ss[1].units[12].moved, false, 'the defender is not');
+assert.equal(ss[2].units[9].moved, true, 'an Infantry continuing a capture is done');
