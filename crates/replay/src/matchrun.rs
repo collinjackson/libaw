@@ -38,7 +38,7 @@ impl Agent {
         if let Some(rest) = spec.strip_prefix("http") {
             let (url, bot) = rest.split_once('#').unwrap_or((rest, "bot-a"));
             let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(Duration::from_secs(15))).build().into();
+                .timeout_global(Some(Duration::from_secs(std::env::var("MATCH_HTTP_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(15)))).build().into();
             Agent::Http { url: format!("http{url}"), bot: bot.to_string(), agent }
         } else if spec == "greedy" {
             Agent::Greedy

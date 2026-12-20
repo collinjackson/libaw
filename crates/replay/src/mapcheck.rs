@@ -1,11 +1,11 @@
 //! `awbw-replay --map-check MAP.json`: what a site needs to know before playing bots on an AWBW map
 //! (AWBW's map file: `"Terrain Map"[x][y]` terrain ids, `"Predeployed Units"`), as one JSON object:
 //!
-//!   {"ok": true, "name", "width", "height", "armies": [{"code", "country", "hq", "properties",
+//!   {"ok": true, "name", "width", "height", "armies": [{"code", "country", "hq", "labs", "properties",
 //!    "units"}], "ghost_units": N, "errors": []}
 //!
 //! `armies` are the playing countries in turn order (those owning a property; `awbw::map_countries`),
-//! each with its HQs, income properties (HQ, City, Base, Airport, Port) and predeployed units.
+//! each with its HQs, Labs, income properties (HQ, City, Base, Airport, Port) and predeployed units.
 //! `errors` lists what the engine can't play: an unknown terrain id or unit id, a ragged map, a unit
 //! off the map. `ok` is `errors` being empty. Policy (how many armies, how big) is the caller's.
 
@@ -27,8 +27,8 @@ pub fn check(map: &Value) -> Value {
     // Turn order is AWBW's country order (COUNTRIES), not the order they appear on the map.
     let mut playing = map_countries(map);
     playing.sort_by_key(|code| COUNTRIES.iter().position(|(c, _)| c == code));
-    // (hq, properties, units) per playing country code
-    let mut counts: Vec<(usize, usize, usize)> = vec![(0, 0, 0); playing.len()];
+    // (hq, properties, units, labs) per playing country code
+    let mut counts: Vec<(usize, usize, usize, usize)> = vec![(0, 0, 0, 0); playing.len()];
     for (x, col) in cols.iter().enumerate() {
         let col = items(col);
         if col.len() != height {
@@ -46,6 +46,9 @@ pub fn check(map: &Value) -> Value {
             }) else { continue };
             if kind == BuildingKind::HQ {
                 counts[i].0 += 1;
+            }
+            if kind == BuildingKind::Lab {
+                counts[i].3 += 1;
             }
             if matches!(kind, BuildingKind::HQ | BuildingKind::City | BuildingKind::Base | BuildingKind::Airport | BuildingKind::Port) {
                 counts[i].1 += 1;
@@ -70,9 +73,9 @@ pub fn check(map: &Value) -> Value {
             counts[i].2 += 1;
         }
     }
-    let armies: Vec<Value> = playing.iter().zip(&counts).map(|(code, (hq, props, n))| {
+    let armies: Vec<Value> = playing.iter().zip(&counts).map(|(code, (hq, props, n, labs))| {
         let country = COUNTRIES.iter().find(|(c, _)| c == code).map(|(_, n)| *n).unwrap_or("");
-        json!({"code": code, "country": country, "hq": hq, "properties": props, "units": n})
+        json!({"code": code, "country": country, "hq": hq, "properties": props, "units": n, "labs": labs})
     }).collect();
     json!({"ok": errors.is_empty(), "name": map["Name"].as_str(), "width": width, "height": height,
            "armies": armies, "ghost_units": ghosts, "errors": errors})
