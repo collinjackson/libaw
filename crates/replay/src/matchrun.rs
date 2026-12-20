@@ -20,6 +20,10 @@
 //! written as each turn ends (so a viewer can follow the file); the last line carries
 //! `"over": {"winners", "losers", "message"}` (player ids), and is an empty turn when the game
 //! ended at the day limit. Names: each seat's agent name.
+//! MATCH_STRIKES=FILE: one JSON line per strike (a reply refused: illegal, or an agent error),
+//! `{"seat", "player", "day", "turn", "step", "kind": "illegal"|"error", "message", "action",
+//! "legal", "state"}`: turn is the storyboard line, step the action within it, action the reply
+//! (null on an error), legal the number of legal actions, state the turn file the agent was sent.
 //!
 //! One JSON line per game goes to stdout; with SELFPLAY_LOG_DIR set,
 //! a viewer log per game too; with POSITIONS_LOG=FILE.jsonl, value-model training rows (each
@@ -315,6 +319,10 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
             let _ = f.flush();
         }
     };
+    let mut strikes = std::env::var("MATCH_STRIKES").ok().map(|f| {
+        std::io::BufWriter::new(std::fs::File::create(&f).unwrap_or_else(|e| panic!("MATCH_STRIKES {f}: {e}")))
+    });
+    let mut story_idx = 0u32;
     while s.day <= max_days && sim::winner(&s).is_none() {
         let i = seat_of(s.current);
         let req_seed = rand_core::RngCore::next_u64(&mut seeds);
@@ -336,10 +344,23 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
             }
             v
         });
+        let sent = reply.as_ref().ok().cloned();
         let a = match reply.and_then(|v| action_from_contract(&view, &v).map_err(|e| format!("illegal: {e}: {v}"))) {
             Ok(a) => a,
             Err(e) => {
                 if e.starts_with("illegal") { st[i].illegal += 1 } else { st[i].errors += 1 }
+                if let Some(f) = strikes.as_mut() {
+                    use std::io::Write;
+                    let illegal = e.starts_with("illegal");
+                    let msg = if illegal { e.strip_prefix("illegal: ").unwrap_or(&e).split(": {").next().unwrap_or("").to_string() } else { e.clone() };
+                    let line = json!({"seat": i, "player": view.current, "day": view.day, "turn": story_idx, "step": this_turn,
+                        "kind": if illegal { "illegal" } else { "error" }, "message": msg,
+                        "action": if illegal { sent.clone() } else { None }, "legal": libaw::actions::legal_actions(&view).len(),
+                        "state": to_turn_json(&view, start)});
+                    let _ = serde_json::to_writer(&mut *f, &line);
+                    let _ = f.write_all(b"\n");
+                    let _ = f.flush();
+                }
                 if first_error.is_none() { first_error = Some(format!("{}: {e}", seats[i].name())); }
                 Action::EndTurn // penalty: the turn ends
             }
@@ -364,6 +385,7 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
             }
         }
         if turn_over && sim::winner(&s).is_none() {
+            story_idx += 1;
             if let Some(t) = story_turn.take() {
                 write_story(&mut story, &t);
                 story_turn = story.as_ref().map(|(_, n, c)| libaw::storyboard::engine_turn(&s, n, c));

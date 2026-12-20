@@ -39,6 +39,10 @@ public AWBW game ID), and the change in replay match rate when it was measured.
 
 ### Tools and APIs
 
+- Match runner (`awbw-replay --match`): `MATCH_STRIKES=FILE` writes one JSON line per refused
+  reply (an illegal action, or an agent error): the seat, day, storyboard turn and step, the
+  engine's reason, the action sent, the number of legal actions and the turn file the agent saw.
+  For tracking down where a bot's rules disagree with the engine's.
 - Replay zips (`tools/awbw_zip.py`) with the word `Array` where an action should be (AWBW lost
   the action when it saved the replay; seen in games from 2022 to January 2024, e.g. 995769)
   now read: the action becomes `{"action": "Lost"}` and the checker skips that one turn ("the
