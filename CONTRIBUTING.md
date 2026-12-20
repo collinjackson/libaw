@@ -90,7 +90,8 @@ the MINOR rule; the scheme applies from `v0.2.0` on.
 To cut a release, a maintainer runs `tools/release.sh X.Y.Z` on an up-to-date `main`. It sets
 the workspace version, turns `## [Unreleased]` into a dated `## [X.Y.Z]` section, commits and
 tags `vX.Y.Z`. Then check the notes, `git push origin main vX.Y.Z`, and make a GitHub release
-from the tag with that section's notes (`gh release create vX.Y.Z --notes-file ...`).
+from the tag with that section's notes: the script writes them to `target/release-notes-vX.Y.Z.md`
+and prints the `gh release create` command, so the release page and the CHANGELOG always match.
 
 ## Bots
 
