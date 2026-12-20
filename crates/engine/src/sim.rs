@@ -268,14 +268,15 @@ pub fn owner_price(s: &State, pid: PlayerId, kind: crate::data::UnitType) -> i64
 /// One attack with its counterattack. Ammo is spent by whichever side uses its primary.
 /// Charge CO power meters after a fight. AWBW: the side that loses HP gains the funds value
 /// of the displayed HP it lost; the other side gains half of that. Meters stored x10, capped
-/// at the super power's cost; no charge while a power is on.
+/// at the super power's cost; no charge while a power is on. No CO has no powers and no meter:
+/// it stays at 0 (recorded in "No CO" games, e.g. 1331723 and 1344373).
 pub fn charge(s: &mut State, att: &Unit, att_lost: u8, def: &Unit, def_lost: u8) {
     // At the owner's price (game-1759750: a Colin Infantry, 800 to him, charges 80%).
     let value = |u: &Unit, lost: u8| owner_price(s, u.owner, u.kind) * lost as i64; // x10 /10
     let (a_val, d_val) = (value(att, att_lost), value(def, def_lost));
     for (owner, gain) in [(att.owner, a_val + d_val / 2), (def.owner, d_val + a_val / 2)] {
         if let Some(p) = s.player_mut(owner) {
-            if p.power == "N" {
+            if p.power == "N" && p.co != "No CO" {
                 p.meter = (p.meter + gain).min(if p.scop_cost > 0 { p.scop_cost } else { i64::MAX });
             }
         }
