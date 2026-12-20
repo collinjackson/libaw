@@ -32,6 +32,12 @@ public AWBW game ID), and the change in replay match rate when it was measured.
   now read: the action becomes `{"action": "Lost"}` and the checker skips that one turn ("the
   replay lost an action") instead of the whole game failing to convert. In a sample of 827
   mirrored games, this made 22 games checkable.
+- Replay zips that split a player's turn over two lines (the rest of the turn, often one action
+  or a tag game's Tag, on a line of its own numbered with the next day; e.g. 1271380, 1386777)
+  read: the lines are joined when the result lines up with the snapshots turn by turn, instead
+  of failing with "N snapshots but N+1 turns". An End whose turn-change info is an error message
+  and a Build of a null unit also become lost actions. In a sample of 2,900 games from August
+  2024 on, this made 8 more games checkable.
 
 ## [0.2.0] - 2026-12-20
 

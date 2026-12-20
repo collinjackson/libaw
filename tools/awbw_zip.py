@@ -262,6 +262,11 @@ def api_actions(a, w):
         return [_move(a, w)]
     if isinstance(a.get("Move"), dict) and a["Move"]:
         out.append(_move(a["Move"], w))
+    # What the record lost: an End whose turn-change info is an error message (seen: "Already
+    # ending the player's turn", game 1318367), a Build whose new unit is null (1511855).
+    if kind == "End" and not isinstance(view(a.get("updatedInfo") or {}, w), dict) \
+            or kind == "Build" and not isinstance(view(a.get("newUnit"), w), dict):
+        return out + [{"action": LOST, "recorded": kind}]
     if kind == "End":
         raw = a.get("updatedInfo") or {}
         u = view(raw, w)
@@ -559,6 +564,34 @@ def align(states, turns):
     return Turns(out, getattr(turns, "text", b""))
 
 
+def _ends_turn(a):
+    """Whether a zip action ends the turn: End, or a Tag (the CO swap of a tag game, which ends
+    the turn with the same NextTurn info)."""
+    a = view(a)
+    return isinstance(a, dict) and (a.get("action") == "End" or
+                                    (a.get("action") == "Tag" and isinstance(a.get("updatedInfo"), dict)))
+
+
+def rejoin(states, turns):
+    """The turns of actions with a turn split over two lines joined again. Some replays (tag games
+    and others, 2024 to 2025, e.g. 1271380, 1386777) end a player's line without an End and put
+    the rest of their turn (often a single action, such as the Tag that ended it) on a line of its
+    own with the next day's number. A line by the same player as the line before, which didn't
+    end the turn, is joined to it. Used only when the result lines up with the snapshots, player
+    and day, turn by turn; otherwise the turns are returned as they were."""
+    entries = list(turns)
+    out = []
+    for pid, day, acts in entries:
+        if out and out[-1][0] == pid and not (out[-1][2] and _ends_turn(out[-1][2][-1])):
+            out[-1] = (out[-1][0], out[-1][1], out[-1][2] + acts)
+        else:
+            out.append((pid, day, list(acts)))
+    keys = [(int(st.get("turn") or 0), int(st.get("day") or 0)) for st in states]
+    if len(states) not in (len(out), len(out) + 1) or any(keys[i] != (out[i][0], out[i][1]) for i in range(len(out)) if i < len(keys)):
+        return turns
+    return Turns(out)
+
+
 def records(data, grid, names=None):
     """The zip's turn records, in order: [(file name, record)]."""
     return list(iter_records(data, grid, names))
@@ -578,6 +611,8 @@ class Records:
     def __init__(self, parsed, grid, names=None):
         _, states, turns = parsed
         turns = align(states, turns)
+        if len(states) not in (len(turns), len(turns) + 1):
+            turns = rejoin(states, turns)
         # A game in progress has one more snapshot (the turn being played) than turns of actions.
         if len(states) not in (len(turns), len(turns) + 1):
             raise ValueError(f"{len(states)} snapshots but {len(turns)} turns of actions")

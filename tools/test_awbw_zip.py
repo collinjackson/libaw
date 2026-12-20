@@ -28,6 +28,35 @@ class LostActions(unittest.TestCase):
         out = awbw_zip.api_actions({"action": awbw_zip.LOST, "recorded": "Array"}, None)
         self.assertEqual(out[0]["action"], awbw_zip.LOST)
 
+    def test_end_with_an_error_message_and_build_of_nothing_are_lost(self):
+        end = {"action": "End", "updatedInfo": "Already ending the player's turn"}
+        build = {"action": "Build", "newUnit": {"global": None}}
+        self.assertEqual(awbw_zip.api_actions(end, None)[-1]["action"], awbw_zip.LOST)
+        self.assertEqual(awbw_zip.api_actions(build, None)[-1]["action"], awbw_zip.LOST)
+
+
+class SplitTurns(unittest.TestCase):
+    END = {"action": "End", "updatedInfo": {"event": "NextTurn"}}
+    TAG = {"action": "Tag", "updatedInfo": {"event": "NextTurn"}}
+
+    def states(self, keys):
+        return [{"day": d, "turn": p} for d, p in keys]
+
+    def test_a_turn_split_over_two_lines_is_joined(self):
+        # Player 2's day-1 turn ends on a line of its own, numbered day 2 (here a tag game's Tag).
+        mv = {"action": "Move"}
+        turns = awbw_zip.Turns([(1, 1, [mv, self.END]), (2, 1, [mv]), (2, 2, [self.TAG]), (1, 2, [mv, self.END])])
+        states = self.states([(1, 1), (1, 2), (2, 1)])
+        out = awbw_zip.rejoin(states, turns)
+        self.assertEqual([out.key(i) for i in range(len(out))], [(1, 1), (2, 1), (1, 2)])
+        self.assertEqual(out[1][2], [mv, self.TAG])
+
+    def test_no_join_when_it_does_not_line_up(self):
+        mv = {"action": "Move"}
+        turns = awbw_zip.Turns([(1, 1, [mv]), (1, 1, [mv]), (2, 1, [self.END])])
+        states = self.states([(1, 2), (2, 1)])     # the first snapshot doesn't match
+        self.assertIs(awbw_zip.rejoin(states, turns), turns)
+
 
 if __name__ == "__main__":
     unittest.main()
