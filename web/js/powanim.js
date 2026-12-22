@@ -77,8 +77,11 @@ const OVERLAY_TINT = {
   drake_cop: ['#2850c0', '#96beff'], drake_scop: ['#20c070', '#aaffd2'], hawke_cop: ['#707890', '#ebebff'],
   hawke_scop: ['#783c20', '#ffbe3c'], olaf_scop: ['#70d0e0', '#f0ffff'], kindle_cop: ['#802848', '#ffaa78'],
 };
-// Missile powers: a flash, no bursts (the missiles' own art isn't drawn).
-const FLASH_ONLY = { 'Sturm Y': 'meteor', 'Sturm S': 'meteor', 'VonBolt S': 'vonbolt', 'Rachel S': 'no_unit' };
+// Missile powers: their flash, then a burst on each unit the missiles hit (an HP change on the
+// board; a boost alone doesn't count), starting this many frames into the flash (its impact).
+const MISSILES = { 'Sturm Y': ['meteor', 4], 'Sturm S': ['meteor', 4], 'VonBolt S': ['vonbolt', 45], 'Rachel S': ['no_unit', 16] };
+// Powers that show a flash only, whatever they work on (as Advance Wars 2 shows them).
+const FLASH_ONLY = new Set(['Sonja S']);
 
 // Flash curves: brightness 0..16 a frame.
 const rep = (vals, n) => vals.flatMap((v) => Array(n).fill(v));
@@ -120,7 +123,8 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
  *  that's new, or whose HP, fuel or ammo changed, or that had acted and may act again; and the
  *  user's units in `boosted` (ids: the power works on them without changing them, the engine's
  *  co::power_boosts). shown(u): whether the viewer sees that unit (fog); unseen ones are left out.
- *  Returns [{id, x, y, own}] in unit id order (AWBW's order), where each stands before the power. */
+ *  Returns [{id, x, y, own, changed}] in unit id order (AWBW's order), where each stands before
+ *  the power; changed: the board shows a change (not only a boost). */
 export function powerTargets({ before, after, player, boosted = [], shown = () => true }) {
   const boost = new Set([...boosted].map(Number)), out = [];
   for (const u of Object.values(after?.units ?? {})) {
@@ -133,7 +137,7 @@ export function powerTargets({ before, after, player, boosted = [], shown = () =
     if (!changed && !(boost.has(Number(u.id)) && u.owner === player)) continue;
     const at = b && b.carried_by == null ? b : u;
     if (!shown(at)) continue;
-    out.push({ id: Number(u.id), x: at.x, y: at.y, own: u.owner === player });
+    out.push({ id: Number(u.id), x: at.x, y: at.y, own: u.owner === player, changed });
   }
   return out.sort((a, b) => a.id - b.id);
 }
@@ -144,9 +148,17 @@ export function powerTargets({ before, after, player, boosted = [], shown = () =
 export function powerPlan({ co, sup = false, targets = [], weather = false, maxSweep = MAX_SWEEP_MS }) {
   const kind = sup ? 'S' : 'Y', key = `${coKey(co)} ${kind}`;
   const plan = { co: coKey(co), kind, family: null, bursts: [], flashes: [], overlay: null, sounds: [], end: 0 };
-  const only = FLASH_ONLY[key];
-  if (only) {
-    plan.flashes.push({ name: only, at: 0 });
+  const missile = MISSILES[key];
+  if (missile) {
+    plan.flashes.push({ name: missile[0], at: 0 });
+    const hit = targets.filter((t) => t.changed !== false), f = sup ? 'F1' : 'F10';
+    if (hit.length) {
+      plan.family = f;
+      const stagger = Math.min(f2ms(FAMILIES[f].stagger), hit.length > 1 ? maxSweep / (hit.length - 1) : Infinity);
+      hit.forEach((t, i) => plan.bursts.push({ id: t.id, x: t.x, y: t.y, at: f2ms(missile[1]) + i * stagger }));
+    }
+  } else if (FLASH_ONLY.has(key)) {
+    plan.flashes.push({ name: 'no_unit', at: 0 });
   } else {
     const family = sup ? 'F1' : COP_FAMILY[plan.co] ?? 'F2', f = FAMILIES[family];
     const ov = OVERLAY[key] ?? null;

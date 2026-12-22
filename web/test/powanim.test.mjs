@@ -34,6 +34,7 @@ const ids = (ts) => ts.map((t) => t.id);
   const t = powerTargets({ before, after, player: 7 });
   assert.deepEqual(ids(t), [3, 4], 'damaged and fuel-drained enemies; a carried unit gets no burst');
   assert.deepEqual(t.map((x) => x.own), [false, false]);
+  assert.deepEqual(t.map((x) => x.changed), [true, true]);
   assert.deepEqual([t[1].x, t[1].y], [6, 5]);
 }
 // Andy's Hyper Repair: healed units, plus the engine's boosted list (units at full HP too).
@@ -42,6 +43,7 @@ const ids = (ts) => ts.map((t) => t.id);
   const after = board(unit(1, 7, 0, 0, { hp: hp(6) }), unit(2, 7, 1, 0), unit(3, 9, 5, 5));
   assert.deepEqual(ids(powerTargets({ before, after, player: 7 })), [1]);
   assert.deepEqual(ids(powerTargets({ before, after, player: 7, boosted: [1, 2] })), [1, 2]);
+  assert.deepEqual(powerTargets({ before, after, player: 7, boosted: [1, 2] }).map((x) => x.changed), [true, false]);
   // boosted lists the user's units only: an enemy id in it is ignored
   assert.deepEqual(ids(powerTargets({ before, after, player: 7, boosted: [3] })), [1]);
 }
@@ -111,10 +113,21 @@ const T = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, x: i, y: 0, o
   assert.ok(p.end >= w.at);
 }
 {
-  const p = powerPlan({ co: 'Sturm', sup: true, targets: T(5) });
-  assert.deepEqual(p.bursts, [], 'a missile power: a flash, no bursts');
+  // Missile powers: the flash, then bursts on the units hit (changed), not on ones only boosted.
+  const hit = [...T(3).map((t) => ({ ...t, changed: true, own: false })), { id: 9, x: 0, y: 1, own: true, changed: false }];
+  const p = powerPlan({ co: 'Sturm', sup: true, targets: hit });
   assert.deepEqual(p.flashes.map((f) => f.name), ['meteor']);
-  assert.deepEqual(powerPlan({ co: 'Von Bolt', sup: true, targets: T(2) }).flashes.map((f) => f.name), ['vonbolt']);
+  assert.deepEqual(p.bursts.map((b) => b.id), [1, 2, 3]);
+  assert.ok(p.bursts[0].at > 0, 'after the flash starts');
+  const v = powerPlan({ co: 'Von Bolt', sup: true, targets: hit });
+  assert.deepEqual(v.flashes.map((f) => f.name), ['vonbolt']);
+  assert.ok(v.bursts[0].at > 700, "Von Bolt's bursts at the impact flash");
+  assert.deepEqual(powerPlan({ co: 'Rachel', sup: true, targets: [] }).bursts, []);
+  // Sonja's Counter Break: a flash only, as in AW2.
+  const s = powerPlan({ co: 'Sonja', sup: true, targets: T(4) });
+  assert.deepEqual(s.bursts, []);
+  assert.deepEqual(s.flashes.map((f) => f.name), ['no_unit']);
+  assert.deepEqual(s.sounds.map((x) => x.name), ['no_unit_sonja']);
 }
 {
   const p = powerPlan({ co: 'Kanbei', targets: T(60) });
