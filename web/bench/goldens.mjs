@@ -32,7 +32,7 @@ const TOL = Number(args.tol ?? 48), MAX_OFF = Number(args['max-off'] ?? 0.005); 
 const GOLD_TOL = Number(args['gold-tol'] ?? 8), GOLD_MAX_OFF = Number(args['gold-max-off'] ?? 0.002);
 mkdirSync(OUT, { recursive: true });
 
-const BASE = { capture: '1', face: 'sides', pad: 'even', cap: 'numbers' };
+const BASE = { capture: '1', face: 'sides', pad: 'even', cap: 'numbers', powanim: 'off' };   // power animations run on their own clock: none in goldens
 // Variants: each crossed with the moments below. golden: the SVG screenshot is kept in the repo.
 const VARIANTS = [
   { name: 'libaw', flags: { art: 'libaw' }, golden: true },
