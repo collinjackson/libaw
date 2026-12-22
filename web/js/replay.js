@@ -3,9 +3,10 @@
 // headless capture (frame by frame) show the same thing. Callers can add phases of their own
 // (timeline `before`) and draw them (`overlays`).
 import { Board, TILE, setBox } from './board.js';
-import { terrainAt, buildingsByTile, key } from './logic.js';
+import { terrainAt, buildingsByTile, key, powerWeather } from './logic.js';
 import { statesOf, applyStep, shots as allShots, timeline, segmentAt, alongPath, remapTime } from './story.js';
 import { GT, ghostPlan, ghostCursor, ghostRest, unitMenu, diamond } from './ghost.js';
+import { powerTargets, powerPlan } from './powanim.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
@@ -117,6 +118,11 @@ export class Replay {
     this.lastShot = null;
     // A moving unit's fading trail (0: none, up to 1), for a page playing actions fast.
     this.trail = 0;
+    // Power animations (powanim.js), set by the page: powAnim (a PowerAnimator), powMode() ('off',
+    // 'simple' or 'aw2'), powEngine (the wasm module, for which units a power works on).
+    // playRate: the page's playback rate (faster than 2.5x plays none).
+    this.powAnim = null; this.powMode = () => 'off'; this.powEngine = null; this.playRate = 1;
+    this._pw = null;
   }
 
   /** Another storyboard on the same board (a game followed live: the same turn with more steps, or
@@ -198,9 +204,65 @@ export class Replay {
     const v = this.viewed(s, s, s);
     const cl = !this.view && this.cloud ? this.cloud(s) : null;   // the same fog as renderAt's
     if (cl) v.visible = cl.visible;
-    this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks: this.marks ?? {}, visible: v.visible });
+    this.powAnim?.cancel(); this._pw = null;
+    this.board.draw(this.pulsed(v.state), { order: this.order, mirrorOdd: true, marks: this.marks ?? {}, visible: v.visible });
     this.clearFx();
     this.lastShot = null;
+  }
+
+  /** state with the units of a player whose power is on marked to pulse (powanim.js), when power
+   *  animations are on. */
+  pulsed(state) {
+    if (!this.powAnim || this.powMode() === 'off') return state;
+    const on = new Set((state.players ?? []).filter((p) => p.power === 'Y' || p.power === 'S').map((p) => p.id));
+    if (!on.size) return state;
+    const units = { ...state.units };
+    for (const [id, u] of Object.entries(units)) if (on.has(u.owner) && !u.moved && !u.unseen) units[id] = { ...u, pulse: true };
+    return { ...state, units };
+  }
+
+  /** Power animations, as frames are drawn: a power's starts as playback enters its segment at
+   *  about real time (not while scrubbing, jumping or playing faster than 2.5x); a jump (back,
+   *  or ahead faster than that) stops one playing. The animation runs on its own clock: the
+   *  timeline never waits for it. */
+  powerWatch(seg, t) {
+    const now = performance.now(), last = this._pw, a = this.powAnim;
+    this._pw = { t, now, seg };
+    if (!a) return;
+    const mode = this.powMode();
+    const dw = last ? (now - last.now) / 1000 : Infinity, dt = last ? t - last.t : 0;
+    const recent = dw < 0.25;
+    // Back before the power, or on by more than real time allows (a still held after it is fine).
+    if (a.playing && (mode === 'off' || t < a.seg.t0 - 0.05 || (a.seg !== seg && dt > 0.3 + 2.5 * Math.min(dw, 1)))) a.cancel();
+    if (mode === 'off' || seg.phase !== 'power' || seg.ghost || (last && last.seg === seg) || a.seg === seg && a.playing) return;
+    if ((this.playRate ?? 1) > 2.5 || t - seg.t0 > 0.35 || (recent && dt / Math.max(dw, 1e-3) > 2.5) || (recent && dt < -0.05)) return;
+    if (globalThis.document?.hidden) return;
+    const plan = this.powerPlanAt(seg.step);
+    if (!plan) return;
+    a.seg = seg;
+    a.play(plan, { mode, box: [0, 0, this.sb.start.width, this.sb.start.height], svg: this.board.svg });
+  }
+
+  /** What step i (a power) plays: its targets from the engine's board after it (powEngine), or
+   *  without the engine from the storyboard's (new units, units that may act again); only units
+   *  the view shows. */
+  powerPlanAt(i) {
+    const st = this.sb.steps[i];
+    if (!st || st.type !== 'power') return null;
+    const before = this.powered(i), kind = st.super ? 'S' : 'Y';
+    let after = this.states[i + 1], boosted = [];
+    if (this.powEngine?.power_effect) {
+      try {
+        const r = JSON.parse(this.powEngine.power_effect(JSON.stringify(before), st.player, kind));
+        if (!r.error) { after = r.state; boosted = r.boosted ?? []; }
+      } catch (e) { console.warn('power_effect', e); }
+    }
+    const v = this.viewed(this.states[i], this.states[i], this.states[i]);
+    const cl = !this.view && this.cloud ? this.cloud(this.states[i]) : null;
+    const seen = v.state.units ?? {};
+    const shown = (u) => !!seen[u.id] && (!v.visible || v.visible.has(`${u.x},${u.y}`)) && !cl?.unseen?.has(Number(u.id));
+    const targets = powerTargets({ before, after, player: st.player, boosted, shown });
+    return powerPlan({ co: st.co, sup: !!st.super, targets, weather: !!(st.weather ?? powerWeather(st.co, kind)) });
   }
 
   /** What this frame shows in this.view: shown is before, after, or one of them with a unit
@@ -230,6 +292,7 @@ export class Replay {
     const at = segmentAt(this.tl, t);
     if (!at) { this.still(0); return; }
     const { seg, p } = at;
+    this.powerWatch(seg, t);
     const st = this.sb.steps[seg.step];
     const before = this.states[seg.step], after = this.states[seg.step + 1];
     let state = after, fx = null, under = null, marks = this.marks ?? {}, arrow = null, trail = null;
@@ -291,7 +354,8 @@ export class Replay {
     }
     // In a player's view, what happens out of their sight draws no effects (a power shows anyway).
     if (this.view && seg.phase !== 'power' && !v.seen([...(seg.shot?.tiles ?? []), ...(seg.shot?.focus ? [seg.shot.focus] : [])])) fx = arrow = under = null;
-    this.board.draw(v.state, { order: this.order, mirrorOdd: true, marks, visible: v.visible });
+    this.board.draw(this.pulsed(v.state), { order: this.order, mirrorOdd: true, marks, visible: v.visible });
+    if (this.powAnim?.playing) this.powAnim.attach(this.board.svg);
     if (arrow) this.arrow(...arrow);
     if (trail && v.seen([alongPath(trail[1], trail[2]).map(Math.round)])) this.trailFx(...trail);
     if (under) under();
@@ -897,6 +961,7 @@ export class Replay {
   play({ from = 0, speed = 1, loop = false, onEnd = () => {} } = {}) {
     let stopped = false;
     const t0 = performance.now() - (from / speed) * 1000;
+    this.playRate = speed;
     const tick = (now) => {
       if (stopped) return;
       let t = ((now - t0) / 1000) * speed;

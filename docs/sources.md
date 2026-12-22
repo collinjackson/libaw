@@ -191,3 +191,11 @@ license).
   and an AWBW replay reader.
   - Terms: LGPL-3.0 for the code (copyleft); the game's art and sound are its own and are not used.
   - Used for: nothing yet. Only its README, license and file list were read; no code copied.
+- **[AWBW Power Animation](https://github.com/agmccar/AWBW-Power-Animation)** by agm (Jargon on
+  AWBW) (checked 2026-12-22), a userscript that plays Advance Wars 2-style CO power animations on AWBW.
+  - Terms: MIT (Copyright (c) 2026 Jargon). Its art and sounds (a separate repository,
+    agmccar/AWBW-Power-Animation-Sprites) are Nintendo's and are not stored here.
+  - Used for: `web/js/powanim.js` adapts its burst families, frame timings, flash curves, overlay
+    drift and outline pulse (its MIT notice is kept there). Which units a power works on is the
+    engine's, not the script's table. The viewer's "AW2 art" mode loads the sprites and sounds from
+    the sprite repository at view time, credited where the setting is.

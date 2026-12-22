@@ -3,6 +3,7 @@
 // the player's place in turn order; neutral buildings get .pn.
 import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './logic.js';
 import { CanvasLayer, canvasSupported } from './canvas.js';
+import { pulseAnimation } from './powanim.js';
 
 export const TILE = 40;
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -386,6 +387,19 @@ export class Board {
     el('feGaussianBlur', { stdDeviation: 5 }, cdef);
     const fdef = el('filter', { id: 'libaw-moved', 'color-interpolation-filters': 'sRGB' }, defs);
     el('feColorMatrix', { type: 'matrix', values: MOVED_MATRIX }, fdef);
+    // A powered player's units (u.pulse, powanim.js): their dark outlines pulse grey, every unit
+    // in step (one filter, one clock). Outlines: AWBW's sprites' are near black, libaw's --ink.
+    const k = (127.5 / (this.art ? 40 : 130)).toFixed(3), pa = pulseAnimation();
+    const pdef = el('filter', { id: 'libaw-pulse', 'color-interpolation-filters': 'sRGB', x: 0, y: 0, width: '100%', height: '100%' }, defs);
+    el('feColorMatrix', { in: 'SourceGraphic', type: 'matrix', values: `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -${k} -${k} -${k} 0 1`, result: 'dark' }, pdef);
+    const ft = el('feComponentTransfer', { in: 'dark', result: 'bin' }, pdef);
+    el('feFuncA', { type: 'discrete', tableValues: '0 1' }, ft);
+    el('feComposite', { in: 'bin', in2: 'SourceAlpha', operator: 'in', result: 'mask' }, pdef);
+    const flood = el('feFlood', { 'flood-color': 'rgb(0,0,0)', result: 'grey' }, pdef);
+    el('animate', { attributeName: 'flood-color', values: pa.values, keyTimes: pa.keyTimes, dur: pa.dur, calcMode: 'discrete', repeatCount: 'indefinite' }, flood);
+    el('feComposite', { in: 'grey', in2: 'mask', operator: 'in', result: 'outline' }, pdef);
+    const fm = el('feMerge', {}, pdef);
+    el('feMergeNode', { in: 'SourceGraphic' }, fm); el('feMergeNode', { in: 'outline' }, fm);
     const L = { defs };
     L.terrain = el('g', { class: 'terrain', id: 'board-terrain' }, s);   // (the tooltip's tile icons show parts of it)
     // render=canvas: the terrain is drawn into a group off the page and painted on a canvas here.
@@ -681,7 +695,7 @@ export class Board {
         e = { g, spr: el('g', {}, g), deco: el('g', {}, g) };
         this._units.set(u.id, e);
       }
-      const c = `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${u.unseen ? ' unseen' : ''}${selected === u.id ? ' selected' : ''}`;
+      const c = `unit ${cls(u.owner)}${u.moved ? ' moved' : ''}${u.unseen ? ' unseen' : ''}${u.pulse && !u.moved ? ' pulse' : ''}${selected === u.id ? ' selected' : ''}`;
       if (e.cls !== c) e.g.setAttribute('class', (e.cls = c));
       e.x = u.x * TILE; e.y = u.y * TILE;
       const tr = `translate(${e.x} ${e.y})`;

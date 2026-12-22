@@ -46,6 +46,8 @@ const launch = async () => { const b = await puppeteer.launch({ headless: true, 
 // A page with the reel loaded and ready, its errors logged (so a page that never gets ready
 // says why).
 const u = new URL(url); u.searchParams.set('capture', '1');
+// Power animations run on the page's own clock, not renderAt's: off in a frame-by-frame recording.
+if (!u.searchParams.has('powanim')) u.searchParams.set('powanim', 'off');
 async function open() {
   const page = await (await launch()).newPage();
   await page.setViewport({ width, height, deviceScaleFactor: 1 });

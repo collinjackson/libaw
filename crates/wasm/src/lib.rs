@@ -280,6 +280,26 @@ mod planner_tests {
     }
 }
 
+/// What player `pid`'s power `kind` ("Y" or "S") does as it's activated, for a viewer's power
+/// animation: {"state": the board after its instant effects (HP, fuel, missiles, new units,
+/// units that may act again), "boosted": ids of pid's units on the board (not carried) that the
+/// power works on beyond every power's +10% (`co::power_boosts`)}. The meter isn't checked, and
+/// missiles aim as the engine aims them (a record's own targets may differ).
+#[wasm_bindgen]
+pub fn power_effect(state: &str, pid: u32, kind: &str) -> String {
+    let mut s = match load(state) { Ok(s) => s, Err(e) => return err(e) };
+    let Some(k) = libaw::data::Power::from_name(kind).filter(|k| *k != libaw::data::Power::None) else { return err(format!("bad power {kind}")) };
+    let Some(p) = s.player(pid) else { return err(format!("no player {pid}")) };
+    let co = p.co.clone();
+    let mut boosted: Vec<u32> = s.units.values()
+        .filter(|u| u.owner == pid && u.carried_by.is_none() && libaw::co::power_boosts(&co, k, u.kind.clone()))
+        .map(|u| u.id).collect();
+    boosted.sort_unstable();
+    sim::power_effects_at(&mut s, pid, k, None);
+    if let Some(p) = s.player_mut(pid) { p.power = k; }
+    json!({"state": s, "boosted": boosted}).to_string()
+}
+
 /// What player `pid` (and their team) may see (`fog::player_view`): {"state": the view,
 /// "vision": per-tile counts of what sees it (row-major), or null without fog}. Dived Subs and
 /// hidden Stealths out of sight are gone from the view and an enemy Sonja's HP is "?", fog or not.

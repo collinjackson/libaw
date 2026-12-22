@@ -139,6 +139,7 @@ footer.foot { padding: 4px 16px 20px; margin: 0; }
 .mark.blast { fill: rgba(170, 70, 230, .42); }
 .mark.silo { fill: rgba(255, 255, 255, .5); }
 .unit.moved { filter: url(#libaw-moved); }
+.unit.pulse > g:first-child { filter: url(#libaw-pulse); }   /* a power on (powanim.js): outlines pulse */
 .unit.unseen { opacity: .5; }   /* under a cloud (fog view for viewers): what the player to move can't see */   /* dimmed, but still its army's colour (board.js) */
 .unit.selected use { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 2px var(--accent)); }
 .hpbg { fill: #1f2430; opacity: .85; }

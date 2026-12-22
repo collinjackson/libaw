@@ -20,6 +20,11 @@ localStorage, so a reload takes the seat back.
   AWBW's (loaded from AWBW's site); `capture.mjs` records it as GIF/MP4. See docs/storyboard.md.
   With `?game=` it plays a whole game (`js/game.js`): step by action or turn, a timeline, funds,
   and fog as any player or team sees it (docs/replay-viewer.md#a-whole-game).
+  CO power animations (`js/powanim.js`, `&powanim=off|simple|aw2`, the Powers menu): a burst on
+  each unit the power works on (the engine's board before and after it, so `pkg/` makes them
+  exact), flashes, an overlay for some COs, and the powered player's units' outlines pulse.
+  Simple is libaw's own drawing; AW2 art loads agm's sprites at view time (none stored here).
+  Stepping cuts one; scrubbing or playing faster than 2.5x skips them.
 - `test/headless.mjs`: plays a game against a running server using the page's own modules
   (`node web/test/headless.mjs ws://127.0.0.1:8765`).
 

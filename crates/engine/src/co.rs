@@ -248,6 +248,25 @@ pub fn instant(co: impl AsCo, power: impl AsPower) -> Option<Instant> {
     }
 }
 
+/// Whether a power works on units of this kind beyond what every power gives every unit (+10%
+/// attack and defence): an attack, defence or range boost in the power's own table, a luck
+/// range, counter or first strike that applies to all units, movement points or a move cost
+/// (Lash's super), a heal, a resupply (Jess) or Colin's funds attack. For a viewer that shows
+/// which of the user's units a power changes (the HP and fuel changes it reads from the board).
+pub fn power_boosts(co: impl AsCo, power: impl AsPower, kind: U) -> bool {
+    let (co, power) = (co.as_co(), power.as_power());
+    let Some(c) = co else { return false };
+    let ph = match power { P::Cop => &c.info().cop, P::Scop => &c.info().scop, P::None => return false };
+    if ph.boosts.iter().any(|b| b.affects(kind) && (b.attack != 0 || b.defense != 0 || b.range != 0)) {
+        return true;
+    }
+    if ph.luck.is_some() || ph.counter_pct.is_some() || ph.attack_first || ph.move_cost_per_tile.is_some() {
+        return true;
+    }
+    instant(co, power).is_some_and(|i| i.gain > 0 || i.funds_attack
+        || ((i.moves > 0 || i.resupply) && moves_apply(kind, i.moves_for)))
+}
+
 /// Every CO in the data, "No CO" first, with how much of their powers the engine models:
 /// "full" (ongoing and instant effects), "partial" (ongoing only; unit-specific or missile
 /// effects not yet), or "none" (No CO).
@@ -264,4 +283,25 @@ pub fn roster() -> Vec<(String, &'static str)> {
     v.sort();
     v.insert(0, ("No CO".to_string(), "none"));
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_boosts_picks_the_units_a_power_works_on() {
+        // Max: direct units, not indirects or foot soldiers.
+        assert!(power_boosts(C::Max, P::Cop, U::Tank));
+        assert!(!power_boosts(C::Max, P::Cop, U::Artillery));
+        assert!(!power_boosts(C::Max, P::Scop, U::Infantry));
+        // Grit: indirects. Sami: foot soldiers (movement). Andy: everyone (the heal).
+        assert!(power_boosts(C::Grit, P::Cop, U::Artillery) && !power_boosts(C::Grit, P::Cop, U::Tank));
+        assert!(power_boosts(C::Sami, P::Cop, U::Infantry) && !power_boosts(C::Sami, P::Cop, U::Tank));
+        assert!(power_boosts(C::Andy, P::Cop, U::Tank));
+        // Hachi's Barter and Colin's Gold Rush work on no unit; no power, nothing.
+        assert!(!power_boosts(C::Hachi, P::Cop, U::Tank));
+        assert!(!power_boosts(C::Colin, P::Cop, U::Tank));
+        assert!(!power_boosts(C::Andy, P::None, U::Tank));
+    }
 }
