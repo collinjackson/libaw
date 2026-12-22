@@ -115,7 +115,7 @@
     <label><input id="anim" type="checkbox" checked> Animate</label>
     <select id="shoals"><option value="custom">Custom shoals</option><option value="classic">Classic shoals</option></select>
     <label><input id="hp" type="checkbox"> HP bars</label>
-    <label title="CO power animations">Powers <select id="powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AW2 art</option></select></label>
+    <label title="CO power animations">Powers <select id="powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AWBW Power Animation</option></select></label>
     <a id="powcredit" class="powcredit" hidden target="_blank" rel="noopener"></a>
   </div>
 </div>
@@ -144,8 +144,8 @@ import { PowerAnimator, powAnimMode, loadAw2, POWANIM_KEY, AW2_CREDIT } from './
 // &capture=1 (no controls; window.__replay.renderAt(t) for web/capture.mjs).
 // &powanim=off|simple|aw2 (CO power animations, js/powanim.js: none; libaw's own drawing; Advance
 // Wars 2's art and sounds loaded at view time from agm's AWBW Power Animation sprites). Without it,
-// the reader's choice (the menu, kept in localStorage), else simple, or off with prefers-reduced-
-// motion or anim=0. A host switches it in place: postMessage({type: 'libaw-powanim', mode}).
+// the reader's choice (the menu, kept in localStorage), else aw2 with art=awbw and simple with
+// libaw's art, or off with prefers-reduced-motion or anim=0. A host switches it in place: postMessage({type: 'libaw-powanim', mode}).
 // The AW2 sounds aren't played here: a 'libaw-power-sounds' event on this window carries them
 // ({sounds: [{url, at, until}]}, seconds from now) for a host page with sound on, and
 // 'libaw-power-stop' says the animation was cut.
@@ -222,7 +222,7 @@ let renderMode = q.get('render') === 'canvas' ? 'canvas' : 'svg';
 let powOverride = null, powEngine = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const storedPow = () => { try { return localStorage.getItem(POWANIM_KEY); } catch { return null; } };
-const powMode = () => powAnimMode({ param: powOverride ?? q.get('powanim'), stored: storedPow(), reduced: reducedMotion.matches, anim: $('anim').checked });
+const powMode = () => powAnimMode({ param: powOverride ?? q.get('powanim'), stored: storedPow(), reduced: reducedMotion.matches, anim: $('anim').checked, art: $('art').value });
 const powAnim = new PowerAnimator({ tile: TILE,
   onSounds: (sounds) => dispatchEvent(new CustomEvent('libaw-power-sounds', { detail: { sounds } })),
   onStop: () => dispatchEvent(new CustomEvent('libaw-power-stop')) });
@@ -244,7 +244,7 @@ async function setup(t0 = 0) {
   // &fade=1: units fade in as their sprites arrive even with capture=1 (a host's embed, not a recording).
   if (q.get('fade') === '1') rp.board.unitsFade = true;
   if (rp.ghost) loadEngine().catch(() => null);
-  rp.powAnim = powAnim; rp.powMode = powMode; powerReady();
+  rp.powAnim = powAnim; rp.powMode = powMode; powerReady(); showPowMode();   // its default follows the art
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
   if (q.get('cloud') === '1' && !G && sb.start.fog && !Array.isArray(sb.sight)) {
     rp.cloud = cloudOf; rp.board.fogStyle = 'cloud';

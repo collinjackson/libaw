@@ -23,7 +23,8 @@ localStorage, so a reload takes the seat back.
   CO power animations (`js/powanim.js`, `&powanim=off|simple|aw2`, the Powers menu): a burst on
   each unit the power works on (the engine's board before and after it, so `pkg/` makes them
   exact), flashes, an overlay for some COs, and the powered player's units' outlines pulse.
-  Simple is libaw's own drawing; AW2 art loads agm's sprites at view time (none stored here).
+  Simple (the default on libaw's art) is libaw's own drawing; AWBW Power Animation (aw2, the
+  default on AWBW's art) loads agm's sprites at view time (none stored here).
   Stepping cuts one; scrubbing or playing faster than 2.5x skips them.
 - `test/headless.mjs`: plays a game against a running server using the page's own modules
   (`node web/test/headless.mjs ws://127.0.0.1:8765`).

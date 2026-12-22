@@ -5,13 +5,17 @@ import assert from 'assert/strict';
 import { powAnimMode, powerTargets, powerPlan, pulseAnimation, PULSE_WAVE, MAX_SWEEP_MS } from '../js/powanim.js';
 
 // The mode: the address wins, then the saved choice, then simple (off with reduced motion or anim=0).
-assert.equal(powAnimMode({}), 'simple');
+assert.equal(powAnimMode({}), 'aw2', 'AWBW art (the default board): AWBW Power Animation');
+assert.equal(powAnimMode({ art: 'awbw' }), 'aw2');
+assert.equal(powAnimMode({ art: 'libaw' }), 'simple', "libaw's own art: the simple drawing");
+assert.equal(powAnimMode({ art: 'awbw', reduced: true }), 'off');
+assert.equal(powAnimMode({ art: 'awbw', anim: false }), 'off');
 assert.equal(powAnimMode({ param: 'aw2' }), 'aw2');
 assert.equal(powAnimMode({ param: 'OFF', stored: 'aw2' }), 'off');
 assert.equal(powAnimMode({ param: '0' }), 'off');
 assert.equal(powAnimMode({ param: '1', reduced: true }), 'simple');
 assert.equal(powAnimMode({ param: 'bogus', stored: 'aw2' }), 'aw2');
-assert.equal(powAnimMode({ stored: 'nonsense' }), 'simple');
+assert.equal(powAnimMode({ stored: 'nonsense', art: 'libaw' }), 'simple');
 assert.equal(powAnimMode({ reduced: true }), 'off');
 assert.equal(powAnimMode({ anim: false }), 'off');
 assert.equal(powAnimMode({ stored: 'simple', reduced: true }), 'simple');   // a choice the reader made stands

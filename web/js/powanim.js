@@ -5,7 +5,8 @@
 // that have acted don't).
 //
 // Modes (powAnimMode): 'off'; 'simple', libaw's own drawing (rings, rays and flashes, no
-// images); 'aw2', Advance Wars 2's art and sounds, loaded at view time from agm's sprite
+// images; the default on libaw's art); 'aw2' ("AWBW Power Animation" in menus, the default on
+// AWBW's art), Advance Wars 2's art and sounds, loaded at view time from agm's sprite
 // repository (AW2_BASE): libaw stores none of it. An image that won't load or has the wrong size
 // falls back to the simple drawing for that effect alone.
 //
@@ -45,13 +46,14 @@ export const AW2_BASE = 'https://raw.githubusercontent.com/agmccar/AWBW-Power-An
 export const AW2_CREDIT = { text: "Animations by agm's AWBW Power Animation", url: 'https://github.com/agmccar/AWBW-Power-Animation' };
 
 /** The mode to play: the address's (&powanim=off|simple|aw2), else the reader's saved choice,
- *  else simple, or off with prefers-reduced-motion or the board's Animate off (anim=0). */
-export function powAnimMode({ param = null, stored = null, reduced = false, anim = true } = {}) {
+ *  else aw2 on AWBW's art (art 'awbw') and simple on libaw's, or off with prefers-reduced-motion
+ *  or the board's Animate off (anim=0). */
+export function powAnimMode({ param = null, stored = null, reduced = false, anim = true, art = 'awbw' } = {}) {
   const ok = (v) => {
     const s = String(v ?? '').toLowerCase();
     return s === '0' ? 'off' : s === '1' ? 'simple' : POWANIM_MODES.includes(s) ? s : null;
   };
-  return ok(param) ?? ok(stored) ?? (reduced || !anim ? 'off' : 'simple');
+  return ok(param) ?? ok(stored) ?? (reduced || !anim ? 'off' : art === 'awbw' ? 'aw2' : 'simple');
 }
 
 const FRAME_MS = 1000 / 59.7275;   // one GBA frame
