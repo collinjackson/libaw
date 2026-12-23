@@ -318,6 +318,22 @@ fn rachels_missiles_are_all_aimed_before_any_lands() {
 }
 
 #[test]
+fn rachels_three_missiles_can_all_land_on_one_tile() {
+    // A lone Tank: all three aims pick the same tile (the first scanned whose blast reaches it),
+    // so it takes 9 HP: 10 -> 1 shown (internal 100 -> 10), and 7.6 HP floors at 0.1. As in AWBW
+    // game 1751996 (day 14), whose three missiles all landed on (15, 9), every unit hit left at 1.
+    let (mut s, ids) = missile_board("Rachel", &[("Tank", 6, 6), ("Infantry", 6, 5)]);
+    s.units.get_mut(&ids[1]).unwrap().hp = Hp::exact(76);
+    let me = s.current;
+    let aims = sim::missile_targets(&s, me, "S");
+    assert_eq!(aims.len(), 3);
+    assert!(aims.iter().all(|&t| t == aims[0]), "{aims:?}");
+    assert!(sim::power_effects(&mut s, me, "S"));
+    assert_eq!((s.units[&ids[0]].hp, s.units[&ids[1]].hp), (Hp::exact(10), Hp::exact(1)));
+    assert_eq!(s.units[&ids[0]].hp.display(), Some(1));
+}
+
+#[test]
 fn von_bolt_aims_at_the_most_value_and_stuns_it() {
     let far = (state().width - 3, state().height - 3);
     let (mut s, ids) = missile_board("Von Bolt", &[
