@@ -136,8 +136,8 @@ import { PowerAnimator, powAnimMode, loadAw2, POWANIM_KEY, AW2_CREDIT } from './
 // &pad=even (as much room below the board as above it, for tall sprites),
 // &ghost=1 (act out each step first, as the player's cursor and menus would: docs/replay-viewer.md),
 // &ghostpace=K (the ghost's segments K times as long: 0.5 twice as fast, 0 none),
-// &cloud=1 (a fog game shown whole, e.g. bots': a soft cloud over what the player to move can't see,
-// units there dimmed; needs pkg/),
+// &cloud=1 (a fog game shown whole, e.g. bots' or a finished game's All view: a soft cloud over what
+// the player to move can't see, units there dimmed; needs pkg/),
 // &overlap=S (no ghost: moves run at once, each S seconds after the last, as fast-paced videos of a
 // turn show them; attacks and captures still one at a time: story.timeline's overlap),
 // &face=sides (AWBW art: first seat faces right, second left, instead of each country's own way),
@@ -245,9 +245,10 @@ async function setup(t0 = 0) {
   if (q.get('fade') === '1') rp.board.unitsFade = true;
   if (rp.ghost) loadEngine().catch(() => null);
   rp.powAnim = powAnim; rp.powMode = powMode; powerReady(); showPowMode();   // its default follows the art
-  // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see.
-  if (q.get('cloud') === '1' && !G && sb.start.fog && !Array.isArray(sb.sight)) {
-    rp.cloud = cloudOf; rp.board.fogStyle = 'cloud';
+  // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see. A whole
+  // game too, in its All view (Replay draws no cloud under a player's view): the mover's of each turn.
+  if (q.get('cloud') === '1' && sb.start.fog && !Array.isArray(sb.sight)) {
+    rp.cloud = cloudOf; cloudStyle();
     await Promise.race([loadEngine().then((m) => { cloudEngine = m; }).catch(() => null), new Promise((ok) => setTimeout(ok, 2500))]);
   }
   if (!G && Array.isArray(sb.sight)) rp.cloud = sightOf;
@@ -432,6 +433,8 @@ function sightOf() {
   return { visible: sightSet, unseen: new Set() };
 }
 // &cloud=1: the player to move's sight from the engine (game.engineView with fog), per player.
+// The cloud's soft style only where it's drawn (no player's view): a player's view keeps its fog.
+function cloudStyle() { if (rp) rp.board.fogStyle = rp.cloud === cloudOf && !G?.view ? 'cloud' : null; }
 let cloudEngine = null;
 const cloudViews = new Map();
 function cloudOf(state) {
@@ -704,7 +707,7 @@ if (G) {
         $('meta').hidden = false; $('meta').textContent = 'Views need libaw\'s engine in web/pkg (web/README.md: wasm-pack build).';
       } else G.view = engineView(m, v.pid, { fog: G.fog });
     }
-    if (rp) { rp.view = G.view; if (G.mid && !clock) renderAt(G.mid.t); else if (!clock) G.show(); else G.ui(); }
+    if (rp) { rp.view = G.view; cloudStyle(); if (G.mid && !clock) renderAt(G.mid.t); else if (!clock) G.show(); else G.ui(); }
   };
   function timeline() {
     const look = `${$('art').value}|${$('days').clientWidth}`;   // colours by art; labels by width

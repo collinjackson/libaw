@@ -286,6 +286,7 @@ export class Board {
           for (let x = 0; x < state.width; x++) if (!visible.has(key(x, y))) use(this.fogStyle === 'cloud' ? 'o-cloud' : 'o-fog', x, y, L.fogsrc);
       // A cloud (fogStyle 'cloud'): soft-edged grey over what's out of sight, units drawn on top.
       if (this.fogStyle === 'cloud') L.fog.setAttribute('filter', 'url(#libaw-cloud)');
+      else L.fog.removeAttribute('filter');
     }
     // Highlights (redrawn when a different set is passed; the caller's arrows are cleared).
     const mk = Object.entries(marks).map(([k, v]) => [k, v, v?.size]);
