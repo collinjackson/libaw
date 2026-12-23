@@ -190,7 +190,9 @@ license).
   2026-12-20), a moddable Advance Wars clone in C++/Qt with JavaScript game data, its own AIs
   and an AWBW replay reader.
   - Terms: LGPL-3.0 for the code (copyleft); the game's art and sound are its own and are not used.
-  - Used for: nothing yet. Only its README, license and file list were read; no code copied.
+  - Used for: its built-in AI, built and run on a separate machine (not from this repo) as an
+    outside bot in map playtests, through our own adapter. Its source was read to write that
+    adapter. Nothing of its code or data is copied here.
 - **[AWBW Power Animation](https://github.com/agmccar/AWBW-Power-Animation)** by agm (Jargon on
   AWBW) (checked 2026-12-22), a userscript that plays Advance Wars 2-style CO power animations on AWBW.
   - Terms: MIT (Copyright (c) 2026 Jargon). Its art and sounds (a separate repository,
