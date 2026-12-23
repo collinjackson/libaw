@@ -53,6 +53,27 @@
 .p6 { --team: #2fb3b3; --team-dark: #1a6f6f; --team-light: #b8f0f0; }
 .p7 { --team: #8a6a4f; --team-dark: #4f3a28; --team-light: #e3cfbd; }
 .pn { --team: #c9ccd3; --team-dark: #7c818d; --team-light: #eef0f3; }
+/* An army override (?armies=, the Armies menu) with libaw's art: that AWBW country's colour (game.js COUNTRY_COLOURS). */
+.c-os { --team: #f05a28; --team-dark: #903618; --team-light: #facaba; }
+.c-bm { --team: #3a6fe0; --team-dark: #234386; --team-light: #c0d1f5; }
+.c-ge { --team: #3aa84a; --team-dark: #23652c; --team-light: #c0e3c5; }
+.c-yc { --team: #e8c020; --team-dark: #8b7313; --team-light: #f8ebb8; }
+.c-bh { --team: #6a5a8a; --team-dark: #403653; --team-light: #cfcada; }
+.c-rf { --team: #b02a2a; --team-dark: #6a1919; --team-light: #e6bbbb; }
+.c-gs { --team: #7a8a8a; --team-dark: #495353; --team-light: #d4dada; }
+.c-bd { --team: #9a6a3a; --team-dark: #5c4023; --team-light: #dfcfc0; }
+.c-ab { --team: #f09040; --team-dark: #905626; --team-light: #fadbc2; }
+.c-js { --team: #a0c040; --team-dark: #607326; --team-light: #e1ebc2; }
+.c-ci { --team: #3a90c0; --team-dark: #235673; --team-light: #c0dbeb; }
+.c-pc { --team: #f080b0; --team-dark: #904d6a; --team-light: #fad6e6; }
+.c-tg { --team: #40c0b0; --team-dark: #26736a; --team-light: #c2ebe6; }
+.c-pl { --team: #9050d0; --team-dark: #56307d; --team-light: #dbc7f0; }
+.c-ar { --team: #80c020; --team-dark: #4d7313; --team-light: #d6ebb8; }
+.c-wn { --team: #e0e0e0; --team-dark: #868686; --team-light: #f5f5f5; }
+.c-aa { --team: #4090f0; --team-dark: #265690; --team-light: #c2dbfa; }
+.c-ne { --team: #303040; --team-dark: #1d1d26; --team-light: #bdbdc2; }
+.c-sc { --team: #a0a0b0; --team-dark: #60606a; --team-light: #e1e1e6; }
+.c-uw { --team: #806040; --team-dark: #4d3a26; --team-light: #d6ccc2; }
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }

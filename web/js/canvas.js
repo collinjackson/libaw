@@ -6,13 +6,13 @@
 // the live SVG in a <foreignObject> covering the board, so it scales and zooms with everything
 // else. The page holds one element where it held one or more per tile.
 //
-// What it paints: <g> (with a transform, and a team class .p0 .. .p7 / .pn whose colours the
+// What it paints: <g> (with a transform, and a team class .p0 .. .p7 / .pn / .c-os ... whose colours the
 // sprites read), <use> of the page's sprite symbols, <image> (AWBW's art: drawn from an Image, so
 // no CORS is needed; animated GIFs show their first frame), nested <svg> regions of a sprite sheet,
 // and the capture counts' <rect> and <text>. Anything else is skipped.
 const SVGNS = 'http://www.w3.org/2000/svg';
 const XHTML = 'http://www.w3.org/1999/xhtml';
-const TEAM = /\b(p\d+|pn)\b/;
+const TEAM = /\b(p\d+|pn|c-[a-z]{2})\b/;   // a seat's palette, neutral, or an overriding army's (Board.teams)
 const MAX_PX = 4096;   // the canvas's longest side, in device pixels
 
 /** Whether this browser can draw a layer on a canvas (else the board keeps SVG). */

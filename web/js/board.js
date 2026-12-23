@@ -231,6 +231,12 @@ export class Board {
     return x >= 0 && y >= 0 && x < this.state.width && y < this.state.height ? [x, y] : null;
   }
 
+  /** The colour class of owner's units and buildings: .pn (neutral), Board.teams' (an army override
+   *  with libaw's art: {playerId: 'c-bm'}, style.css .c-*), else .p0 .. .p7 by place in turn order. */
+  teamClass(owner, order = this.order ?? []) {
+    return owner == null ? 'pn' : this.teams?.[owner] ?? `p${Math.max(0, order.indexOf(owner)) % 8}`;
+  }
+
   /** order: player ids in turn order (colour index). marks: {move: Set, attack: Set, pick: Set}.
    *  Incremental: the board's layers stay between draws and only what changed is touched. The
    *  terrain is drawn once per map (a building redrawn when its owner, capture or tile changes);
@@ -238,6 +244,7 @@ export class Board {
    *  unit's kind, owner or facing changes, so an animated GIF keeps playing across moves. */
   draw(state, { order = [], visible = null, marks = {}, selected = null, mirrorOdd = true } = {}) {
     this.state = state;
+    this.order = order;
     const s = this.svg;
     // Headroom above the top row, for sprites that stand taller than their tile and HP bars.
     // Kept for the map: never smaller than any state of it has needed, so a damaged unit stepping
@@ -261,9 +268,9 @@ export class Board {
       setBox(s, ...(this.zoom ?? full));
       s.style.aspectRatio = `${V.w} / ${V.h + head + foot}`;
     }
-    const cls = (owner) => (owner == null ? 'pn' : `p${Math.max(0, order.indexOf(owner)) % 8}`);
+    const cls = (owner) => this.teamClass(owner, order);
     // Anything that changes every tile's drawing starts the board afresh.
-    const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(','), this.canvas];
+    const look = [mapKey, this.tmap, this.art, this.hpBars, this.capCounts, order.join(','), this.canvas, JSON.stringify(this.teams ?? null)];
     let L = this.layers;
     // Weather: the art learns it first. A change redraws the terrain (AWBW's rain and snow tiles,
     // libaw's snow), never the units.

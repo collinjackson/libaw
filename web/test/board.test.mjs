@@ -7,6 +7,7 @@ import assert from 'assert/strict';
 class Node {
   constructor(tag) { this.tagName = tag; this.attrs = {}; this.childNodes = []; this.parentNode = null; this.style = {}; this.text = ''; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
   getAttribute(k) { return this.attrs[k] ?? null; }
   appendChild(c) { return this.insertBefore(c, null); }
   insertBefore(c, ref) {
@@ -233,4 +234,20 @@ console.log('game navigation and views ok');
   assert.equal(turned(), 0);
   fb.art = null;
   console.log('facing ok');
+}
+
+// An army override with libaw's art (Board.teams): that player's units and buildings take the
+// army's class (style.css .c-*) instead of their seat's; the others keep theirs.
+{
+  const t = new Board(new Node('svg'), tmap);
+  t.teams = { 2: 'c-bm' };
+  t.draw(state([{ id: 5, x: 0, y: 0 }, { id: 7, x: 1, y: 1, owner: 2 }], 2), { order: [1, 2] });
+  const g = (id) => t.layers.units.childNodes.find((n) => n.attrs['data-id'] === String(id));
+  assert.equal(g(5).attrs.class, 'unit p0');
+  assert.equal(g(7).attrs.class, 'unit c-bm');
+  assert.equal(t.teamClass(2), 'c-bm');
+  assert.equal(t.teamClass(1), 'p0');
+  assert.equal(t.teamClass(null), 'pn');
+  assert.ok(t.layers.terrain.all((n) => n.attrs.class?.includes('c-bm')).length, 'the city owned by 2 in its override colour');
+  console.log('board army override ok');
 }

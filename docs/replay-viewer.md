@@ -27,7 +27,8 @@ storyboard's address:
 The `sb` address is relative to the page (`web/`), or a full URL.
 
 Controls: **Play** runs the turn, the slider scrubs through it, and **Follow the action** zooms
-the camera onto each move. The art menu switches between libaw's own sprites and AWBW's.
+the camera onto each move. The art menu switches between libaw's own sprites and AWBW's. **Armies**
+redraws a player as another army, for contrast (`armies=` below).
 
 On the board: hover or tap a tile for its tip (a tap is one finger, still, under 300 ms); press and
 hold a unit for its ranges. Pinch (or a trackpad's pinch) zooms the board, one finger then pans
@@ -50,7 +51,7 @@ URL options:
 | `tip=0` | No tile tip: hovering or tapping a tile doesn't show its unit and terrain. |
 | `ghost=1` | Act out each step first, as the player's cursor and menus would (below). |
 | `damage=1` | With the ghost, show the damage box (damage and counter ranges) while the cursor is on an attack's target. Off by default: it's only up for a moment. |
-| `armies=bm,os` | With AWBW's art, draw each seat (in turn order) as that army instead of its own, like AWBW's army override for players who can't tell two armies apart. Leave one blank to keep it. |
+| `armies=bm,os` | Draw each seat (in turn order) as that AWBW army instead of its own, like AWBW's army override for players who can't tell two armies apart. Leave one blank to keep it (`,os`). `ID:code` names a player by id, or by seat number from 1 (`2:bm`). Codes are AWBW's (`os`, `bm`, `ge`, `yc`, `bh`, `rf`, `gs`, `bd`, `ab`, `js`, `ci`, `pc`, `tg`, `pl`, `ar`, `wn`, `aa`, `ne`, `sc`, `uw`). Works with both art sets: libaw's draws the player in that army's color. The **Armies** menus in the controls set it in place and keep it in the address; **High contrast** (1v1) picks Orange Star against Blue Moon. A host switches it without a reload: `postMessage({type: 'libaw-armies', armies: 'os,bm'})`. |
 | `ghostpace=K` | The ghost's segments K times as long (`0.5` twice as fast, `0` no ghost). |
 | `overlap=S` | Moves run at once, each S seconds after the one before (as fast-paced videos of a turn show them); a move whose tiles meet a running shot's waits for it, and attacks, captures and the rest stay one at a time. Shots hold only briefly. Ignored with `ghost=1`. |
 | `render=canvas` | Paint the terrain and the fog each on one `<canvas>` (in the board's SVG, covering what's on screen at the screen's resolution) instead of an SVG element or more per tile: a 50x50 map drops from thousands of elements to a handful. Units, HP bars, marks, the cursor and effects stay SVG. In canvas mode AWBW's animated terrain GIFs show their first frame. Benchmarks and pixel comparisons with the SVG board: `web/bench/`. |

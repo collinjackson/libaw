@@ -117,6 +117,7 @@
     <label><input id="hp" type="checkbox"> HP bars</label>
     <label title="CO power animations">Powers <select id="powanim"><option value="off">Off</option><option value="simple">Simple</option><option value="aw2">AWBW Power Animation</option></select></label>
     <a id="powcredit" class="powcredit" hidden target="_blank" rel="noopener"></a>
+    <span id="armies" class="armies" title="Draw a player as another army, for contrast (both art sets)"></span>
   </div>
 </div>
 <script type="module">
@@ -124,7 +125,7 @@ import { Replay, GHOST } from './js/replay.js';
 import { awbwLook } from './js/look.js';
 import { TILE, setBox } from './js/board.js';
 import { key, displayHp, hpUnknown, unitsByTile, buildingsByTile, terrainAt, weatherNow } from './js/logic.js';
-import { spriteId, AWBW_COUNTRIES } from './js/art.js';
+import { spriteId, AWBW_COUNTRY_NAMES, parseArmies, armiesFor, withArmies, armiesParam, HIGH_CONTRAST } from './js/art.js';
 import { segmentAt } from './js/story.js';
 import { Game, turnsOf, economy, viewers, pickViewer, engineView, COUNTRY_COLOURS, TEAM_COLOURS } from './js/game.js';
 import { PowerAnimator, powAnimMode, loadAw2, POWANIM_KEY, AW2_CREDIT } from './js/powanim.js';
@@ -193,10 +194,12 @@ if (Array.isArray(sb) || sb?.format === 'libaw-game' || q.has('game')) {
 }
 $('sprites').innerHTML = sprites;
 // ?armies=bm,os: draw each seat (in turn order) as that AWBW army instead of its own, as AWBW's
-// own army override does for players who can't tell two armies' colours apart. Blank keeps one.
-const armies = (q.get('armies') ?? '').split(',').map((c) => c.trim().toLowerCase());
-const armed = (s) => !armies.some((c) => AWBW_COUNTRIES[c]) ? s : { ...s, countries: { ...s.countries,
-  ...Object.fromEntries(s.start.players.map((p, i) => [p.id, armies[i]]).filter(([, c]) => AWBW_COUNTRIES[c])) } };
+// own army override does for players who can't tell two armies' colours apart. Blank keeps one;
+// ID:bm names a player by id (or 1-based seat). Both art sets: libaw's takes the army's colour
+// (style.css .c-*). The Armies menu sets it in place, as does a host's postMessage({type: 'libaw-armies', armies}).
+let armyText = q.get('armies') ?? '';
+const overOf = (s) => armiesFor(s.start.players, parseArmies(armyText));
+const armed = (s) => withArmies(s, overOf(s));
 $('art').value = q.get('art') || 'libaw';
 $('camera').checked = !!q.get('camera');
 $('anim').checked = q.get('anim') !== '0';
@@ -210,7 +213,7 @@ const name = (id) => sb.names?.[id] ?? `Player ${id}`;
 // (G.timeline()). window.__game and __replay.ready still come when the viewer is ready.
 if (G) {
   const order = sb.start.players.map((p) => p.id);
-  const colour = (id) => ($('art').value === 'awbw' ? COUNTRY_COLOURS[armed(sb).countries?.[id]] : null) ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
+  const colour = (id) => COUNTRY_COLOURS[overOf(sb)[id] ?? ($('art').value === 'awbw' ? sb.countries?.[id] : null)] ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
   const game = G.game;
   window.__gameInfo = Object.freeze({ total: game.total, index: game.index(G.at),
     timeline: () => game.turns.map((t, i) => ({ day: t.day, player: t.player, name: t.names?.[t.player] ?? String(t.player), colour: colour(t.player), size: game.size(i) + 1, gap: t.gap ?? 0 })) });
@@ -243,6 +246,8 @@ async function setup(t0 = 0) {
   rp = new Replay($('board'), sb, { data: { units, terrain, tmap }, art, camera: $('camera').checked, hpBars: $('hp').checked, capCounts: q.get('cap') === 'numbers', ghost: q.get('ghost') === '1', ghostPace, overlap: Number(q.get('overlap')) || 0, even: q.get('pad') === 'even', damageBox: q.get('damage') === '1', view: G?.view ?? null, render: renderMode });
   // &fade=1: units fade in as their sprites arrive even with capture=1 (a host's embed, not a recording).
   if (q.get('fade') === '1') rp.board.unitsFade = true;
+  // An army override with libaw's art: those players in that army's colour (AWBW's art takes it through armed()).
+  if (!art) rp.board.teams = Object.fromEntries(Object.entries(overOf(sb)).map(([id, c]) => [id, `c-${c}`]));
   if (rp.ghost) loadEngine().catch(() => null);
   rp.powAnim = powAnim; rp.powMode = powMode; powerReady(); showPowMode();   // its default follows the art
   // &cloud=1: a fog game shown whole gets a cloud over what the player to move can't see. A whole
@@ -368,7 +373,7 @@ function icon(vb, w, h) {
 function unitIcon(u, px) {
   const s = icon([0, 0, TILE, TILE], px, px);
   const g = document.createElementNS(SVGNS, 'g');
-  g.setAttribute('class', `unit p${Math.max(0, rp.order.indexOf(u.owner)) % 8}`);
+  g.setAttribute('class', `unit ${rp.board.teamClass(u.owner, rp.order)}`);
   s.appendChild(g);
   if (!rp.board.art?.unit?.(u, g, { x: 0, y: 0, size: TILE, flip: false })) {
     const use = document.createElementNS(SVGNS, 'use');
@@ -521,7 +526,7 @@ if (G) {
   G.playing = false;
   let clock = null, seq = 0, built = null, urlTimer = null;
   const order = sb.start.players.map((p) => p.id);
-  const colour = (id) => ($('art').value === 'awbw' ? COUNTRY_COLOURS[armed(sb).countries?.[id]] : null) ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
+  const colour = (id) => COUNTRY_COLOURS[overOf(sb)[id] ?? ($('art').value === 'awbw' ? sb.countries?.[id] : null)] ?? TEAM_COLOURS[Math.max(0, order.indexOf(id)) % 8];
   // Where each action of the current turn starts and ends on its timeline.
   const span = (j) => { const sh = rp.shots[j]; return [rp.tl.segs.find((g) => g.shot === sh)?.t0 ?? 0, rp.tl.segs.findLast((g) => g.shot === sh)?.t1 ?? 0]; };
   const stopClock = () => { if (clock) { clock.stop(); clock = null; } };
@@ -710,7 +715,7 @@ if (G) {
     if (rp) { rp.view = G.view; cloudStyle(); if (G.mid && !clock) renderAt(G.mid.t); else if (!clock) G.show(); else G.ui(); }
   };
   function timeline() {
-    const look = `${$('art').value}|${$('days').clientWidth}`;   // colours by art; labels by width
+    const look = `${$('art').value}|${armyText}|${$('days').clientWidth}`;   // colours by art and armies; labels by width
     if (built === look) return;
     built = look;
     const turns = $('turns'), days = $('days');
@@ -1001,6 +1006,46 @@ function setPowMode(m) {
 $('powanim').onchange = () => { try { localStorage.setItem(POWANIM_KEY, $('powanim').value); } catch {} setPowMode($('powanim').value); };
 addEventListener('message', (e) => { if (e.data?.type === 'libaw-powanim') setPowMode(String(e.data.mode)); });
 showPowMode();
+// The Armies menu: a country for each player ("Game's own" keeps theirs), and High contrast for a
+// 1v1. A change redraws in place at the same moment and goes in the address (&armies=), so a link
+// shares it.
+function setArmies(text, { url = true } = {}) {
+  armyText = String(text ?? '');
+  if (url) {
+    const u = new URL(location.href);
+    if (armyText) u.searchParams.set('armies', armyText); else u.searchParams.delete('armies');
+    history.replaceState(null, '', u);
+  }
+  showArmies();
+  if (rp) setup(lastT);
+}
+function showArmies() {
+  const box = $('armies'), players = sb.start.players, over = overOf(sb);
+  if (!box.childElementCount) {
+    box.append('Armies ');
+    for (const p of players) {
+      const sel = document.createElement('select');
+      sel.dataset.pid = p.id; sel.title = `${name(p.id)}'s army`; sel.setAttribute('aria-label', sel.title);
+      sel.append(new Option(`${name(p.id)}: game's own`, ''), ...Object.entries(AWBW_COUNTRY_NAMES).map(([k, n]) => new Option(n, k)));
+      sel.onchange = () => {
+        const o = { ...overOf(sb) };
+        for (const s of box.querySelectorAll('select')) if (s.value) o[s.dataset.pid] = s.value; else delete o[s.dataset.pid];
+        setArmies(armiesParam(players, o));
+      };
+      box.append(sel);
+    }
+    if (players.length === 2) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.id = 'armies-contrast'; b.textContent = 'High contrast';
+      b.title = `${AWBW_COUNTRY_NAMES[HIGH_CONTRAST[0]]} against ${AWBW_COUNTRY_NAMES[HIGH_CONTRAST[1]]}`;
+      b.onclick = () => setArmies(HIGH_CONTRAST.join(','));
+      box.append(b);
+    }
+  }
+  for (const s of box.querySelectorAll('select')) s.value = over[s.dataset.pid] ?? '';
+}
+showArmies();
+addEventListener('message', (e) => { if (e.data?.type === 'libaw-armies') setArmies(e.data.armies, { url: false }); });
 $('art').onchange = $('camera').onchange = $('anim').onchange = $('shoals').onchange = $('hp').onchange = setup;
 $('scrub').oninput = () => { if (stop) { stop(); stop = null; $('btn-play').textContent = 'Play'; } renderAt((rp.duration * $('scrub').value) / 1000); };
 $('btn-play').onclick = () => {
@@ -1047,6 +1092,8 @@ window.__replay = {
     return this.render;
   },
   hideTip: () => hideTip(),
+  // The army override (&armies=), read or set in place (also postMessage({type: 'libaw-armies', armies})).
+  get armies() { return armyText; }, setArmies: (text) => setArmies(text, { url: false }),
   // Zoom for a page around the viewer: by a factor about the board's middle, or back to the whole
   // board. A 'libaw-zoom' event on this window says when it goes in or out of zoom.
   zoomBy(f) {

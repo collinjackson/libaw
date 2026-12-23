@@ -126,3 +126,26 @@ console.log('art badges ok');
   delete globalThis.Image;
 }
 console.log('art overhang ok');
+
+// Army overrides (?armies=): by seat, by player id or seat number, unknown codes dropped.
+{
+  const { parseArmies, armiesFor, withArmies, armiesParam } = await import('../js/art.js');
+  const players = [{ id: 701 }, { id: 702 }, { id: 703 }];
+  assert.deepEqual(parseArmies('bm,OS'), [[0, 'bm'], [1, 'os']]);
+  assert.deepEqual(parseArmies(',os'), [[1, 'os']]);
+  assert.deepEqual(parseArmies('zz,'), []);
+  assert.deepEqual(parseArmies(''), []);
+  assert.deepEqual(armiesFor(players, parseArmies('bm,,ge')), { 701: 'bm', 703: 'ge' });
+  assert.deepEqual(armiesFor(players, parseArmies('702:bh')), { 702: 'bh' });
+  assert.deepEqual(armiesFor(players, parseArmies('1:ge,3:yc')), { 701: 'ge', 703: 'yc' });   // seat numbers
+  assert.deepEqual(armiesFor(players, parseArmies('9:ge,bm,bm,bm,bm')), { 702: 'bm', 703: 'bm' });   // no seat 9, no 4th seat
+  const sb = { countries: { 701: 'os', 702: 'os' }, start: { players } };
+  assert.deepEqual(withArmies(sb, { 702: 'bm' }).countries, { 701: 'os', 702: 'bm' });
+  assert.equal(sb.countries[702], 'os');   // not changed in place
+  assert.equal(withArmies(sb, {}), sb);
+  assert.equal(armiesParam(players, { 702: 'bm' }), ',bm');
+  assert.equal(armiesParam(players, { 701: 'os', 703: 'ge' }), 'os,,ge');
+  assert.equal(armiesParam(players, {}), '');
+  // A round trip: the menu's param gives back the same override.
+  assert.deepEqual(armiesFor(players, parseArmies(armiesParam(players, { 703: 'pc' }))), { 703: 'pc' });
+}

@@ -540,8 +540,7 @@ export class Replay {
   /** A unit sprite in a menu row: the art set's (AWBW's, hotlinked) or libaw's own. */
   menuIcon(kind, owner, x, y, size, parent) {
     const u = { id: -1, kind, owner, x: x / TILE, y: y / TILE, hp: { lo: 100, hi: 100 }, moved: false, cargo: [] };
-    const idx = Math.max(0, this.order.indexOf(owner)) % 8;
-    const g = el('g', { class: `unit p${idx}` }, parent);
+    const g = el('g', { class: `unit ${this.board.teamClass(owner, this.order)}` }, parent);
     const box = { x, y, size, flip: false };
     if (this.art?.unit?.(u, g, box)) return;
     el('use', { href: `#u-${kind.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`, x, y, width: size, height: size }, g);

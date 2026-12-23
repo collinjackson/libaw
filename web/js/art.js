@@ -30,6 +30,58 @@ export const AWBW_COUNTRIES = {
   ne: 'noireclipse', sc: 'silverclaw', uw: 'umberwilds',
 };
 
+/** AWBW's country names, by code, for menus. */
+export const AWBW_COUNTRY_NAMES = {
+  os: 'Orange Star', bm: 'Blue Moon', ge: 'Green Earth', yc: 'Yellow Comet', bh: 'Black Hole', rf: 'Red Fire',
+  gs: 'Grey Sky', bd: 'Brown Desert', ab: 'Amber Blossom', js: 'Jade Sun', ci: 'Cobalt Ice', pc: 'Pink Cosmos',
+  tg: 'Teal Galaxy', pl: 'Purple Lightning', ar: 'Acid Rain', wn: 'White Nova', aa: 'Azure Asteroid',
+  ne: 'Noir Eclipse', sc: 'Silver Claw', uw: 'Umber Wilds',
+};
+
+/** An army override as the viewer's ?armies= gives it: "bm,os" (each seat in turn order; a blank
+ *  keeps that seat's own) or "ID:bm,ID:os" (a player id, else a 1-based seat number, then a code;
+ *  the two forms mix). Unknown codes are dropped. Returns [[key, code]], key a seat index (number,
+ *  0-based) for the plain form and the text before the colon for the other. */
+export function parseArmies(text) {
+  const out = [];
+  String(text ?? '').split(',').forEach((part, i) => {
+    const [a, b] = part.includes(':') ? part.split(':') : [null, part];
+    const code = String(b ?? '').trim().toLowerCase();
+    if (!AWBW_COUNTRIES[code]) return;
+    out.push([a == null ? i : a.trim(), code]);
+  });
+  return out;
+}
+
+/** The override for each player of a storyboard's start ({playerId: code}), from parseArmies'
+ *  entries: a key naming a player id is that player, else a 1-based seat number. */
+export function armiesFor(players, entries) {
+  const ids = (players ?? []).map((p) => p.id), o = {};
+  for (const [k, code] of entries) {
+    const id = typeof k === 'number' ? ids[k] : ids.find((x) => String(x) === k) ?? (/^\d+$/.test(k) ? ids[Number(k) - 1] : undefined);
+    if (id !== undefined) o[id] = code;
+  }
+  return o;
+}
+
+/** A storyboard with its countries overridden (armiesFor's map); the same object when none apply. */
+export function withArmies(sb, over) {
+  if (!over || !Object.keys(over).length) return sb;
+  return { ...sb, countries: { ...sb.countries, ...over } };
+}
+
+/** The armies param for an override map ({playerId: code}), in the plain form by seat: "bm,os",
+ *  blanks for seats kept, trailing blanks cut; '' for none. */
+export function armiesParam(players, over) {
+  const v = (players ?? []).map((p) => over?.[p.id] ?? '');
+  while (v.length && !v.at(-1)) v.pop();
+  return v.join(',');
+}
+
+/** Two armies far apart in colour for a 1v1, as AWBW players pick for contrast: Orange Star and
+ *  Blue Moon. */
+export const HIGH_CONTRAST = ['os', 'bm'];
+
 /** The countries whose AWBW unit sprites face left; the rest face right (read off each country's
  *  Anti-Air guns). AWBW draws them as they are, so a map's sides don't always face each other. */
 export const AWBW_FACES_LEFT = new Set(['bm', 'yc', 'bh', 'rf', 'ab', 'pc', 'tg', 'ar', 'ne', 'sc']);
