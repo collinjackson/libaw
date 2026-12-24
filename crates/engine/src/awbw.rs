@@ -252,7 +252,9 @@ pub fn state_from(turn: &Value) -> State {
         haunted: items(&gs["haunted"]).into_iter()
             .filter(|p| p[0].is_number() && p[1].is_number())
             .map(|p| (num(&p[0]) as u16, num(&p[1]) as u16)).collect(),
-        unit_limit: crate::state::default_unit_limit(),
+        // A game's unit limit (libaw's own key, as "haunted"): AWBW's per-player cap, which the
+        // replay's turn files don't carry; a referee or client that knows the setting adds it.
+        unit_limit: gs["unit_limit"].as_u64().filter(|&n| n > 0).map(|n| n as u32).or_else(crate::state::default_unit_limit),
         capture_limit: None,
         quotas: vec![], campaign: None,
         deletes: false,
@@ -436,6 +438,11 @@ pub fn to_turn_json(s: &State, template: &Value) -> Value {
         h.sort();
         h.dedup();
         gs.insert("haunted".into(), json!(h));
+    }
+    // The unit limit (libaw's own key), only when the game has one.
+    match s.unit_limit {
+        Some(n) => { gs.insert("unit_limit".into(), json!(n)); }
+        None => { gs.remove("unit_limit"); }
     }
     // Fog: AWBW's grid of the player to move's vision ([x][y] counts); "" without fog.
     let fog = if s.fog {

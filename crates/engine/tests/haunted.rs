@@ -176,3 +176,22 @@ fn ghost_units_haunt_the_production_tiles_they_stand_on() {
     none["Predeployed Units"].as_array_mut().unwrap().retain(|u| matches!(u["Country Code"].as_str(), Some("os" | "bm")));
     assert!(ghost_units(&none).is_empty() && haunted_from_map(&none).is_empty());
 }
+
+/// The unit limit travels in turn files as libaw's own key, like the haunted tiles (16 FFA Storm
+/// Atoll test games play with AWBW's 100-unit limit); without one, files are as they were.
+#[test]
+fn the_unit_limit_travels_in_turn_files() {
+    let (mut s, base) = position();
+    let plain = to_turn_json(&s, &json!({}));
+    assert!(plain["gameState"].get("unit_limit").is_none());
+    assert_eq!(state_from(&plain).unit_limit, None);
+    let me = s.current;
+    let have = s.units.values().filter(|u| u.owner == me).count() as u32;
+    s.unit_limit = Some(have);
+    let back = state_from(&to_turn_json(&s, &json!({})));
+    assert_eq!(back.unit_limit, Some(have));
+    // At the limit the mover's Base builds nothing.
+    assert!(!legal_actions(&back).iter().any(|a| matches!(a, Action::Build { at, .. } if *at == base)));
+    s.unit_limit = Some(have + 1);
+    assert!(legal_actions(&state_from(&to_turn_json(&s, &json!({})))).iter().any(|a| matches!(a, Action::Build { at, .. } if *at == base)));
+}
