@@ -81,8 +81,14 @@ Where libaw's rules and data come from, under what terms, and what each is used 
     `AWBWConfigManager.cs`. It is a playback viewer, not a rules engine. No code or assets taken.
 
 Not used, by rule: `carsonhu/awbw-ai` (clean room, see
-[CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)) and `DefendPeace` (no
-license).
+[CLAUDE.md](https://github.com/collinjackson/libaw/blob/main/CLAUDE.md)).
+- **[DefendPeace](https://github.com/ThislsAUsername/DefendPeace)** (a Java Advance Wars clone, checked
+  2026-12-24).
+  - Terms: MIT since 2026-11-15 (its LICENSE file, the standard text with the year and name left as
+    placeholders). It had no license when first checked. Its `res/` art and audio are Nintendo's and
+    are never stored here.
+  - Used for: reading its AI (`src/AI/`, e.g. the JakeMan AI) to judge whether it can become an open
+    bot for the arena. Nothing copied yet; anything adapted keeps its MIT notice.
 - **[awbw-functional-tests](https://github.com/advancewarsbyweb/awbw-functional-tests)** (AWBW's
   public Cypress suite, checked 2026-11-29).
   - Terms: no license. There's no LICENSE file, `package.json` has no `license` field, and GitHub
