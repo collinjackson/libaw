@@ -199,6 +199,15 @@ Not used, by rule: `carsonhu/awbw-ai` (clean room, see
   - Used for: its built-in AI, built and run on a separate machine (not from this repo) as an
     outside bot in map playtests, through our own adapter. Its source was read to write that
     adapter. Nothing of its code or data is copied here.
+  - Also: its Normal AI and standard production are ported to Rust as a separate LGPL-3.0 arena bot,
+    [commanderwars-rs](https://github.com/collinjackson/commanderwars-rs) (from 3205ace). Nothing of it
+    is in libaw.
+- **[TheMasterCreed/Commander_Wars](https://github.com/TheMasterCreed/Commander_Wars)** by
+  TheMasterCreed (checked 2026-12-24), a fork with the Counterpoint production planner and the
+  experimental "Creedfish" coordinated AI branches.
+  - Terms: LGPL-3.0, as upstream.
+  - Used for: four small Normal-AI fixes ported into commanderwars-rs (credited there); Creedfish
+    read and measured as an outside bot on a separate machine. Nothing of it is in libaw.
 - **[AWBW Power Animation](https://github.com/agmccar/AWBW-Power-Animation)** by agm (Jargon on
   AWBW) (checked 2026-12-22), a userscript that plays Advance Wars 2-style CO power animations on AWBW.
   - Terms: MIT (Copyright (c) 2026 Jargon). Its art and sounds (a separate repository,
