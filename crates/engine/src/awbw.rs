@@ -160,6 +160,16 @@ pub fn haunted_from_map(map: &Value) -> Vec<(u16, u16)> {
     out
 }
 
+/// A player's team: `players_team`, or the player's own id when it has none. AWBW gives each
+/// player of a no-team game its own id as the team; a player left on team None in a teams game
+/// may come with an empty, "None" or "0" team instead, and two such players are not allies.
+pub fn team_of(p: &Value) -> String {
+    match p["players_team"].as_str().map(str::trim) {
+        Some(t) if !t.is_empty() && !t.eq_ignore_ascii_case("none") && t != "0" => t.to_string(),
+        _ => num(&p["players_id"]).to_string(),
+    }
+}
+
 pub fn state_from(turn: &Value) -> State {
     let gs = &turn["gameState"];
     let mut terrain_cells = vec![];
@@ -217,8 +227,7 @@ pub fn state_from(turn: &Value) -> State {
         .into_iter()
         .map(|p| Player {
             id: num(&p["players_id"]) as u32,
-            team: p["players_team"].as_str().map(str::to_string)
-                .unwrap_or_else(|| num(&p["players_id"]).to_string()),
+            team: team_of(p),
             // A CO name the table doesn't know plays as No CO (no abilities), as before.
             co: p["co_name"].as_str().and_then(crate::data::Co::from_name)
                 .unwrap_or(crate::data::Co::NoCO),
@@ -727,5 +736,17 @@ mod turn_file_tests {
         let back = super::state_from(&t);
         assert_eq!(back.units.len(), s.units.len());
         assert_eq!(back.terrain, s.terrain);
+    }
+
+    #[test]
+    fn a_player_without_a_team_is_its_own_team() {
+        use serde_json::json;
+        let team = |t: serde_json::Value| super::team_of(&json!({"players_id": 42, "players_team": t}));
+        for none in [json!(""), json!("  "), json!(null), json!("None"), json!("none"), json!("0")] {
+            assert_eq!(team(none.clone()), "42", "{none}");
+        }
+        assert_eq!(super::team_of(&json!({"players_id": 42})), "42");
+        assert_eq!(team(json!("A")), "A");
+        assert_eq!(team(json!("3899992")), "3899992");
     }
 }
