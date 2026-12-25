@@ -54,6 +54,10 @@ public AWBW game ID), and the change in replay match rate when it was measured.
   of failing with "N snapshots but N+1 turns". An End whose turn-change info is an error message
   and a Build of a null unit also become lost actions. In a sample of 2,900 games from August
   2024 on, this made 8 more games checkable.
+- Replay zips where a booted player's turn has a snapshot but no line of actions: every later turn
+  was read against the wrong snapshot when the counts still fit (one snapshot more than turns, as
+  in a game still going). Turns are now matched by player and day, not only counted. In a sample of
+  40 finished free-for-alls with many players, this changed 15.
 
 ## [0.2.0] - 2026-12-20
 

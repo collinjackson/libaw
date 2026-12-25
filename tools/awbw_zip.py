@@ -548,11 +548,15 @@ def finished(turns):
 def align(states, turns):
     """The turns of actions, one per snapshot: a turn in which nothing was recorded (seen in long
     team games, a player's turn ended for them) has a snapshot but no line of actions. Each line
-    is matched to its snapshot by (day, player); a snapshot with no line gets an empty turn."""
+    is matched to its snapshot by (day, player); a snapshot with no line gets an empty turn.
+    The counts alone don't show it: a game normally has one snapshot more than turns while it goes
+    on, and so does a finished one that lost a booted player's turn."""
     keys = [(int(st.get("day") or 0), int(st.get("turn") or 0)) for st in states]
-    if len(states) in (len(turns), len(turns) + 1) or not all(k[1] for k in keys):
-        return turns
     entries = turns.entries if isinstance(turns, Turns) else list(turns)
+    if not all(k[1] for k in keys):
+        return turns
+    if len(states) in (len(turns), len(turns) + 1) and all(k == (e[1], e[0]) for k, e in zip(keys, entries)):
+        return turns
     out, j = [], 0
     for i, (day, pid) in enumerate(keys):
         if j < len(entries) and (entries[j][1], entries[j][0]) == (day, pid):

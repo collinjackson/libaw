@@ -58,5 +58,42 @@ class SplitTurns(unittest.TestCase):
         self.assertIs(awbw_zip.rejoin(states, turns), turns)
 
 
+class MissingTurns(unittest.TestCase):
+    """Made-up games of players 1, 2 and 3; snapshots are (day, player), lines (player, day, actions)."""
+    MV = [{"action": "Move"}]
+
+    def align(self, states, lines):
+        turns = awbw_zip.Turns([(p, d, self.MV) for p, d in lines])
+        return turns, awbw_zip.align([{"day": d, "turn": p} for d, p in states], turns)
+
+    def check(self, states, lines, empty):
+        _, out = self.align(states, lines)
+        n = len(out)
+        self.assertEqual([out.key(i) for i in range(n)], [(p, d) for d, p in states[:n]])
+        self.assertEqual([i for i in range(n) if out[i][2] == []], empty)
+        return n
+
+    def test_a_booted_turn_does_not_shift_the_turns_after_it(self):
+        # Player 2 is booted on day 1: a snapshot and no line, so one snapshot more than lines.
+        self.assertEqual(self.check([(1, 1), (1, 2), (1, 3), (2, 1), (2, 3)], [(1, 1), (3, 1), (1, 2), (3, 2)], [1]), 5)
+
+    def test_a_booted_turn_in_a_game_still_going(self):
+        # The last snapshot is the turn being played: it gets no turn of actions.
+        self.assertEqual(self.check([(1, 1), (1, 2), (1, 3), (2, 1), (2, 3)], [(1, 1), (3, 1), (1, 2)], [1]), 4)
+
+    def test_two_booted_turns(self):
+        self.assertEqual(self.check([(1, 1), (1, 2), (1, 3), (2, 1), (3, 1)], [(1, 1), (1, 2), (1, 3)], [1, 2]), 5)
+
+    def test_turns_that_line_up_are_left_alone(self):
+        states = [(1, 1), (1, 2), (1, 3), (2, 1)]
+        for lines in ([(1, 1), (2, 1), (3, 1)], [(1, 1), (2, 1), (3, 1), (1, 2)]):
+            turns, out = self.align(states, lines)
+            self.assertIs(out, turns)
+
+    def test_turns_that_match_no_snapshot_are_left_alone(self):
+        turns, out = self.align([(1, 1), (1, 2), (1, 3)], [(1, 1), (9, 1)])
+        self.assertIs(out, turns)
+
+
 if __name__ == "__main__":
     unittest.main()
