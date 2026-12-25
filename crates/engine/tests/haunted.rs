@@ -195,3 +195,26 @@ fn the_unit_limit_travels_in_turn_files() {
     s.unit_limit = Some(have + 1);
     assert!(legal_actions(&state_from(&to_turn_json(&s, &json!({})))).iter().any(|a| matches!(a, Action::Build { at, .. } if *at == base)));
 }
+
+/// Published referee records commit to `view::state_hash`, so `haunted`, added after them, is left
+/// out of the hash while it's empty: the hash of a state without haunted tiles is the one libaw gave
+/// before the field existed (its JSON without the key). A haunted tile changes it.
+#[test]
+fn an_empty_haunted_list_leaves_the_state_hash_as_before() {
+    let (mut s, base) = position();
+    let fnv = |bytes: &[u8]| {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        format!("{h:016x}")
+    };
+    let json = String::from_utf8(serde_json::to_vec(&s).unwrap()).unwrap();
+    assert!(json.ends_with(",\"haunted\":[]}"), "haunted is last in State");
+    let before = format!("{}}}", &json[..json.len() - ",\"haunted\":[]}".len()]);
+    assert_eq!(libaw::view::state_hash(&s), fnv(before.as_bytes()));
+    s.haunted.push(base);
+    assert_ne!(libaw::view::state_hash(&s), fnv(before.as_bytes()));
+    assert_eq!(libaw::view::state_hash(&s), fnv(&serde_json::to_vec(&s).unwrap()));
+}

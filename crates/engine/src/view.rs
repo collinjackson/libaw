@@ -10,8 +10,18 @@ use alloc::collections::BTreeMap;
 /// One frame of a game log: the position after an action.
 /// A short stable fingerprint of the whole state (FNV-1a over its JSON), so a game log
 /// reader can tell positions apart and match a frame to a saved state.
+///
+/// Published referee records (libaw-arena `arena rerun`) commit to these hashes, so a field added
+/// to `State` must not change the hash of a state that doesn't use it: a new field is left out of
+/// the hashed JSON while it has its default value, and old records keep verifying. So far that's
+/// `haunted` (2026-12-13), last in the struct.
 pub fn state_hash(s: &State) -> String {
-    let bytes = serde_json::to_vec(s).unwrap_or_default();
+    let mut bytes = serde_json::to_vec(s).unwrap_or_default();
+    const NONE_HAUNTED: &[u8] = b",\"haunted\":[]}";
+    if s.haunted.is_empty() && bytes.ends_with(NONE_HAUNTED) {
+        bytes.truncate(bytes.len() - NONE_HAUNTED.len());
+        bytes.push(b'}');
+    }
     let mut h: u64 = 0xcbf29ce484222325;
     for b in bytes {
         h ^= b as u64;
