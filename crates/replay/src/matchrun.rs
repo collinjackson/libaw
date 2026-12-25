@@ -79,7 +79,7 @@ impl Agent {
                 Ok(v)
             }
             Agent::Http { url, bot, agent } => {
-                let body = json!({"player_id": s.current, "seed": seed, "game": game, "bot": bot, "powers": s.powers, "dives": s.dives, "banned": s.banned, "state": to_turn_json(s, template)});
+                let body = json!({"player_id": s.current, "seed": seed, "game": game, "bot": bot, "powers": s.powers, "dives": s.dives, "seams": s.seams, "banned": s.banned, "state": to_turn_json(s, template)});
                 let mut r = agent.post(format!("{url}/act")).send_json(&body).map_err(|e| format!("http: {e}"))?;
                 r.body_mut().read_json::<Value>().map_err(|e| format!("bad json: {e}"))
             }
@@ -211,6 +211,11 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
     // sight are already left out of its view (fog::player_view).
     if std::env::var("MATCH_DIVES").is_ok() {
         s.dives = true;
+    }
+    // MATCH_SEAMS=1: units may attack Pipe Seams, as on AWBW (default off: contract v1 has no
+    // attack_seam). Bots are told through the request's "seams" field.
+    if std::env::var("MATCH_SEAMS").is_ok() {
+        s.seams = true;
     }
     // MATCH_CO=Name: every player plays that CO (a mirror match, for self-play on one CO).
     if let Ok(v) = std::env::var("MATCH_CO") {
