@@ -35,6 +35,56 @@ jobs:
             out/logs
             out/selfplay.txt
           retention-days: 14
+  published-rerun:
+    # Published rated games must keep verifying: libaw-arena's `arena rerun`, built on this libaw,
+    # replays a season-0 referee record (made with an older libaw) and checks every state hash it
+    # commits to; libaw-arena's rerun tests play a fresh game with its referee on this libaw and rerun
+    # it. A change to State that moves the hash of states that don't use it fails here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SEASON: https://battle-lab-yhdhzp5hlq-uc.a.run.app/arena-season/0
+      GAMES: "9000000001:1 9000001791:2"   # game:verified seat
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: libaw
+      - uses: actions/checkout@v4
+        with:
+          repository: collinjackson/libaw-arena
+          path: arena
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: arena/sealed/go.mod
+          cache: false
+      - name: Rust (libaw-arena's pinned toolchain)
+        run: cd arena && rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: arena
+      - name: Build arena on this libaw; its rerun tests
+        run: |
+          cd arena
+          sed -i 's#^libaw = { git = "https://github.com/collinjackson/libaw"#libaw = { path = "../../../libaw/crates/engine"#' crates/arena/Cargo.toml crates/abi/Cargo.toml
+          cargo build --release --bin arena
+          cargo test --release -p libaw-arena --test rerun
+      - uses: actions/cache@v4
+        with:
+          path: rerun-data
+          key: rerun-data-${{ env.GAMES }}
+      - name: Rerun published rated games
+        run: |
+          (cd arena/sealed && go build -o /tmp/verify ./verify)
+          mkdir -p rerun-data
+          for gs in $GAMES; do
+            g=${gs%:*}; seat=${gs#*:}
+            for f in records/$g.json transcripts/$g-$seat.json transcripts/$g.jwks.json; do
+              [ -s "rerun-data/$(basename "$f")" ] || curl -fsS --retry 3 -o "rerun-data/$(basename "$f")" "$SEASON/$f"
+            done
+            ./arena/target/release/arena rerun rerun-data/$g.json --transcript $seat=rerun-data/$g-$seat.json \
+              --jwks rerun-data/$g.jwks.json --verify /tmp/verify | tail -1 | tee /tmp/r
+            grep -qx "RESULT: OK" /tmp/r
+          done
   replay-fidelity:
     # Engine vs recorded AWBW games (private libaw-data repo, read by deploy key).
     runs-on: ubuntu-latest
