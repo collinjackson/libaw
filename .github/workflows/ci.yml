@@ -81,8 +81,9 @@ jobs:
             for f in records/$g.json transcripts/$g-$seat.json transcripts/$g.jwks.json; do
               [ -s "rerun-data/$(basename "$f")" ] || curl -fsS --retry 3 -o "rerun-data/$(basename "$f")" "$SEASON/$f"
             done
-            ./arena/target/release/arena rerun rerun-data/$g.json --transcript $seat=rerun-data/$g-$seat.json \
-              --jwks rerun-data/$g.jwks.json --verify /tmp/verify | tail -1 | tee /tmp/r
+            # From the arena checkout: rerun finds sealed/ (LOADERS, verify) from the current directory.
+            (cd arena && ./target/release/arena rerun ../rerun-data/$g.json --transcript $seat=../rerun-data/$g-$seat.json \
+              --jwks ../rerun-data/$g.jwks.json --verify /tmp/verify) | tail -1 | tee /tmp/r
             grep -qx "RESULT: OK" /tmp/r
           done
   replay-fidelity:
