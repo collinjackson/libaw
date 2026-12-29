@@ -482,16 +482,7 @@ pub fn power_effects_at(s: &mut State, pid: PlayerId, kind: impl crate::data::As
             }
         }
     }
-    if e.moves != 0 {
-        let own: Vec<UnitId> = s.units.values().filter(|u| u.owner == pid && co::moves_apply(u.kind, e.moves_for)
-            // Recorded games: class-specific bonuses (Sami, Jess, Max, Jake) skip carried
-            // units; whole-army ones (Koal, Adder, Andy) include them.
-            && (e.moves_for == "all" || u.carried_by.is_none())).map(|u| u.id).collect();
-        for id in own {
-            let m = crate::rules::movement_range(s, &s.units[&id]) as i32 + e.moves;
-            s.move_override.insert(id, m.max(0) as u32);
-        }
-    }
+    power_moves(s, pid, kind);
     if e.urban_loss != 0 {
         let hit: Vec<UnitId> = s.units.values()
             .filter(|u| !s.allied(u.owner, pid) && u.carried_by.is_none() && s.buildings.get(&(u.x, u.y)).is_some_and(|b| {
@@ -532,6 +523,20 @@ pub fn power_effects_at(s: &mut State, pid: PlayerId, kind: impl crate::data::As
         s.weather = w;
     }
     true
+}
+
+/// The extra movement a power gives its owner's units, as `State::move_override`. A turn file doesn't
+/// carry it, so a state read from one while a power is on needs this before its legal actions are listed.
+pub fn power_moves(s: &mut State, pid: PlayerId, kind: impl crate::data::AsPower) {
+    let Some(e) = co::instant(co_of(s, pid), kind.as_power()).filter(|e| e.moves != 0) else { return };
+    let own: Vec<UnitId> = s.units.values().filter(|u| u.owner == pid && co::moves_apply(u.kind, e.moves_for)
+        // Recorded games: class-specific bonuses (Sami, Jess, Max, Jake) skip carried
+        // units; whole-army ones (Koal, Adder, Andy) include them.
+        && (e.moves_for == "all" || u.carried_by.is_none())).map(|u| u.id).collect();
+    for id in own {
+        let m = crate::rules::movement_range(s, &s.units[&id]) as i32 + e.moves;
+        s.move_override.insert(id, m.max(0) as u32);
+    }
 }
 
 /// Sasha's War Bonds: funds worth half the damage she deals, at the victim's price to its

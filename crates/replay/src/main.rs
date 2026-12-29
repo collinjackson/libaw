@@ -19,6 +19,7 @@
 
 
 use libaw::awbw::*;
+mod legal;
 mod mapcheck;
 mod mapedit;
 mod matchrun;
@@ -1927,6 +1928,21 @@ fn main() {
         let f = args.get(2).expect("usage: awbw-replay --map-check MAP.json");
         let v: Value = serde_json::from_str(&std::fs::read_to_string(f).expect("read map")).unwrap_or(Value::Null);
         println!("{}", mapcheck::check(&v));
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--legal") {
+        // awbw-replay --legal: a turn file on stdin; the legal actions of the player to move, with what
+        // each build costs and each attack may do, on stdout (legal.rs).
+        use std::io::Read;
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).expect("read stdin");
+        match serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()).and_then(|v| legal::answer(&v)) {
+            Ok(v) => println!("{v}"),
+            Err(e) => {
+                eprintln!("--legal: {e}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if args.get(1).map(String::as_str) == Some("--match") {

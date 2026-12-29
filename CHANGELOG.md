@@ -39,6 +39,9 @@ public AWBW game ID), and the change in replay match rate when it was measured.
 
 ### Tools and APIs
 
+- `awbw-replay --legal`: a turn file on stdin gives the legal actions of the player to move, with each
+  build's cost and each attack's damage and counter ranges, or the position after one of them. For
+  servers that offer a bot choices rather than ask it for an action.
 - Match runner (`awbw-replay --match`): `MATCH_STRIKES=FILE` writes one JSON line per refused
   reply (an illegal action, or an agent error): the seat, day, storyboard turn and step, the
   engine's reason, the action sent, the number of legal actions and the turn file the agent saw.
