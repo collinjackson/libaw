@@ -43,6 +43,12 @@ public AWBW game ID), and the change in replay match rate when it was measured.
   reply (an illegal action, or an agent error): the seat, day, storyboard turn and step, the
   engine's reason, the action sent, the number of legal actions and the turn file the agent saw.
   For tracking down where a bot's rules disagree with the engine's.
+- Match runner: `MATCH_ILLEGAL_WAITS=1` keeps a bot's turn going after an illegal action (off by
+  default, and then nothing changes). An illegal move makes its unit wait, at the end of the path
+  it asked for when it may stop there, else in place; an illegal build or power is ignored and the
+  bot is asked again. The 6th illegal answer in a turn ends it. Each is still counted and in
+  `MATCH_STRIKES`, with what the referee did (`did`) and where in the turn's storyboard
+  (`story_step`).
 - Replay zips (`tools/awbw_zip.py`) with the word `Array` where an action should be (AWBW lost
   the action when it saved the replay; seen in games from 2022 to January 2024, e.g. 995769)
   now read: the action becomes `{"action": "Lost"}` and the checker skips that one turn ("the

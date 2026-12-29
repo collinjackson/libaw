@@ -24,12 +24,20 @@
 //! `{"seat", "player", "day", "turn", "step", "kind": "illegal"|"error", "message", "action",
 //! "legal", "state"}`: turn is the storyboard line, step the action within it, action the reply
 //! (null on an error), legal the number of legal actions, state the turn file the agent was sent.
+//! MATCH_ILLEGAL_WAITS=1: an illegal action doesn't end the turn (default off: it does). An illegal
+//! move makes its unit wait: at the end of the path it asked for when the path is legal and the unit
+//! may stop there, else where it stands. With no unit to wait (an illegal build or power, or a unit
+//! that can't act), nothing changes and the agent is asked again. This is for the first 5 illegal
+//! answers of a turn; the 6th ends it, as do a reply that isn't an action and an agent error. All are
+//! still counted, and each MATCH_STRIKES line also has `"did": "waited"|"ignored"|"ended"` and
+//! `"story_step"`: the storyboard steps the turn had by then, a wait's own included (null without
+//! MATCH_STORYBOARD).
 //!
 //! One JSON line per game goes to stdout; with SELFPLAY_LOG_DIR set,
 //! a viewer log per game too; with POSITIONS_LOG=FILE.jsonl, value-model training rows (each
 //! turn start's army by kind, funds, properties, meter per side, plus the game's winner).
 
-use libaw::actions::Action;
+use libaw::actions::{Action, Then};
 use libaw::awbw::*;
 use libaw::sim;
 use libaw::*;
@@ -84,6 +92,51 @@ impl Agent {
                 r.body_mut().read_json::<Value>().map_err(|e| format!("bad json: {e}"))
             }
         }
+    }
+}
+
+/// With MATCH_ILLEGAL_WAITS, how many illegal answers a turn may have before the next one ends it.
+const ILLEGAL_A_TURN: u32 = 5;
+/// Actions in a turn before the referee ends it.
+const ACTIONS_A_TURN: u32 = 300;
+
+/// What MATCH_ILLEGAL_WAITS does with an illegal answer.
+#[derive(Debug, PartialEq)]
+enum Instead {
+    /// The unit it named waits.
+    Wait(Action),
+    /// Nothing: ask again.
+    Ignore,
+    /// Not an action at all: the turn ends.
+    End,
+}
+
+/// The replacement for `v`, an answer that isn't legal in `view` (what the player can see: a path is
+/// judged on that alone, so the answer to a bad move says nothing about a hidden unit).
+fn instead_of_illegal(view: &State, v: &Value) -> Instead {
+    let Some(kind) = v["type"].as_str() else { return Instead::End };
+    if kind != "move" { return Instead::Ignore }
+    let unit = v["unit_id"].as_u64().and_then(|id| u32::try_from(id).ok()).and_then(|id| view.units.get(&id));
+    let Some(u) = unit.filter(|u| u.owner == view.current && !u.moved && u.carried_by.is_none()) else { return Instead::Ignore };
+    let path = asked_path(view, u, v)
+        .filter(|p| p.last().is_some_and(|&end| libaw::actions::options_at(view, u, end).contains(&Then::Wait)))
+        .unwrap_or_else(|| vec![(u.x, u.y)]);
+    Instead::Wait(Action::Move { unit: u.id, path, then: Then::Wait })
+}
+
+/// The path a move asks for, if `u` may take it: as given, or the cheapest one to its `to`.
+fn asked_path(view: &State, u: &Unit, v: &Value) -> Option<Vec<(u16, u16)>> {
+    let tile = |t: &Value| -> Option<(u16, u16)> {
+        let at = |i: usize| t.get(i)?.as_u64().and_then(|n| u16::try_from(n).ok());
+        let (x, y) = (at(0)?, at(1)?);
+        view.in_bounds(x as i32, y as i32).then_some((x, y))
+    };
+    match v["path"].as_array().filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let path: Vec<(u16, u16)> = p.iter().map(tile).collect::<Option<_>>()?;
+            path_check(view, u.id, &path).map(|_| path)
+        }
+        None => libaw::actions::reachable(view, u).remove(&tile(&v["to"])?).map(|(_, path)| path),
     }
 }
 
@@ -327,6 +380,18 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
     let mut strikes = std::env::var("MATCH_STRIKES").ok().map(|f| {
         std::io::BufWriter::new(std::fs::File::create(&f).unwrap_or_else(|e| panic!("MATCH_STRIKES {f}: {e}")))
     });
+    let write_strike = |strikes: &mut Option<std::io::BufWriter<std::fs::File>>, line: &Value| {
+        use std::io::Write;
+        if let Some(f) = strikes.as_mut() {
+            let _ = serde_json::to_writer(&mut *f, line);
+            let _ = f.write_all(b"\n");
+            let _ = f.flush();
+        }
+    };
+    let illegal_waits = std::env::var("MATCH_ILLEGAL_WAITS").is_ok_and(|v| v == "1");
+    // The turn (day, player) of the last illegal answer, and how many it has had.
+    let mut illegal_in = ((0, 0), 0u32);
+    let story_steps = |t: &Option<Value>| t.as_ref().and_then(|t| t["steps"].as_array()).map(Vec::len);
     let mut story_idx = 0u32;
     while s.day <= max_days && sim::winner(&s).is_none() {
         let i = seat_of(s.current);
@@ -350,28 +415,53 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
             v
         });
         let sent = reply.as_ref().ok().cloned();
+        let mut waited: Option<Value> = None;
         let a = match reply.and_then(|v| action_from_contract(&view, &v).map_err(|e| format!("illegal: {e}: {v}"))) {
             Ok(a) => a,
             Err(e) => {
                 if e.starts_with("illegal") { st[i].illegal += 1 } else { st[i].errors += 1 }
-                if let Some(f) = strikes.as_mut() {
-                    use std::io::Write;
-                    let illegal = e.starts_with("illegal");
+                let illegal = e.starts_with("illegal");
+                let mut line = strikes.as_ref().map(|_| {
                     let msg = if illegal { e.strip_prefix("illegal: ").unwrap_or(&e).split(": {").next().unwrap_or("").to_string() } else { e.clone() };
-                    let line = json!({"seat": i, "player": view.current, "day": view.day, "turn": story_idx, "step": this_turn,
+                    json!({"seat": i, "player": view.current, "day": view.day, "turn": story_idx, "step": this_turn,
                         "kind": if illegal { "illegal" } else { "error" }, "message": msg,
                         "action": if illegal { sent.clone() } else { None }, "legal": libaw::actions::legal_actions(&view).len(),
-                        "state": to_turn_json(&view, start)});
-                    let _ = serde_json::to_writer(&mut *f, &line);
-                    let _ = f.write_all(b"\n");
-                    let _ = f.flush();
-                }
+                        "state": to_turn_json(&view, start)})
+                });
                 if first_error.is_none() { first_error = Some(format!("{}: {e}", seats[i].name())); }
-                Action::EndTurn // penalty: the turn ends
+                let mut instead = Instead::End; // penalty: the turn ends
+                if illegal_waits {
+                    if illegal {
+                        let turn = (view.day, view.current);
+                        illegal_in = (turn, if illegal_in.0 == turn { illegal_in.1 + 1 } else { 1 });
+                        // The turn's last action (ACTIONS_A_TURN) is its end, whatever was sent.
+                        if illegal_in.1 <= ILLEGAL_A_TURN && this_turn < ACTIONS_A_TURN {
+                            instead = instead_of_illegal(&view, sent.as_ref().unwrap_or(&Value::Null));
+                        }
+                    }
+                    if let Some(l) = line.as_mut() {
+                        l["did"] = json!(match instead { Instead::Wait(_) => "waited", Instead::Ignore => "ignored", Instead::End => "ended" });
+                        l["story_step"] = json!(story_steps(&story_turn));
+                    }
+                }
+                match instead {
+                    Instead::Wait(a) => {
+                        waited = line; // written once the wait's own steps are counted
+                        a
+                    }
+                    Instead::Ignore => {
+                        if let Some(l) = &line { write_strike(&mut strikes, l); }
+                        continue;
+                    }
+                    Instead::End => {
+                        if let Some(l) = &line { write_strike(&mut strikes, l); }
+                        Action::EndTurn
+                    }
+                }
             }
         };
         this_turn += 1;
-        let a = if this_turn > 300 { st[i].forced_ends += 1; Action::EndTurn } else { a };
+        let a = if this_turn > ACTIONS_A_TURN { st[i].forced_ends += 1; Action::EndTurn } else { a };
         let ended = a == Action::EndTurn;
         if ended { this_turn = 0; }
         let label = libaw::view::describe(&s, &a);
@@ -384,10 +474,15 @@ fn play_sides(start: &Value, mut s: State, seats: &[&Agent], side: &[usize], see
             let _ = sim::end_turn(&mut s);
             this_turn = 0;
             turn_over = true;
+            if let Some(l) = waited.as_mut() { l["did"] = json!("ended"); }
         } else if let (Some(t), Some(b)) = (story_turn.as_mut(), before.as_ref()) {
             if let Some(steps) = t["steps"].as_array_mut() {
                 steps.extend(libaw::storyboard::steps_of_action(b, &a, &s));
             }
+        }
+        if let Some(mut l) = waited {
+            l["story_step"] = json!(story_steps(&story_turn));
+            write_strike(&mut strikes, &l);
         }
         if turn_over && sim::winner(&s).is_none() {
             story_idx += 1;
