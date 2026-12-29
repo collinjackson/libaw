@@ -2,7 +2,7 @@
 //! instead of asking for an action. One JSON request on stdin, one answer on stdout:
 //!
 //!   {"state": TURN_FILE, "powers", "dives", "seams", "deletes": bool, "banned": [..], "lab_units": [..]}
-//!     -> {"player": 1, "actions": [ACTION..]}
+//!     -> {"player": 1, "unit_limit": 50 or null, "actions": [ACTION..]}
 //!   the same with "after": ACTION
 //!     -> {"state": TURN_FILE}: the position after that action with every luck roll at its middle
 //!   {"tables": true}
@@ -55,7 +55,7 @@ pub fn answer(req: &Value) -> Result<Value, String> {
         }
         v
     }).collect();
-    Ok(json!({"player": s.current, "actions": actions}))
+    Ok(json!({"player": s.current, "unit_limit": s.unit_limit, "actions": actions}))
 }
 
 /// The request's position with its settings, which a turn file doesn't carry.
