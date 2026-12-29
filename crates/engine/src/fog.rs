@@ -107,6 +107,34 @@ pub fn concealed(s: &State, u: &Unit, pid: PlayerId) -> bool {
     !beside && !on_theirs
 }
 
+/// What `pid` sees of a move while it happens, in a game without fog: `a` as it was given for a
+/// unit in plain sight; for a dived Sub or hidden Stealth only the last stretch of its path that is
+/// in their sight (`concealed`, tile by tile), with what it did there; None when it ends out of
+/// sight. So the owner of an attacked unit sees the attacker arrive beside it and attack, though it
+/// was out of sight before and may be again after (its only neighbor sunk). AWBW's replays record
+/// each team's own view and do the same: the attacker's side, the defender's and any team with a
+/// unit beside the attacker have it named, everyone else has "?" (game-1405721, game-1692796).
+/// A unit diving or hiding with this move is still in plain sight. `after`: the state after `a`;
+/// a unit trapped on the way is shown stopping where it did.
+pub fn shown_move(before: &State, after: &State, a: &crate::actions::Action, pid: PlayerId) -> Option<crate::actions::Action> {
+    use crate::actions::{Action, Then};
+    let Action::Move { unit, path, then } = a else { return Some(a.clone()) };
+    let Some(u) = before.units.get(unit).filter(|u| u.dived && !before.allied(u.owner, pid)) else { return Some(a.clone()) };
+    let (mut path, mut then) = (path.clone(), then.clone());
+    if let Some(e) = after.units.get(unit).filter(|e| e.carried_by.is_none()) {
+        if let Some(k) = path.iter().position(|&t| t == (e.x, e.y)).filter(|k| k + 1 < path.len()) {
+            path.truncate(k + 1);
+            then = Then::Wait;
+        }
+    }
+    let seen = |&(x, y): &(u16, u16)| !concealed(before, &Unit { x, y, ..u.clone() }, pid);
+    let n = path.iter().rev().take_while(|t| seen(t)).count();
+    if n == 0 {
+        return None;
+    }
+    Some(Action::Move { unit: *unit, path: path.split_off(path.len() - n), then })
+}
+
 /// Trap: if `path` (from the mover's view) runs into an enemy unit it couldn't see, the
 /// length of the prefix the unit actually walks: up to the tile before the enemy, backed
 /// off past friendly units it can't stop on. None when the path is clear. In fog any enemy

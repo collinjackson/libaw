@@ -135,7 +135,9 @@ takes turn storyboards in order instead, and `sb=` a game storyboard too.
   or each player. A player's or team's view is worked out by libaw's engine (`fog::player_view`,
   through `web/pkg`): in a fog game, fog over what they can't see and the enemy units there gone,
   enemy funds unseen; in any game, an enemy's dived Sub or hidden Stealth gone unless they're
-  beside it, and an enemy Sonja's HP shown as "?". Effects out of their sight aren't drawn. "Fog"
+  beside it (one that attacks is drawn arriving on the last tile beside its target, firing, and gone
+  again if that sank its only neighbor; other players see only the unit that was hit), and an enemy
+  Sonja's HP shown as "?". Effects out of their sight aren't drawn. "Fog"
   applies fog rules to a game played without them. Views need the engine built into `web/pkg`.
 
 | Option | Meaning |

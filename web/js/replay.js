@@ -278,7 +278,8 @@ export class Replay {
       const vo = this.view(other), units = { ...state.units };
       for (const [id, u] of Object.entries(shown.units)) {
         if (u === base.units[id]) continue;
-        const seen = vb.state.units[id] ?? vo.state.units[id];
+        // A dived Sub or hidden Stealth shows tile by tile: beside the viewer's units, not before.
+        const seen = u.dived ? this.onWay(base, id, u) : vb.state.units[id] ?? vo.state.units[id];
         if (seen) units[id] = { ...u, hp: seen.hp }; else delete units[id];
       }
       state = { ...state, units };
@@ -286,6 +287,30 @@ export class Replay {
     const vis = [vb.visible, shown === base ? null : this.view(other).visible].filter(Boolean);
     const seen = (tiles) => !vb.visible || tiles.some(([x, y]) => vis.some((v) => v.has(`${x},${y}`)));
     return { state, visible: vb.visible, seen };
+  }
+
+  /** Unit u (dived or hidden) on its way in state base, as this.view has it on the tile it is
+   *  nearest to; undefined where the viewer can't see it. Worked out once a tile. */
+  onWay(base, id, u) {
+    const x = Math.round(u.x), y = Math.round(u.y), k = `${id},${x},${y}`;
+    let m = (this._onWay ??= new WeakMap()).get(base);
+    if (!m) this._onWay.set(base, m = new Map());
+    if (!m.has(k)) m.set(k, { ...base, units: { ...base.units, [id]: { ...(base.units[id] ?? u), x, y } } });
+    return this.view(m.get(k)).state.units[id];
+  }
+
+  /** Whether a player's view (this.view) doesn't have the unit that acts in step i as the step
+   *  starts, because it is dived or hidden: nothing may point at where it comes from. */
+  secret(i) {
+    const st = this.sb.steps[i], id = st?.unit_id ?? st?.attacker?.unit_id, s = this.states[i];
+    return !!this.view && !!s?.units[id]?.dived && !this.view(s).state.units[id];
+  }
+
+  /** An attack with only the sides this.view shows: a hidden attacker draws no shot. */
+  shownFire(st, before) {
+    if (!this.view) return st;
+    const seen = this.view(before).state.units, side = (s) => (s && seen[s.unit_id] ? s : null);
+    return { ...st, attacker: side(st.attacker), defender: side(st.defender) };
   }
 
   renderAt(t) {
@@ -312,7 +337,7 @@ export class Replay {
       if (this.ghost) arrow = [st.path, ease(p), 1];
     } else if (seg.phase === 'fire') {
       state = p < 0.45 ? before : after;
-      fx = () => this.fireFx(st, before, p);
+      fx = () => this.fireFx(this.shownFire(st, before), before, p);
     } else if (seg.phase === 'capture') {
       // A finished capture crossfades the building to its new owner's colours (with art that draws
       // tiles); otherwise the board switches halfway through.
@@ -354,6 +379,8 @@ export class Replay {
     }
     // In a player's view, what happens out of their sight draws no effects (a power shows anyway).
     if (this.view && seg.phase !== 'power' && !v.seen([...(seg.shot?.tiles ?? []), ...(seg.shot?.focus ? [seg.shot.focus] : [])])) fx = arrow = under = null;
+    const secret = this.secret(seg.step);
+    if (secret) { arrow = trail = null; if (seg.ghost || overlay) { fx = null; marks = this.marks ?? {}; } }
     this.board.draw(this.pulsed(v.state), { order: this.order, mirrorOdd: true, marks, visible: v.visible });
     if (this.powAnim?.playing) this.powAnim.attach(this.board.svg);
     if (arrow) this.arrow(...arrow);
@@ -363,7 +390,7 @@ export class Replay {
     this.shake = 0;
     if (fx) fx();
     // No cursor over an overlay (a duel cutaway fills the frame; its brackets floated on top).
-    if (this.ghost && !this.idle && !(overlay && !seg.ghost) && t < this.duration + GT.idle) { const c = this.cursorAt(t); if (c) this.cursor(c.at, c.p, c.press); }
+    if (this.ghost && !this.idle && !secret && !(overlay && !seg.ghost) && t < this.duration + GT.idle) { const c = this.cursorAt(t); if (c) this.cursor(c.at, c.p, c.press); }
     this.setCamera(seg, p);
     if (seg.shot !== this.lastShot) { this.lastShot = seg.shot; this.onShot(seg.shot, this.shots.indexOf(seg.shot)); }
   }
@@ -673,6 +700,7 @@ export class Replay {
   /** The camera box at this point of a segment: boxFor its shot, or with follow, around where the
    *  shot's moving unit is now and the shot's other tiles. */
   cameraBox(seg, p = 1) {
+    if (seg.shot && this.secret(seg.shot.from)) return [0, 0, this.sb.start.width, this.sb.start.height];
     const sh = seg.shot, i = sh?.from, mv = this.follow && sh?.focus ? this.sb.steps[i] : null;
     if (mv?.type !== 'move' || mv.path.length < 2) return this.boxFor(sh);
     const path = mv.path, end = path[path.length - 1];
@@ -684,6 +712,7 @@ export class Replay {
 
   /** A shot's framings: its box, or with follow, its boxes along the moving unit's path. */
   shotBoxes(sh) {
+    if (sh && this.secret(sh.from)) return [[0, 0, this.sb.start.width, this.sb.start.height]];
     const mv = this.follow && sh?.focus ? this.sb.steps[sh.from] : null;
     if (mv?.type !== 'move' || mv.path.length < 2) return [this.boxFor(sh)];
     const on = new Set(mv.path.map((t) => t.join())), rest = sh.tiles.filter((t) => !on.has(t.join()));

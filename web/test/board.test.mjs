@@ -251,3 +251,46 @@ console.log('game navigation and views ok');
   assert.ok(t.layers.terrain.all((n) => n.attrs.class?.includes('c-bm')).length, 'the city owned by 2 in its override colour');
   console.log('board army override ok');
 }
+
+// A dived Sub attacks in a player's view (AWBW, game-1405721: the attacked side sees it arrive beside
+// its ship and fire, everyone else sees only the ship hit): it shows only beside that player's units,
+// nothing points at where it came from, and with its target sunk it is gone again.
+{
+  const { Replay } = await import('../js/replay.js');
+  const sea = (units) => ({ width: 6, height: 1, terrain: [1, 1, 1, 1, 1, 1], buildings: [], players: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    units: Object.fromEntries(units.map((u) => [u.id, { hp: { lo: 91, hi: 100 }, moved: false, cargo: [], carried_by: null, dived: false, y: 0, ...u }])) });
+  // The rule by itself (the engine's is fog::concealed): gone unless one of the viewer's units is beside it.
+  const viewOf = (pid) => (s) => ({ visible: null, state: { ...s, units: Object.fromEntries(Object.entries(s.units).filter(([, u]) => !u.dived || u.owner === pid
+    || Object.values(s.units).some((o) => o.owner === pid && Math.abs(o.x - u.x) + Math.abs(o.y - u.y) <= 1))) } });
+  const doc = (left) => ({ player: 2, start: sea([{ id: 1, owner: 1, kind: 'Lander', x: 0 }, { id: 2, owner: 2, kind: 'Sub', x: 5, dived: true }, { id: 3, owner: 3, kind: 'Lander', x: 3, y: 5 }]), steps: [
+    { type: 'move', unit_id: 2, path: [[5, 0], [4, 0], [3, 0], [2, 0], [1, 0]] },
+    { type: 'fire', attacker: { unit_id: 2, at: [1, 0], hp: { lo: 91, hi: 100 }, display_hp: 10 }, defender: { unit_id: 1, at: [0, 0], hp: { lo: left * 10, hi: left * 10 }, display_hp: left } }] });
+  /** The tiles the Sub is drawn at over the whole turn, the shots drawn, and whether it's there at the end. */
+  const watch = (pid, left, opts = {}) => {
+    const el = new Node('svg'); el.root = true;
+    const rp = new Replay(el, doc(left), { data: { units: {}, terrain: {}, tmap }, ...opts });
+    rp.view = pid && viewOf(pid);
+    const at = new Set(), N = 200; let shots = 0;
+    const sub = () => rp.board.layers.units.childNodes.find((g) => g.attrs['data-id'] === '2');
+    for (let i = 0; i <= N; i++) {
+      rp.renderAt((rp.duration * i) / N);
+      const g = sub();
+      if (g) at.add(Math.round(Number(/translate\(([-\d.]+)/.exec(g.attrs.transform)[1]) / TILE));
+      shots += rp.board.layers.fx.all((n) => n.attrs.class === 'fx-shot').length;
+    }
+    return { at: [...at].sort(), shots, end: !!sub(), rp };
+  };
+  const all = watch(null, 5);
+  assert.deepEqual(all.at, [1, 2, 3, 4, 5], 'no view: the whole way, as before');
+  assert.ok(all.shots > 0 && all.end);
+  const hit = watch(1, 5), sunk = watch(1, 0), other = watch(3, 5), own = watch(2, 5);
+  assert.deepEqual(hit.at, [1], 'the attacked side sees it only beside its ship');
+  assert.ok(hit.shots > 0 && hit.end, 'and sees it fire; its ship afloat, it stays in sight');
+  assert.deepEqual(sunk.at, [1]);
+  assert.ok(sunk.shots > 0 && !sunk.end, 'its ship sunk, the Sub is out of sight again');
+  assert.deepEqual([other.at, other.shots, other.end], [[], 0, false], 'a third player sees no Sub and no shot');
+  assert.deepEqual(own.at, all.at, 'its own side sees all of it');
+  const cam = watch(1, 5, { camera: true, follow: true }).rp, seg = cam.tl.segs.find((g) => g.phase === 'move');
+  assert.deepEqual(cam.cameraBox(seg, 0), [0, 0, 6, 1], 'the camera does not point at its start');
+  console.log('dived attacker ok');
+}

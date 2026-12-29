@@ -163,6 +163,10 @@ All of these come from the seat's own view, like `legal`: they never show a hidd
 
 A seat sees only its fog view. What else the server keeps back while a game runs:
 
+- **A dived Sub's or hidden Stealth's move**, in a game without fog, reaches another team as an `event`
+  only if it ends beside one of their units (or on their property), with the path cut to its last
+  tiles in their sight. An attack on a seat's own unit is always heard this way.
+
 - **Spectating** shows everything (fog, dived Subs, hidden Stealths, Sonja's HP), so a running game
   can be watched only with its `spectator_key`, which goes to the creator alone, and never from a
   connection seated in that game. Once the game is over anyone may watch it.

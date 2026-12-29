@@ -65,3 +65,37 @@ fn an_unseen_move_in_fog_sends_nothing() {
     let turn = &back.iter().find(|(c, v)| *c == 1 && v["type"] == "turn").expect("player 1's turn").1;
     assert!(turn["seq"].as_u64().unwrap() <= seq1 + 1, "player 1's seq moved only with its own view: {turn}");
 }
+
+/// The strip with player 2's dived Sub at x=6 and a third seat: player 1's Lander (nearly sunk or
+/// whole) at x=2, player 3's Lander at x=9. The Sub moves next to player 1's Lander and attacks.
+fn sub_attack(lander_hp: u32) -> Vec<(u64, Value)> {
+    let mut s = sea(true);
+    s["units"]["1"]["x"] = json!(2);
+    s["units"]["1"]["hp"] = json!({"lo": lander_hp, "hi": lander_hp});
+    s["units"]["3"] = u(3, 3, "Lander", 9, false);
+    s["players"].as_array_mut().unwrap().push(p(3, 2));
+    let mut h = Hub::new();
+    let g = h.handle(9, &json!({"type": "create", "state": s}))[0].1["game"].as_str().unwrap().to_string();
+    for k in 1..=3 {
+        h.handle(k, &json!({"type": "join", "game": g, "player": k}));
+    }
+    h.handle(1, &json!({"type": "act", "game": g, "action": {"type": "end_turn"}}));
+    let act = json!({"type": "move", "unit_id": 2, "path": [[6, 0], [5, 0], [4, 0], [3, 0]], "then": {"type": "attack", "target": [2, 0]}});
+    let out = h.handle(2, &json!({"type": "act", "game": g, "action": act}));
+    assert!(out.iter().any(|(c, v)| *c == 2 && v["type"] == "ok"), "the attack is legal: {out:?}");
+    out
+}
+
+/// AWBW names a dived attacker to the attacked side (game-1405721), and to nobody else without a
+/// unit beside it; where it came from stays hidden, also when the attack sinks the only witness.
+#[test]
+fn a_dived_attacker_is_shown_to_its_target_only() {
+    for hp in [100, 10] {
+        let out = sub_attack(hp);
+        let ev = &out.iter().find(|(c, v)| *c == 1 && v["type"] == "event").expect("the attacked side hears it").1;
+        assert_eq!(ev["action"]["path"], json!([[3, 0]]), "only the tile beside the Lander: {ev}");
+        assert!(!ev["label"].as_str().unwrap().contains("(6, 0)"), "{ev}");
+        assert_eq!(events_to(&out, 3), 0, "player 3 has nothing beside the Sub");
+        assert_eq!(events_to(&out, 2), 1);
+    }
+}
