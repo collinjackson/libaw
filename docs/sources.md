@@ -124,6 +124,23 @@ Not used, by rule: `carsonhu/awbw-ai` (clean room, see
     for local proving. Nothing built with it is distributed, and Groth16 is skipped in favour of
     succinct receipts. A distributed prover would need malachite replaced (it is used only for
     the bigint precompile, about 790 lines) or another zkVM.
+- **[RISC Zero](https://github.com/risc0/risc0) 3.2.0** (checked 2026-12-30 with `cargo tree`; its
+  security advisory GHSA-2hwm-f3w3-mqh4 affects 3.1.0 and earlier, so proofs need 3.2.0 or later).
+  - Terms: unchanged from 3.0.x above. The prover and executor still link LGPL-3.0-only
+    `malachite` 0.4.22, through `risc0-circuit-rv32im` 4.2.0. The verify-only build
+    (`risc0-zkvm` without default features) has only Apache-2.0, MIT, BSD, Zlib, Unlicense/MIT
+    and Unicode-3.0 crates.
+  - Used for: libaw-zkbench's proof of a real Arena turn (`realturn/`). The verifier and the
+    guest are what others need. The prover is built from source by whoever runs it.
+- **[Jolt](https://github.com/a16z/jolt)** at 74452229 and pull request #2657 at 513c3ebf (a16z's
+  zkVM; read 2026-12-30). MIT or Apache-2.0. Its lattice backend uses
+  **[Akita](https://github.com/LayerZero-Labs/akita)** at 53305507 (MIT or Apache-2.0).
+  - Used for: libaw-zkbench's experiment with a hidden module (`realturn/whiteout`), which calls
+    its prover the way Jolt's own test does. Dependency tree not walked.
+- **[Binary Jolt](https://github.com/a16z/binary-jolt)** at c11c8ebb (read 2026-12-30). MIT or
+  Apache-2.0; its THIRD_PARTY_NOTICES names the MIT/Apache projects it adapts.
+  - Used for: libaw-zkbench's speed comparison (`realturn/binary-jolt`), with a small patch to
+    its benchmark driver. Dependency tree not walked.
 - **[SP1](https://github.com/succinctlabs/sp1) 6.10.0** (Succinct's zkVM, the fallback; checked
   2026-11-29). The `cargo metadata` walk covers `sp1-sdk`, `sp1-prover`, `sp1-verifier` and
   `sp1-recursion-gnark-ffi`, 508 crates; the rest comes from the repo and docs.
