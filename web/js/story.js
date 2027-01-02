@@ -4,6 +4,12 @@
 
 import { powerWeather } from './logic.js';
 
+// Each CO's stars to the CO Power and the Super, and a star's charge: power_base in crates/engine/src/co.rs.
+const STAR = 90000;
+export const POWER_STARS = { Adder: [2, 5], Andy: [3, 6], Grimm: [3, 6], Grit: [3, 6], Jake: [3, 6], Javier: [3, 6], Jess: [3, 6], Kindle: [3, 6], Max: [3, 6], Nell: [3, 6], Rachel: [3, 6],
+  Drake: [4, 7], Lash: [4, 7], Eagle: [3, 9], Hawke: [5, 9], Koal: [3, 5], Sonja: [3, 5], Olaf: [3, 7], Jugger: [3, 7], Sami: [3, 8], Sasha: [2, 6], VonBolt: [10, 10],
+  Colin: [2, 6], Sensei: [2, 6], Flak: [3, 6], Hachi: [3, 5], Kanbei: [4, 7], Sturm: [6, 10] };
+
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const bkey = (x, y) => `${x},${y}`;
 
@@ -52,7 +58,13 @@ export function applyStep(state, step) {
       // The power is on for the rest of the turn, and a weather power (Olaf, Drake) sets the
       // weather: the step's own (newer storyboards), or the CO's.
       const p = s.players?.find((q) => q.id === step.player);
-      if (p) p.power = step.super ? 'S' : 'Y';
+      if (p) {
+        p.power = step.super ? 'S' : 'Y';
+        // It costs its stars, and the next one costs a fifth of the base more, up to three times the base (spend_power, crates/engine/src/sim.rs).
+        if (p.meter != null) p.meter = Math.max(0, p.meter - ((step.super ? p.scop_cost : p.cop_cost) || 0));
+        const [a, b] = POWER_STARS[String(p.co).replace(/\W/g, '')] ?? [];
+        if (a && p.cop_cost < 3 * a * STAR) { p.cop_cost += a * STAR / 5; p.scop_cost += b * STAR / 5; }
+      }
       const w = step.weather ?? powerWeather(step.co, step.super ? 'S' : 'Y');
       if (w) s.weather = w;
       for (const u of step.spawned ?? []) units[u.id] = clone(u);   // units the power created (Sensei's Copter Command)

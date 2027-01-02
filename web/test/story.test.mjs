@@ -59,6 +59,11 @@ console.log('story ok');
   const after = S.applyStep(st[1], { type: 'power', player: 1, co: 'Eagle', name: 'Lightning Strike', super: true });
   assert.equal(after.units[7].moved, false);
   const cop = S.applyStep(st[1], { type: 'power', player: 1, co: 'Eagle', name: 'Lightning Drive', super: false });
+  // A power takes its cost from the meter at once, and the next one costs a fifth more: a full Kindle keeps 2.5 of 3 stars after her CO Power.
+  const full = (o) => ({ ...st[1], players: [{ id: 1, co: 'Kindle', power: 'N', meter: 540000, cop_cost: 270000, scop_cost: 540000, ...o }] }), use = (from, sup = false) => S.applyStep(from, { type: 'power', player: 1, co: 'Kindle', super: sup }).players[0];
+  assert.deepEqual(use(full()), { id: 1, co: 'Kindle', power: 'Y', meter: 270000, cop_cost: 324000, scop_cost: 648000 });
+  assert.deepEqual([use(full(), true).meter, use(full(), true).power], [0, 'S']);
+  assert.equal(use(full({ cop_cost: 810000, scop_cost: 1620000, meter: 1620000 })).cop_cost, 810000);
   assert.equal(cop.units[7].moved, true);
 }
 console.log('moved flags ok');
