@@ -614,12 +614,16 @@ pub fn action_from_contract(s: &State, v: &Value) -> Result<Action, String> {
 /// and fuel (a player may trace a longer way round than the engine's cheapest path, as on AWBW).
 fn path_ok(s: &State, unit: UnitId, path: &[(u16, u16)], best: &[(u16, u16)]) -> bool {
     let Some(u) = s.units.get(&unit) else { return false };
+    // A transport that has moved unloads where it stands.
+    if u.moved {
+        return path == best;
+    }
     let limit = crate::rules::movement_range(s, u).min(u.fuel.max(0) as u32);
     let seen = crate::fog::vision(s, u.owner);
     let cost = |p: &[(u16, u16)]| -> Option<u32> {
         let mut c = 0;
         for w in p.windows(2) {
-            if crate::rules::dist(w[0], w[1]) != 1 {
+            if crate::rules::dist(w[0], w[1]) != 1 || !s.in_bounds(w[1].0 as i32, w[1].1 as i32) {
                 return None;
             }
             if blocks(s, u, &seen, w[1]) {
@@ -644,12 +648,12 @@ fn blocks(s: &State, u: &Unit, seen: &[u8], at: (u16, u16)) -> bool {
 /// cost: a page tracing a path checks each step with this.
 pub fn path_check(s: &State, unit: UnitId, path: &[(u16, u16)]) -> Option<u32> {
     let u = s.units.get(&unit)?;
-    if path.first() != Some(&(u.x, u.y)) { return None; }
+    if path.first() != Some(&(u.x, u.y)) || u.moved && path.len() > 1 { return None; }
     let limit = crate::rules::movement_range(s, u).min(u.fuel.max(0) as u32);
     let seen = crate::fog::vision(s, u.owner);
     let mut c = 0;
     for w in path.windows(2) {
-        if crate::rules::dist(w[0], w[1]) != 1 || blocks(s, u, &seen, w[1]) { return None; }
+        if crate::rules::dist(w[0], w[1]) != 1 || !s.in_bounds(w[1].0 as i32, w[1].1 as i32) || blocks(s, u, &seen, w[1]) { return None; }
         c += crate::rules::step_cost(s, u, s.terrain_at(w[1].0, w[1].1))?;
     }
     (c <= limit).then_some(c)
