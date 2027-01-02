@@ -45,19 +45,18 @@ function contrasts() {
   // Plates are translucent: the worst of a white and a black tile beneath (on the board), and the
   // screen (the top row's plates stick out above the map).
   const worst = (fg, plate, unders) => Math.min(...unders.map((u) => ratio(fg[3] < 1 ? over(fg, over(plate, u)) : fg, over(plate, u))));
-  const hpbg = probe('rect', 'hpbg'), hp = probe('text', 'hp'), capbg = probe('rect', 'capbg'), cap = probe('text', 'cap');
+  const capbg = probe('rect', 'capbg'), cap = probe('text', 'cap');
   const hpbar = probe('rect', 'hpbar'), seg = Object.fromEntries(['hi', 'mid', 'lo', 'off'].map((t) => [t, probe('rect', `hpseg ${t}`)]));
   const tipBg = css('--ov-bg'), tipInk = css('--ov-ink'), tipDim = css('--ov-dim');
   const ink = css('--ink');
   const out = [
-    { what: 'HP digit on its plate', kind: 'text', ratio: worst(hp, hpbg, [WHITE, BLACK, screen]) },
+    { what: 'HP digit on its edge', kind: 'text', ratio: ratio(WHITE, BLACK) },
     { what: 'capture count on its plate', kind: 'text', ratio: worst(cap, capbg, [WHITE, BLACK, screen]) },
     { what: 'tip text on the tip', kind: 'text', ratio: ratio(tipInk, over(tipBg, screen)) },
     { what: 'tip secondary text', kind: 'text', ratio: ratio(tipDim, over(tipBg, screen)) },
     { what: 'weather badge text', kind: 'text', ratio: ratio([244, 247, 251, 1], over([16, 20, 28, 0.78], screen)) },
     ...['hi', 'mid', 'lo', 'off'].map((t) => ({ what: `HP bar ${t} segment on its bar`, kind: 'graphic', ratio: worst(seg[t], hpbar, [WHITE, BLACK, screen]) })),
     { what: 'HP bar on the screen (top row)', kind: 'graphic', ratio: ratio(over(hpbar, screen), screen) },
-    { what: 'HP digit plate on the screen (top row)', kind: 'graphic', ratio: ratio(over(hpbg, screen), screen) },
     { what: 'capture plate on the screen (top row)', kind: 'graphic', ratio: ratio(over(capbg, screen), screen) },
     // The cursor: a white ring with a dashed ink ring inside; the better of the two counts.
     { what: 'cursor on the screen (edge tiles)', kind: 'graphic', ratio: Math.max(ratio(WHITE, screen), ratio(over(ink, screen), screen)) },

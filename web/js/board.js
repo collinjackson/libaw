@@ -6,6 +6,25 @@ import { CanvasLayer, canvasSupported } from './canvas.js';
 import { pulseAnimation } from './powanim.js';
 
 export const TILE = 40;
+
+// A unit's HP, in pixels of a 16-pixel tile like the sprites: 6 by 6, with a black edge of one pixel around it, in the tile's bottom-right quarter.
+const DIGITS = {
+  1: '..##.. .###.. ..##.. ..##.. ..##.. .####.', 2: '.####. ##..## ...##. ..##.. .##... ######', 3: '#####. ....## ..###. ....## ....## #####.',
+  4: '...##. ..###. .#.##. ###### ...##. ...##.', 5: '###### ##.... #####. ....## ....## #####.', 6: '.####. ##.... #####. ##..## ##..## .####.',
+  7: '###### ....## ...##. ..##.. ..##.. ..##..', 8: '.####. ##..## .####. ##..## ##..## .####.', 9: '.####. ##..## ##..## .##### ....## .####.',
+  '?': '.####. ##..## ...##. ..##.. ...... ..##..',
+};
+const _hpPaths = new Map();
+/** [the edge's path, the digit's path] of an HP digit or "?", placed in a tile. */
+export function hpPaths(c) {
+  if (!_hpPaths.has(c)) {
+    const rows = DIGITS[c].split(' '), px = TILE / 16, lit = (x, y) => rows[y]?.[x] === '#';
+    const near = (x, y) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => lit(x + i, y + j)));
+    const path = (on) => { let d = ''; for (let y = -1; y < 7; y++) for (let x = -1; x < 7; x++) { const at = x; while (x < 7 && on(x, y)) x++; if (x > at) d += `M${(at + 9) * px} ${(y + 9) * px}h${(x - at) * px}v${px}h${(at - x) * px}z`; } return d; };
+    _hpPaths.set(c, [path(near), path(lit)]);
+  }
+  return _hpPaths.get(c);
+}
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 // brightness(.78) saturate(.9): dimmed, but still its army's colour.
@@ -737,8 +756,9 @@ export class Board {
         e.dsig = dsig;
         e.deco.replaceChildren();
         if (corner !== '') {
-          el('rect', { x: TILE - 16, y: TILE - 15, width: 15, height: 14, rx: 3, class: 'hpbg' }, e.deco);
-          el('text', { x: TILE - 8.5, y: TILE - 3.5, class: unknown ? 'hp hp-unknown' : 'hp' }, e.deco).textContent = corner;
+          const n = el('g', { class: unknown ? 'hpnum hp-unknown' : 'hpnum', 'data-hp': corner, 'shape-rendering': 'crispEdges' }, e.deco), [edge, ink] = hpPaths(corner);
+          el('path', { d: edge, class: 'hpedge', fill: '#000' }, n);
+          el('path', { d: ink, class: 'hpink', fill: '#fff' }, n);
         }
         if (status) {
           const box = { x: 0, y: 0, size: TILE };

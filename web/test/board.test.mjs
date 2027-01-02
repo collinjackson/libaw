@@ -63,7 +63,7 @@ assert.deepEqual(b.layers.terrain.all(() => true), terrainNodes);
 b.draw(state([{ id: 5, x: 1, y: 0, moved: true, hp: { lo: 61, hi: 70 } }, { id: 7, x: 1, y: 1, owner: 2 }]), { order });
 assert.equal(sprite(5), s5);
 assert.equal(unitG(5).attrs.class, 'unit p0 moved');
-assert.equal(unitG(5).all((n) => n.tagName === 'text')[0].text, '7');
+assert.equal(unitG(5).all((n) => n.attrs['data-hp'])[0].attrs['data-hp'], '7');
 
 // A Sub dives: it stays drawn, with an "H" badge in place (coloured without style.css); the sprite
 // isn't made again, and surfacing takes the badge off.
@@ -165,7 +165,7 @@ console.log('board ok');
   const drawn = (p) => {
     if (p.turn !== shown) { rp.load(turns[p.turn]); shown = p.turn; }
     rp.still(game.stepIndex(p.turn, p.k));
-    return JSON.stringify([rp.board.state.units, rp.board.layers.units.childNodes.map((g) => [g.attrs['data-id'], g.attrs.transform, g.attrs.class, g.all(() => true).map((n) => n.text).join('')])]);
+    return JSON.stringify([rp.board.state.units, rp.board.layers.units.childNodes.map((g) => [g.attrs['data-id'], g.attrs.transform, g.attrs.class, g.all(() => true).map((n) => n.text + (n.attrs['data-hp'] ?? '')).join('')])]);
   };
   const fwd = [];
   for (let p = game.first(), i = 0; i < game.total; i++, p = game.next(p)) {
@@ -183,7 +183,7 @@ console.log('board ok');
   drawn({ turn: 1, k: 1 });
   assert.deepEqual(rp.board.layers.units.childNodes.map((g) => g.attrs['data-id']), ['5', '7'], 'the Infantry out of sight is gone');
   assert.equal(rp.board.layers.fog.childNodes.length, 6 - vis.size, 'fog over the tiles not seen');
-  assert.equal(rp.board.layers.units.childNodes[0].all((n) => n.tagName === 'text')[0].text, '?', "the enemy's HP is unknown");
+  assert.equal(rp.board.layers.units.childNodes[0].all((n) => n.attrs['data-hp'])[0].attrs['data-hp'], '?', "the enemy's HP is unknown");
   // Mid-move: the moving unit shows when the viewer sees it before or after the move.
   rp.renderAt(rp.tl.segs[0].t0 + (rp.tl.segs[0].t1 - rp.tl.segs[0].t0) / 2);
   assert.ok(rp.board.layers.units.childNodes.some((g) => g.attrs['data-id'] === '7'));
